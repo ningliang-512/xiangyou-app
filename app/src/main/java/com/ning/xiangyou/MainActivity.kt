@@ -643,6 +643,14 @@ class MainActivity : Activity() {
             openJwWebLogin(cbId, user.trim(), pass, remember)
         }
 
+        /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
+        @JavascriptInterface
+        fun setBgSync(enabled: Boolean, semester: String) {
+            store.put(KbSync.KEY_ENABLED, if (enabled) "1" else "0")
+            if (semester.isNotBlank()) store.put(KbSync.KEY_SEMESTER, semester)
+            KbSync.schedule(this@MainActivity)
+        }
+
         @JavascriptInterface
         fun jwLogout(cbId: String) {
             store.clear(KEY_JW_USER)

@@ -302,6 +302,8 @@
         <input type="checkbox" id="set-auto-refresh"></div>
       <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
         <button class="ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
+      <div class="row"><div>后台同步课表<div class="hint">约每 3 小时查一次教务，调课弹通知</div></div>
+        <input type="checkbox" id="set-bg-sync"></div>
     </div>
     <h3 class="group">缓存与数据</h3>
     <div class="card">
@@ -335,7 +337,7 @@
   const settings = Object.assign({
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
-    notifyGrade: true, notifyExam: true, notifyKb: true, sectionTimes: ''
+    notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: ''
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
 
@@ -707,6 +709,7 @@
     $('set-notify-grade').checked = settings.notifyGrade;
     $('set-notify-exam').checked = settings.notifyExam;
     $('set-notify-kb').checked = settings.notifyKb !== false;
+    $('set-bg-sync').checked = settings.bgSync !== false;
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
@@ -725,6 +728,7 @@
     on('set-notify-grade', 'notifyGrade');
     on('set-notify-exam', 'notifyExam');
     on('set-notify-kb', 'notifyKb');
+    $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
       saveSettings(); renderHome();
@@ -1035,6 +1039,11 @@
     } finally { setBtnLoading('btn-cal-sync', false); }
   }
   $('btn-cal-sync').addEventListener('click', syncCalendar);
+  function pushBgSync() {
+    const sem = (jwCache('kb') || {}).semester || '';
+    try { Native.setBgSync(settings.bgSync !== false, sem); } catch (e) {}
+  }
+
   let kbWeek = null, kbDay = null;
   // 解析周次规格：11-13(单)周 / 12周 / 8,15-16周 / 9,17-19周 → 周号数组；解析不到返回 null
   function parseWeeks(text) {
@@ -1263,6 +1272,7 @@
         store.set('cache_jw_' + kind, {
           data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh'
         });
+        if (kind === 'kb') pushBgSync();
       } catch (e) {
         errors.push(e.message);
         const prev = jwCache(kind);
@@ -1430,6 +1440,7 @@
     renderHome();
     if (state.shuidianLoggedIn && settings.autoRefresh) refreshWater(true);
     if (state.jwLoggedIn && settings.autoRefresh) refreshJw(true);
+    pushBgSync();
   })();
 </script>
 </body>
