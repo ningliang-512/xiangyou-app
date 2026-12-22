@@ -32,10 +32,15 @@ class Bridge(
         reply(
             cbId, JSONObject()
                 .put("ok", true)
-                .put("shuidianLoggedIn", store.get("shuidian_openid") != null)
-                .put("shuidianUser", store.get("shuidian_user") ?: "")
-                .put("jwLoggedIn", store.get("jiaowu_user") != null)
-                .put("jwUser", store.get("jiaowu_user") ?: "")
+                // A7 双维度：local=本机存了凭证，auth=内存会话有效；getState 只读内存/存储，不发网络
+                .put("sdLocal", store.get("shuidian_openid") != null)
+                .put("sdAuth", shuidian.userName != null)
+                .put("shuidianLoggedIn", shuidian.userName != null || store.get("shuidian_openid") != null)
+                .put("shuidianUser", shuidian.userName ?: store.get("shuidian_user") ?: "")
+                .put("jwLocal", store.get("jiaowu_user") != null)
+                .put("jwAuth", chaoxing.userName != null)
+                .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
+                .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
