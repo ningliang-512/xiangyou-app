@@ -116,6 +116,90 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * 渲染取数兜底：数据页表格是 JS 异步加载的，服务端 HTML 只有空壳。
+     * 用隐藏 WebView 带上原生会话 Cookie 打开页面，等 JS 渲染完再取 DOM。
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun jwRenderFetch(cbId: String, path: String) {
+        if (!path.startsWith("/admin/")) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
+            return
+        }
+        runOnUiThread {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            chaoxing.cookies.forEach { (k, v) ->
+                cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/")
+            }
+            val wv = WebView(this)
+            wv.settings.javaScriptEnabled = true
+            wv.settings.domStorageEnabled = true
+            wv.visibility = android.view.View.INVISIBLE
+            (webView.parent as FrameLayout).addView(
+                wv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            var done = false
+            fun finish(html: String?, error: String?) {
+                if (done) return
+                done = true
+                (wv.parent as? FrameLayout)?.removeView(wv)
+                wv.destroy()
+                if (html != null) {
+                    reply(
+                        cbId, JSONObject().put("ok", true)
+                            .put("html", html)
+                            .put("loginPage", html.contains("id=\"loginform\""))
+                    )
+                } else {
+                    reply(
+                        cbId, JSONObject().put("ok", false)
+                            .put("error", error ?: "渲染取数失败")
+                    )
+                }
+            }
+            var polls = 0
+            fun poll() {
+                if (done) return
+                wv.evaluateJavascript(
+                    "(function(){var t=document.querySelectorAll('table');" +
+                        "var rows=0;t.forEach(function(x){rows+=x.rows.length});" +
+                        "return rows+'|'+document.documentElement.outerHTML.length})()"
+                ) { value ->
+                    val parts = (value ?: "").trim('"').split("|")
+                    val rows = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    polls++
+                    // 表格行数足够或轮询超时（约 10 秒）就取 DOM
+                    if (rows >= 5 || polls >= 12) {
+                        wv.evaluateJavascript(
+                            "document.documentElement.outerHTML"
+                        ) { htmlJson ->
+                            val html = try {
+                                JSONObject("{\"h\":$htmlJson}").optString("h")
+                            } catch (e: Exception) {
+                                ""
+                            }
+                            if (html.isBlank()) finish(null, "渲染取数返回空页面")
+                            else finish(html, null)
+                        }
+                    } else {
+                        wv.postDelayed({ poll() }, 800)
+                    }
+                }
+            }
+            wv.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    poll()
+                }
+            }
+            wv.loadUrl(ChaoxingClient.BASE + path)
+            wv.postDelayed({ if (!done) poll() }, 12_000)
+        }
+    }
+
     private fun closeJwWebLogin() {
         loginWebView?.let {
             (it.parent as? FrameLayout)?.removeView(it)
@@ -339,6 +423,12 @@ class MainActivity : Activity() {
                 store.put(KEY_JW_COOKIES, chaoxing.cookieJson())
                 res
             }
+        }
+
+        /** 隐藏 WebView 渲染取数（JS 异步表格兜底）。 */
+        @JavascriptInterface
+        fun jwRenderFetch(cbId: String, path: String) {
+            jwRenderFetch(cbId, path)
         }
 
         /** 打开 App 内网页登录（过滑块用），成功后回调。 */

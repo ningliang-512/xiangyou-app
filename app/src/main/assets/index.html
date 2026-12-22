@@ -756,6 +756,14 @@
   async function jwFetchParsed(kind) {
     let res = await callNative('jwFetch', JW_PATHS[kind], '');
     let html = res.html;
+    // 课表页要带学年学期参数 xnxq 才渲染课程（浏览器靠 JS 跳转补上，原生请求不会）
+    if (kind === 'kb') {
+      const sem = semesterOf(parseDoc(html));
+      if (sem) {
+        res = await callNative('jwFetch', JW_PATHS.kb + '?xnxq=' + encodeURIComponent(sem), '');
+        html = res.html;
+      }
+    }
     // 考试页默认学期是旧的：发现学期选择器且当前不是最新学期时，带表单重取一次
     if (kind === 'exam') {
       const doc = parseDoc(html);
@@ -769,10 +777,22 @@
         html = res.html;
       }
     }
-    if (kind === 'kb') return parseKb(html);
-    if (kind === 'exam') { const p = parseRows(html, ['考试日期','课程']); return p && { semester: p.semester, rows: p.rows }; }
-    const p = parseRows(html, ['课程名称','成绩']);
-    return p && { semester: p.semester, rows: p.rows };
+    const tryParse = h => {
+      if (kind === 'kb') return parseKb(h);
+      if (kind === 'exam') { const p = parseRows(h, ['考试日期','课程']); return p && { semester: p.semester, rows: p.rows }; }
+      const p = parseRows(h, ['课程名称','成绩']);
+      return p && { semester: p.semester, rows: p.rows };
+    };
+    let data = tryParse(html);
+    const empty = !data || (kind === 'kb' ? !data.courses.length : !data.rows.length);
+    if (empty) {
+      // 表格是 JS 异步加载的：用隐藏 WebView 渲染后再取 DOM 解析
+      const rendered = await callNative('jwRenderFetch', JW_PATHS[kind]);
+      if (rendered.loginPage) throw new Error('教务登录失效：去课表页重新登录');
+      const data2 = tryParse(rendered.html);
+      if (data2) data = data2;
+    }
+    return data;
   }
 
   async function refreshJw(silent) {
