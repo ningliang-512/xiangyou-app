@@ -149,17 +149,27 @@ class LextongClient {
     }
 
     private fun walletResult(data: Any?): JSONObject {
-        val obj = data as? JSONObject
-            ?: throw SourceException("乐校通余额数据格式异常")
+        val obj = when (data) {
+            is JSONObject -> data
+            is org.json.JSONArray -> data.optJSONObject(0)
+            else -> null
+        } ?: throw SourceException(
+            "乐校通余额数据格式异常（" + (data?.javaClass?.simpleName ?: "null") +
+            "）：" + data?.toString()?.take(200))
+        // 字段可能嵌套一层
+        val inner = listOf("walletInfo", "wallet", "data", "info")
+            .firstNotNullOfOrNull { obj.optJSONObject(it) } ?: obj
         val money = when {
-            obj.has("money") -> obj.optLong("money")
-            obj.has("balance") -> obj.optLong("balance")
-            obj.has("amount") -> obj.optLong("amount")
-            else -> throw SourceException("乐校通余额字段未找到：" + obj.keys().asSequence().joinToString(","))
+            inner.has("money") -> inner.optLong("money")
+            inner.has("balance") -> inner.optLong("balance")
+            inner.has("amount") -> inner.optLong("amount")
+            inner.has("walletMoney") -> inner.optLong("walletMoney")
+            else -> throw SourceException(
+                "乐校通余额字段未找到：" + inner.keys().asSequence().joinToString(","))
         }
         return JSONObject()
             .put("moneyCents", money)
-            .put("statusFlag", obj.optInt("statusFlag", -1))
+            .put("statusFlag", inner.optInt("statusFlag", -1))
     }
 
     fun logout() { token = null }
