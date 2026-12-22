@@ -30,8 +30,7 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
-    private var loginWebView: WebView? = null
-    private var loginCbId: String? = null
+    private lateinit var jwWebLogin: JwWebLogin
     private lateinit var store: CryptoStore
     private val shuidian = ShuidianClient()
     private val chaoxing = ChaoxingClient()
@@ -68,82 +67,16 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(Bridge(), "Native")
         setContentView(FrameLayout(this).apply { addView(webView) })
+        jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         webView.loadUrl("file:///android_asset/index.html")
         registerNetworkCallback()
     }
 
-    /**
-     * 网页登录兜底：滑块验证码只能在真实页面里过。
-     * 在 App 内打开教务登录页，用户自己输密码过滑块；跳进 /admin 后
-     * 把 Cookie 交给原生客户端，后续取数走原生请求。密码不经原生层。
-     */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun openJwWebLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-        runOnUiThread {
-            closeJwWebLogin()
-            loginCbId = cbId
-            val wv = WebView(this)
-            wv.settings.javaScriptEnabled = true
-            wv.settings.domStorageEnabled = true
-            wv.settings.allowFileAccess = false
-            wv.settings.allowContentAccess = false
-            CookieManager.getInstance().setAcceptCookie(true)
-            wv.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (url.contains("/admin/login")) {
-                        // 预填学号，密码让用户自己输
-                        view.evaluateJavascript(
-                            "var u=document.getElementById('username');" +
-                                "if(u&&!u.value)u.value=${JSONObject.quote(user)};", null
-                        )
-                    } else if (url.contains("/admin")) {
-                        val cookieStr = CookieManager.getInstance()
-                            .getCookie(ChaoxingClient.BASE) ?: ""
-                        val map = cookieStr.split(";").mapNotNull {
-                            val p = it.trim().split("=", limit = 2)
-                            if (p.size == 2) p[0] to p[1] else null
-                        }.toMap()
-                        if (map.isNotEmpty()) {
-                            val json = JSONObject()
-                            map.forEach { (k, v) -> json.put(k, v) }
-                            chaoxing.restore(user, json.toString())
-                            if (remember) {
-                                store.put(KEY_JW_USER, user)
-                                if (pass.isNotBlank()) store.put(KEY_JW_PASS, pass)
-                                store.put(KEY_JW_COOKIES, json.toString())
-                            }
-                            val cb = loginCbId
-                            closeJwWebLogin()
-                            if (cb != null) reply(cb, JSONObject().put("ok", true))
-                        }
-                    }
-                }
-            }
-            loginWebView = wv
-            (webView.parent as FrameLayout).addView(
-                wv, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
-            wv.loadUrl(ChaoxingClient.BASE + "/admin/login")
-        }
-    }
-
-    private fun closeJwWebLogin() {
-        loginWebView?.let {
-            (it.parent as? FrameLayout)?.removeView(it)
-            it.destroy()
-        }
-        loginWebView = null
-        loginCbId = null
-    }
-
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (loginWebView != null) {
-            val cb = loginCbId
-            closeJwWebLogin()
+        if (jwWebLogin.isOpen) {
+            val cb = jwWebLogin.cancelCbId()
+            jwWebLogin.close()
             if (cb != null) reply(
                 cb, JSONObject().put("ok", false).put("error", "已取消网页登录")
             )
@@ -343,7 +276,7 @@ class MainActivity : Activity() {
         /** 打开 App 内网页登录（过滑块用），成功后回调。 */
         @JavascriptInterface
         fun jwWebLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-            openJwWebLogin(cbId, user.trim(), pass, remember)
+            jwWebLogin.open(cbId, user.trim(), pass, remember)
         }
 
         /** 业务缓存加密存储（Keystore AES-GCM）：课表/考试/成绩/操行分/设置等。 */
