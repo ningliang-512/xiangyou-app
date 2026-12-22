@@ -741,7 +741,7 @@
     } else {
       body.innerHTML = c.data.rows.map(r => `<div class="course"><div>
         <div class="name">${esc(r['课程'] || '考试')}</div>
-        <div class="detail">${esc([r['考试日期'], r['考试场次']].filter(Boolean).join(' '))}
+        <div class="detail">${esc([r['日期'] || r['考试日期'], r['场次'] || r['考试场次']].filter(Boolean).join(' '))}
         ${r['考场'] ? '<br>考场 ' + esc(r['考场']) : ''}${r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : ''}
         ${r['考试批次'] ? '<br>' + esc(r['考试批次']) : ''}</div></div></div>`).join('');
     }
@@ -754,13 +754,15 @@
       body.innerHTML = '<div class="empty">暂无成绩。<br>出分后刷新会出现，新成绩会提醒你。绩点以系统为准，这里不自算。</div>';
     } else {
       body.innerHTML = c.data.rows.map(r => {
-        const flags = ['是否缺考','是否补考','是否重修','是否缓考','是否作弊','是否违纪']
-          .filter(k => r[k] && !/否|无|0/.test(r[k])).map(k => k.replace('是否',''));
+        const name = r['课程/环节'] || r['课程名称'] || '';
+        const scoreKey = Object.keys(r).find(k =>
+          k.includes('成绩') && !k.includes('描述') && !k.includes('分项'));
+        const score = scoreKey ? r[scoreKey] : '';
         return `<div class="course"><div style="flex:1">
-          <div class="name">${esc(r['课程名称'] || '')}</div>
-          <div class="detail">${esc([r['学期'], r['类别'], r['性质']].filter(Boolean).join(' · '))}
-          ${r['学分'] ? ' · ' + esc(r['学分']) + ' 学分' : ''}${flags.length ? ' · ' + flags.join('/') : ''}</div></div>
-          <div class="sec"><div class="n">${esc(r['成绩'] || '未出分')}</div></div></div>`;
+          <div class="name">${esc(name)}</div>
+          <div class="detail">${esc([r['学年学期'] || r['学期'], r['课程类别'], r['课程性质']].filter(Boolean).join(' · '))}
+          ${(r['课程学分'] || r['学分']) ? ' · ' + esc(r['课程学分'] || r['学分']) + ' 学分' : ''}</div></div>
+          <div class="sec"><div class="n">${esc(score || '未出分')}</div></div></div>`;
       }).join('');
     }
     jwMeta('grades');
@@ -793,8 +795,8 @@
     }
     const tryParse = h => {
       if (kind === 'kb') return parseKb(h);
-      if (kind === 'exam') { const p = parseRows(h, ['考试日期','课程']); return p && { semester: p.semester, rows: p.rows }; }
-      const p = parseRows(h, ['课程名称','成绩']);
+      if (kind === 'exam') { const p = parseRows(h, ['考试批次','考场']); return p && { semester: p.semester, rows: p.rows }; }
+      const p = parseRows(h, ['课程/环节','成绩']);
       return p && { semester: p.semester, rows: p.rows };
     };
     let data = tryParse(html);
@@ -833,13 +835,15 @@
         }
         // 变更事件
         if (kind === 'grades' && prev && settings.notifyGrade) {
-          const oldKeys = new Set(prev.data.rows.map(r => r['学期'] + '|' + r['课程名称']));
-          data.rows.filter(r => !oldKeys.has(r['学期'] + '|' + r['课程名称']) && r['成绩'])
-            .forEach(r => notifyEvent('grade:' + r['学期'] + ':' + r['课程名称'], 2101,
-              '新成绩公布', r['课程名称'] + '：' + r['成绩']));
+          const gname = r => r['课程/环节'] || r['课程名称'] || '';
+          const gsem = r => r['学年学期'] || r['学期'] || '';
+          const oldKeys = new Set(prev.data.rows.map(r => gsem(r) + '|' + gname(r)));
+          data.rows.filter(r => !oldKeys.has(gsem(r) + '|' + gname(r)))
+            .forEach(r => notifyEvent('grade:' + gsem(r) + ':' + gname(r), 2101,
+              '新成绩公布', gname(r) + ' 已出分，打开 App 查看'));
         }
         if (kind === 'exam' && prev && prevCount > 0 && settings.notifyExam) {
-          const sig = rows => rows.map(r => [r['课程'],r['考试日期'],r['考试场次'],r['考场'],r['考场座位号']].join('|')).sort().join(';');
+          const sig = rows => rows.map(r => [r['课程'],r['日期'],r['场次'],r['考场'],r['考场座位号']].join('|')).sort().join(';');
           if (sig(data.rows) !== sig(prev.data.rows))
             notifyEvent('exam-change:' + sig(data.rows).length + ':' + data.rows.length, 2102,
               '考试安排有变化', '打开 App 课表页的考试栏核对最新安排');

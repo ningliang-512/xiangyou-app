@@ -162,6 +162,8 @@ class MainActivity : Activity() {
                 }
             }
             var polls = 0
+            var lastLen = -1
+            var stable = 0
             fun poll() {
                 if (done) return
                 wv.evaluateJavascript(
@@ -170,10 +172,12 @@ class MainActivity : Activity() {
                         "return rows+'|'+document.documentElement.outerHTML.length})()"
                 ) { value ->
                     val parts = (value ?: "").trim('"').split("|")
-                    val rows = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    val len = parts.getOrNull(1)?.toIntOrNull() ?: 0
                     polls++
-                    // 表格行数足够或轮询超时（约 10 秒）就取 DOM
-                    if (rows >= 5 || polls >= 12) {
+                    // 等页面长度稳定（AJAX 填完）再取 DOM，最多约 12 秒
+                    if (len == lastLen && len > 0) stable++ else stable = 0
+                    lastLen = len
+                    if ((polls >= 4 && stable >= 2) || polls >= 15) {
                         wv.evaluateJavascript(
                             "document.documentElement.outerHTML"
                         ) { htmlJson ->
