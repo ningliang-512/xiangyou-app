@@ -118,7 +118,8 @@ class LextongClient {
         val out = JSONObject()
         for ((name, path) in listOf(
             "userInfo" to "/user/basic/getUserInfo",
-            "coupon" to "/promotion/student/getCouponAmount"
+            "coupon" to "/promotion/student/getCouponAmount",
+            "schoolInfo" to "/user/binding/getSchoolInfo"
         )) {
             try {
                 val resp = request("GET", bizHost + path, "", null)
