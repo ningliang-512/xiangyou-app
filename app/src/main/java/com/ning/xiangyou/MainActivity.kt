@@ -315,18 +315,37 @@ class MainActivity : Activity() {
                                 if (done) return@postDelayed
                                 val fetchJs = """
                                 window.__conductResult='';
-                                fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',{method:'POST',
-                                  headers:{'Content-Type':'application/json',
-                                    'Authorization':'Bearer '+${JSONObject.quote(access)}},
-                                  body:JSON.stringify({pageNum:1,pageSize:100})})
-                                .then(function(r){return r.text().then(function(t){
-                                  window.__conductResult=r.status+'|'+t;})})
-                                .catch(function(e){window.__conductResult='ERR|'+e});
+                                (async function(){
+                                  var tok=${JSONObject.quote(access)};
+                                  try{localStorage.setItem('uisAccessToken',tok);}catch(e){}
+                                  var variants=[
+                                    {'Authorization':'Bearer '+tok},
+                                    {'Authorization':tok},
+                                    {'token':tok},
+                                    {'X-Token':tok},
+                                    {'Authorization':'Bearer '+tok,'token':tok}
+                                  ];
+                                  var last='';
+                                  for(var i=0;i<variants.length;i++){
+                                    try{
+                                      var h={'Content-Type':'application/json'};
+                                      Object.assign(h,variants[i]);
+                                      var r=await fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',
+                                        {method:'POST',headers:h,
+                                         body:JSON.stringify({pageNum:1,pageSize:100})});
+                                      var t=await r.text();
+                                      last=r.status+'|v'+i+'|'+t;
+                                      if(r.status===200){window.__conductResult=last;return;}
+                                    }catch(e){last='ERR|v'+i+'|'+e;}
+                                  }
+                                  window.__conductResult=last;
+                                })();
                                 """.trimIndent()
                                 wv.evaluateJavascript(fetchJs, null)
                                 pollResult { dataText ->
                                     val st = dataText.substringBefore('|')
                                     val dataBody = dataText.substringAfter('|', "")
+                                        .substringAfter('|', dataText.substringAfter('|', ""))
                                     if (st == "200" && dataBody.isNotBlank()) {
                                         finish(JSONObject().put("ok", true).put("data", dataBody))
                                     } else {
