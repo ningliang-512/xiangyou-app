@@ -450,6 +450,22 @@
   // 一级页：概览/课表/水电/操行分（底部导航）；二级页：设置（右上角进，返回回一级）
   // 教务页内的课表/考试/成绩是课表一级页下的二级分段，不占底部导航
   let primaryPage = 'home';
+
+  async function syncLoginStates() {
+    try {
+      const st = await callNative('getState');
+      if (st.shuidianLoggedIn) { const c = store.get('cache_water', null); if (c) renderWater(c.rooms, true); }
+      else { $('water-result').style.display = 'none'; $('water-login').style.display = 'block'; }
+      $('jw-login').style.display = st.jwLoggedIn ? 'none' : 'block';
+      $('jw-result').style.display = st.jwLoggedIn ? 'block' : 'none';
+    } catch(e) {}
+    try {
+      const lx = await callNative('lxtState');
+      $('lxt-login').style.display = lx.loggedIn ? 'none' : 'block';
+      $('lxt-result').style.display = lx.loggedIn ? 'block' : 'none';
+      if (lx.loggedIn) { const c = store.get('cache_lxt_balance', null); if (c) renderLxtBalance(c.balance, c.updatedAt); }
+    } catch(e) {}
+  }
   function showPage(name) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     $('page-' + name).classList.add('active');
@@ -459,6 +475,7 @@
       b.classList.toggle('active', b.dataset.page === (isPrimary ? name : primaryPage)));
     $('btn-settings').style.visibility = name === 'settings' ? 'hidden' : 'visible';
     window.scrollTo(0, 0);
+    if (isPrimary) syncLoginStates();
   }
   document.querySelectorAll('nav button').forEach(btn =>
     btn.addEventListener('click', () => showPage(btn.dataset.page)));

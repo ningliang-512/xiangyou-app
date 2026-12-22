@@ -20,8 +20,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.12.4"
+        versionCode = 39
+        versionName = "0.12.5"
         buildConfigField(
             "String", "XG_CLIENT_BASIC",
             "\"${secrets.getProperty("xg.client.basic", "")}\""
