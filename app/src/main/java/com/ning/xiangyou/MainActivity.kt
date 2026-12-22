@@ -318,27 +318,42 @@ class MainActivity : Activity() {
                                 (async function(){
                                   var tok=${JSONObject.quote(access)};
                                   try{localStorage.setItem('uisAccessToken',tok);}catch(e){}
-                                  var variants=[
-                                    {'Authorization':'Bearer '+tok},
-                                    {'Authorization':tok},
-                                    {'token':tok},
-                                    {'X-Token':tok},
-                                    {'Authorization':'Bearer '+tok,'token':tok}
-                                  ];
-                                  var last='';
-                                  for(var i=0;i<variants.length;i++){
-                                    try{
-                                      var h={'Content-Type':'application/json'};
-                                      Object.assign(h,variants[i]);
-                                      var r=await fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',
-                                        {method:'POST',headers:h,
-                                         body:JSON.stringify({pageNum:1,pageSize:100})});
-                                      var t=await r.text();
-                                      last=r.status+'|v'+i+'|'+t;
-                                      if(r.status===200){window.__conductResult=last;return;}
-                                    }catch(e){last='ERR|v'+i+'|'+e;}
+                                  async function query(h){
+                                    var r=await fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',
+                                      {method:'POST',headers:Object.assign({'Content-Type':'application/json'},h),
+                                       body:JSON.stringify({pageNum:1,pageSize:100})});
+                                    return [r.status, await r.text()];
                                   }
-                                  window.__conductResult=last;
+                                  var last='';
+                                  // 1) 直接用 FlySource-Auth 头
+                                  var direct=[{'FlySource-Auth':'Bearer '+tok},{'FlySource-Auth':tok}];
+                                  for(var i=0;i<direct.length;i++){
+                                    try{var q=await query(direct[i]);last=q[0]+'|d'+i+'|'+q[1];
+                                      if(q[0]===200){window.__conductResult=last;return;}}catch(e){last='ERR|d'+i+'|'+e;}
+                                  }
+                                  // 2) 先到 flySource-auth 换令牌再查
+                                  var grants=['uis_token','access_token','token','password'];
+                                  for(var g=0;g<grants.length;g++){
+                                    try{
+                                      var body='grant_type='+grants[g]+'&access_token='+encodeURIComponent(tok)
+                                        +'&token='+encodeURIComponent(tok);
+                                      var r=await fetch('/api/flySource-auth/oauth/token',{method:'POST',
+                                        headers:{'Content-Type':'application/x-www-form-urlencoded',
+                                          'FlySource-Auth':'Bearer '+tok},body:body});
+                                      var t=await r.text();
+                                      last=r.status+'|x'+g+'|'+t;
+                                      if(r.status===200){
+                                        var j=null;try{j=JSON.parse(t);}catch(e){}
+                                        var nt=j&&((j.data&&j.data.access_token)||j.access_token);
+                                        if(nt){
+                                          var q2=await query({'FlySource-Auth':'Bearer '+nt});
+                                          last=q2[0]+'|xq'+g+'|'+q2[1];
+                                          if(q2[0]===200){window.__conductResult=last;return;}
+                                        }
+                                      }
+                                    }catch(e){last='ERR|x'+g+'|'+e;}
+                                  }
+                                  window.__conductResult='DOM|'+last;
                                 })();
                                 """.trimIndent()
                                 wv.evaluateJavascript(fetchJs, null)
@@ -348,6 +363,31 @@ class MainActivity : Activity() {
                                         .substringAfter('|', dataText.substringAfter('|', ""))
                                     if (st == "200" && dataBody.isNotBlank()) {
                                         finish(JSONObject().put("ok", true).put("data", dataBody))
+                                    } else if (st == "DOM") {
+                                        // 接口鉴权没摸清：让页面自己带 uisAccessToken 渲染，抓 DOM 文本
+                                        wv.loadUrl("https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage")
+                                        var tries = 0
+                                        fun pollDom() {
+                                            if (done) return
+                                            wv.evaluateJavascript(
+                                                "(document.body?document.body.innerText:'')"
+                                            ) { v ->
+                                                val text = try {
+                                                    org.json.JSONTokener(v).nextValue() as? String ?: ""
+                                                } catch (e: Exception) { "" }
+                                                tries++
+                                                when {
+                                                    text.length > 30 && (text.contains("操行") ||
+                                                        text.contains("德育") || text.contains("总分")) ->
+                                                        finish(JSONObject().put("ok", true)
+                                                            .put("data", text).put("rawText", true))
+                                                    tries >= 20 ->
+                                                        fail("学工系统取数失败：${dataBody.take(120)}；页面文本：${text.take(120)}")
+                                                    else -> wv.postDelayed({ pollDom() }, 1000)
+                                                }
+                                            }
+                                        }
+                                        wv.postDelayed({ pollDom() }, 3000)
                                     } else {
                                         fail("学工系统取数失败（HTTP $st）：${dataBody.take(160)}")
                                     }

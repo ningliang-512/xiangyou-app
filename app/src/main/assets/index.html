@@ -1245,6 +1245,7 @@
         ].filter(x => x[1] !== undefined && x[1] !== null && x[1] !== '');
         return `<div class="card"><div class="detail-name">${esc(String(title))}</div>` +
           rows.map(x => `<div class="kv"><span>${x[0]}</span><b>${esc(String(x[1]))}</b></div>`).join('') +
+          (r._raw ? `<div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(r._raw)}</div>` : '') +
           '</div>';
       }).join('');
     }
@@ -1282,7 +1283,9 @@
     setBtnLoading('btn-conduct', true, '登录取数中…（约 10 秒）');
     try {
       const res = await callNative('conductFetch', user, pass, $('ywtb-remember').checked);
-      const records = parseConduct(res.data);
+      const records = res.rawText
+        ? [{ xnxqmc: '学工系统页面', score: undefined, _raw: res.data }]
+        : parseConduct(res.data);
       const prev = store.get('cache_conduct', null);
       store.set('cache_conduct', { records, updatedAt: Date.now() });
       renderConduct(records, false);
