@@ -121,7 +121,7 @@ class MainActivity : Activity() {
      * 用隐藏 WebView 带上原生会话 Cookie 打开页面，等 JS 渲染完再取 DOM。
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun jwRenderFetch(cbId: String, path: String) {
+    private fun renderFetchInternal(cbId: String, path: String) {
         if (!path.startsWith("/admin/")) {
             reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
             return
@@ -428,7 +428,7 @@ class MainActivity : Activity() {
         /** 隐藏 WebView 渲染取数（JS 异步表格兜底）。 */
         @JavascriptInterface
         fun jwRenderFetch(cbId: String, path: String) {
-            jwRenderFetch(cbId, path)
+            renderFetchInternal(cbId, path)
         }
 
         /** 打开 App 内网页登录（过滑块用），成功后回调。 */

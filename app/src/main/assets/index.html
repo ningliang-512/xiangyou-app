@@ -639,15 +639,17 @@
     });
     const courses = [];
     const seen = new Set();
-    grid.slice(headRow + 1).forEach(row => {
-      // 节次：行首几个单元格里找纯数字/第N节
+    grid.slice(headRow + 1).forEach((row, ri) => {
+      if (row.some(c => c && cellLines(c)[0] === '备注')) return;
+      // 节次：行首几个单元格里找纯数字/第N节；找不到按行序推断（第1-10节）
       let section = null;
       for (let i = 0; i < Math.min(3, row.length); i++) {
         const t = row[i] ? cellLines(row[i]).join(' ') : '';
         const m = t.match(/第?\s*(\d{1,2})\s*节?/);
         if (m && t.length <= 8) { section = parseInt(m[1], 10); break; }
       }
-      if (!section) return;
+      if (!section) section = ri + 1;
+      if (section > 14) return;
       Object.entries(dayCol).forEach(([day, col]) => {
         const cell = row[col];
         if (!cell) return;
