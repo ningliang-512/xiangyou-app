@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         )
         chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
         lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
-        createNotificationChannel()
+        NotifyHelper.createChannel(this)
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
@@ -459,13 +459,6 @@ class MainActivity : Activity() {
         cm.registerDefaultNetworkCallback(cb)
     }
 
-    private fun createNotificationChannel() {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "校园提醒", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "课前、低余额、登录失效、数据异常提醒" }
-        )
-    }
 
     private fun reply(cbId: String, json: JSONObject) {
         runOnUiThread {
@@ -534,22 +527,7 @@ class MainActivity : Activity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) return
-            val intent = Intent(this@MainActivity, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            val pi = PendingIntent.getActivity(
-                this@MainActivity, id, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = android.app.Notification.Builder(this@MainActivity, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(android.app.Notification.BigTextStyle().bigText(body))
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(id, notification)
+            NotifyHelper.notify(this@MainActivity, id, title, body)
         }
 
         @JavascriptInterface
@@ -760,6 +738,5 @@ class MainActivity : Activity() {
         private const val KEY_YWTB_USER = "ywtb_user"
         private const val KEY_YWTB_PASS = "ywtb_pass"
         private const val KEY_YWTB_REFRESH = "ywtb_refresh"
-        private const val CHANNEL_ID = "campus_reminders"
     }
 }

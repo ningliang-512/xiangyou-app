@@ -33,5 +33,18 @@ eq('中文日期', parseExamDate('2027年1月15日')?.getDate(), 15);
 eq('非法日期', parseExamDate('2027-02-30'), null);
 eq('空日期', parseExamDate(''), null);
 eq('无日期文本', parseExamDate('待定'), null);
-console.log(`tests: ${pass} pass, ${fail} fail`);
+// --- 追加：连上合并 / 水电合计 / 空数据防护 ---
+eval(extract('mergeSections'));
+const c1 = { name: '高数', detail: ['本部', '张老师 1-16周'], section: 1 };
+const c2 = { name: '高数', detail: ['本部', '张老师 1-16周'], section: 2 };
+const c3 = { name: '英语', detail: ['本部', '李老师 1-16周'], section: 3 };
+eq('连上合并', mergeSections([c1, c2, c3]).map(x => [x.name, x.section, x.endSection]),
+   [['高数', 1, 2], ['英语', 3, 3]]);
+eq('空课表', mergeSections([]), []);
+const totalOf = rooms => rooms.reduce((s, r) =>
+  s + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
+eq('水电合计', totalOf([{ meterBalance: '10.5', walletBalance: '54.16' }]), 64.66);
+eq('水电null防护', totalOf([{ meterBalance: null, walletBalance: 'null' }]), 0);
+eq('水电空数组', totalOf([]), 0);
+console.log(`tests2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
