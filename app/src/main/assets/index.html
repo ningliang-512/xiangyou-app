@@ -106,6 +106,20 @@
   .day-chip.active .dc-date { color:#fff; }
   .sub-bar { display:flex; align-items:center; justify-content:space-between; margin:4px 0 8px; }
   .sub-title { font-size:19px; font-weight:800; }
+  .warn { color:var(--warn); font-size:12px; font-weight:700; }
+  .week-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:14px 0; }
+  .week-cell { padding:12px 0; background:var(--card); border:1px solid var(--line);
+    border-radius:12px; font-size:15px; font-weight:700; color:var(--ink); }
+  .week-cell.past { color:var(--muted); }
+  .week-cell.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .detail-name { font-size:22px; font-weight:800; margin-bottom:12px; line-height:1.35; }
+  .kv { display:flex; justify-content:space-between; gap:16px; padding:9px 0;
+    border-top:1px solid var(--line); font-size:14px; }
+  .kv span { color:var(--muted); flex:none; }
+  .kv b { text-align:right; font-weight:600; }
+  .raw { margin:0; font-size:13px; line-height:1.7; color:var(--muted);
+    white-space:pre-wrap; font-family:inherit; }
+  .course { cursor:pointer; }
 </style>
 </head>
 <body>
@@ -209,6 +223,16 @@
       <div class="big">德育操行分</div>
       <p>走一网通办 SSO + 学工系统取数，排在课表之后。</p>
     </div>
+  </section>
+
+  <!-- 课程详情（二级页） -->
+  <section class="page" id="page-detail">
+    <div class="sub-bar">
+      <button class="ghost" id="btn-detail-back">‹ 返回</button>
+      <div class="sub-title">课程详情</div>
+      <div style="width:76px"></div>
+    </div>
+    <div id="detail-body"></div>
   </section>
 
   <!-- 设置（二级页） -->
@@ -329,6 +353,27 @@
     btn.addEventListener('click', () => showPage(btn.dataset.page)));
   $('btn-settings').addEventListener('click', () => showPage('settings'));
   $('btn-back').addEventListener('click', () => showPage(primaryPage));
+  $('btn-detail-back').addEventListener('click', () => showPage('course'));
+  // 课程详情二级页：完整字段 + 实际开课周 + 原始记录可追溯
+  function showCourseDetail(x) {
+    if (!x) return;
+    const names = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+    const rows = [
+      ['校区', x.campus || '—'],
+      ['星期', names[x.day]],
+      ['节次', '第' + x.section + (x.endSection > x.section ? '-' + x.endSection : '') + '节'],
+      ['教师/周次', x.detail[0] || '—'],
+      ['教室', x.detail[1] || '—'],
+      ['开课周', x.weeks ? x.weeks.map(w => '第' + w + '周').join('、') : '未识别（保留原始记录核对）'],
+      ['原始位置', x.sourcePosition || '—']
+    ];
+    $('detail-body').innerHTML =
+      `<div class="card"><div class="detail-name">${esc(x.name)}</div>` +
+      rows.map(r => `<div class="kv"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('') +
+      `</div><h3 class="group">原始记录</h3>
+       <div class="card"><pre class="raw">${esc(x.rawText || x.name)}</pre></div>`;
+    showPage('detail');
+  }
 
   // ---------- 水电：缓存 / 状态 / 历史 / 异常 ----------
   const fmtTime = t => {
@@ -704,7 +749,10 @@
           const key = day + '-' + section + '-' + name + '-' + detail.join('|');
           if (seen.has(key)) return;
           seen.add(key);
-          courses.push({ day: +day, section, name, detail, weeks: parseWeeks(detail.join(' ')) });
+          courses.push({ day: +day, section, name, detail,
+            campus: rec.campus, weeks: parseWeeks(detail.join(' ')),
+            rawText: [rec.campus, name, ...detail].filter(Boolean).join('\n'),
+            sourcePosition: '星期' + '一二三四五六日'[+day - 1] + ' 第' + section + '节' });
         });
       });
     });
@@ -818,7 +866,7 @@
       const weekCourses = c.data.courses.filter(x => courseInWeek(x, kbWeek));
       const bar = `<div class="week-bar">
         <button class="ghost" id="kb-prev">‹ 上周</button>
-        <div class="week-title">第 ${kbWeek} 周${kbWeek === currentWeek() ? ' <span class="today">本周</span>'
+        <div class="week-title" id="kb-week-title">第 ${kbWeek} 周${kbWeek === currentWeek() ? ' <span class="today">本周</span>'
           : kbWeek < currentWeek() ? ' <span class="week-past">往期</span>' : ' <span class="week-past">下周起</span>'}
           <div class="week-range">${fmtD(monday)} – ${fmtD(sunday)} · 共 ${weekCourses.length} 节</div></div>
         <button class="ghost" id="kb-next">下周 ›</button></div>
@@ -838,12 +886,14 @@
         .sort((a,b) => a.section - b.section);
       const selDate = new Date(monday); selDate.setDate(selDate.getDate() + kbDay - 1);
       const merged = mergeSections(list);
+      window._kbMerged = merged;
       const dayBody = `<div class="day-title">第 ${kbWeek} 周 · ${names[kbDay]} <span class="day-date">${fmtD(selDate)}</span></div>` +
-        (merged.length ? merged.map(x => `<div class="course">
+        (merged.length ? merged.map((x, i) => `<div class="course" data-idx="${i}">
           <div class="sec"><div class="n">${x.section}${x.endSection > x.section ? '-' + x.endSection : ''}</div><div class="t">${esc(sectionTime(x.section) || '节')}</div></div>
-          <div><div class="name">${esc(x.name)}</div>
+          <div><div class="name">${esc(x.name)}${x.weeks ? '' : ' <span class="warn">周次未识别</span>'}</div>
           ${x.detail.length ? `<div class="detail">${x.detail.map(esc).join('<br>')}</div>` : ''}</div>
-        </div>`).join('') : '<div class="empty">这天没课</div>');
+        </div>`).join('') : '<div class="empty">这天没课</div>') +
+        '<div id="week-picker"></div>';
       body.innerHTML = bar + dayBar + dayBody;
       $('kb-prev').addEventListener('click', () => { kbWeek = Math.max(1, kbWeek - 1); renderKb(); });
       $('kb-next').addEventListener('click', () => { kbWeek = Math.min(22, kbWeek + 1); renderKb(); });
@@ -851,6 +901,18 @@
       if (thisBtn) thisBtn.addEventListener('click', () => { kbWeek = currentWeek(); kbDay = today; renderKb(); });
       body.querySelectorAll('.day-chip').forEach(chip =>
         chip.addEventListener('click', () => { kbDay = +chip.dataset.day; renderKb(); }));
+      body.querySelectorAll('.course').forEach(card =>
+        card.addEventListener('click', () => showCourseDetail(window._kbMerged[+card.dataset.idx])));
+      $('kb-week-title').addEventListener('click', () => {
+        const picker = $('week-picker');
+        if (picker.innerHTML) { picker.innerHTML = ''; return; }
+        picker.innerHTML = '<div class="week-grid">' + Array.from({length: 22}, (_, i) => i + 1)
+          .map(w => `<button class="week-cell ${w === kbWeek ? 'active' : ''} ${w < currentWeek() ? 'past' : ''}" data-week="${w}">${w}${w === currentWeek() ? '<br>本周' : ''}</button>`)
+          .join('') + '</div>';
+        picker.querySelectorAll('.week-cell').forEach(cell =>
+          cell.addEventListener('click', () => { kbWeek = +cell.dataset.week; renderKb(); }));
+        picker.scrollIntoView({ behavior: 'smooth' });
+      });
     }
     jwMeta('kb');
   }
