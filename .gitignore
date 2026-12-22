@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+.kotlin/
+local.properties
+keystore.properties
+*.keystore
+*.jks
+/build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+# 本地秘密（OAuth 客户端凭证等）永远不入库
+secrets.properties

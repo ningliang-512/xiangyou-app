@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 学校三套系统只有 HTTP（教务/水电/一网通办），仅对这三个域名放行明文，其余一律 HTTPS。 -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">hnydsd.hnxyjf.com</domain>
+        <domain includeSubdomains="false">jx.189jxt.com</domain>
+        <domain includeSubdomains="false">ywtb.hnxyjf.com</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

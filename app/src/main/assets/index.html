@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>湘邮助手</title>
+<style>
+  :root { --ink:#111; --muted:#6b7280; --line:#e5e7eb; --accent:#0e7a5f; --bg:#fff; --card:#f8faf9; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:20px 20px 8px; }
+  header h1 { margin:0; font-size:26px; font-weight:800; letter-spacing:.5px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { padding:12px 20px 96px; }
+  .page { display:none; }
+  .page.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
+  .card h2 { margin:0 0 6px; font-size:17px; }
+  .card p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  input[type=text], input[type=password] {
+    width:100%; padding:13px 14px; font-size:16px; border:1px solid var(--line);
+    border-radius:12px; background:#fff; outline:none;
+  }
+  input:focus { border-color:var(--accent); }
+  .row { display:flex; align-items:center; gap:8px; margin:14px 0; font-size:14px; }
+  button.primary {
+    width:100%; padding:14px; font-size:16px; font-weight:700; color:#fff;
+    background:var(--accent); border:0; border-radius:12px;
+  }
+  button.primary:disabled { opacity:.55; }
+  button.ghost {
+    padding:10px 16px; font-size:14px; color:var(--ink); background:#fff;
+    border:1px solid var(--line); border-radius:12px;
+  }
+  .error { display:none; margin:12px 0; padding:12px 14px; border-radius:12px;
+    background:#fef2f2; color:#b91c1c; font-size:13px; line-height:1.6; word-break:break-all; }
+  .room { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
+  .room .addr { font-size:15px; font-weight:700; }
+  .room .no { color:var(--muted); font-size:12px; margin-top:2px; }
+  .balances { display:flex; gap:12px; margin-top:14px; }
+  .bal { flex:1; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .bal .k { color:var(--muted); font-size:12px; }
+  .bal .v { font-size:22px; font-weight:800; margin-top:4px; }
+  .bal .v small { font-size:12px; font-weight:400; color:var(--muted); }
+  .actions { display:flex; gap:10px; margin:16px 0; }
+  .actions button { flex:1; }
+  nav {
+    position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff;
+    border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav button {
+    flex:1; padding:14px 0 12px; font-size:15px; background:none; border:0; color:var(--muted);
+  }
+  nav button.active { color:var(--accent); font-weight:800; }
+  .soon { text-align:center; padding:48px 20px; color:var(--muted); }
+  .soon .big { font-size:20px; font-weight:800; color:var(--ink); margin-bottom:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>湘邮助手</h1>
+  <p id="subtitle">查课 · 水电 · 操行分，数据只在你手机里</p>
+</header>
+
+<main>
+  <!-- 课表 -->
+  <section class="page" id="page-course">
+    <div class="soon">
+      <div class="big">课表</div>
+      <p>下一版接入教务系统（10081）周课表。<br>先把水电跑通，再上这个。</p>
+    </div>
+  </section>
+
+  <!-- 水电 -->
+  <section class="page active" id="page-water">
+    <div id="water-login">
+      <div class="card">
+        <h2>登录智慧水电</h2>
+        <p>独立账号，和学号无关。账号密码只加密存在这台手机里，不上传。</p>
+        <label for="sd-user">水电账号</label>
+        <input type="text" id="sd-user" autocomplete="username" placeholder="请输入账号">
+        <label for="sd-pass">密码</label>
+        <input type="password" id="sd-pass" autocomplete="current-password" placeholder="请输入密码">
+        <div class="row">
+          <input type="checkbox" id="sd-remember" checked>
+          <span>记住登录（下次免输）</span>
+        </div>
+        <div class="error" id="sd-error"></div>
+        <button class="primary" id="sd-login-btn">登录并查余额</button>
+      </div>
+    </div>
+    <div id="water-result" style="display:none">
+      <div class="error" id="sd-error2"></div>
+      <div id="rooms"></div>
+      <div class="actions">
+        <button class="ghost" id="sd-refresh">刷新余额</button>
+        <button class="ghost" id="sd-logout">退出登录</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 操行分 -->
+  <section class="page" id="page-conduct">
+    <div class="soon">
+      <div class="big">德育操行分</div>
+      <p>走一网通办 SSO + 学工系统取数，<br>是三源里最绕的一条，排在课表之后。</p>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-page="course">课表</button>
+  <button data-page="water" class="active">水电</button>
+  <button data-page="conduct">操行分</button>
+</nav>
+
+<script>
+  // ---- Native bridge (Promise 封装) ----
+  let seq = 0;
+  const pending = {};
+  window.__nativeCb = function (id, json) {
+    const p = pending[id];
+    if (!p) return;
+    delete pending[id];
+    if (json && json.ok) p.resolve(json);
+    else p.reject(new Error((json && json.error) || '未知错误'));
+  };
+  function callNative(method, ...args) {
+    return new Promise((resolve, reject) => {
+      const id = 'cb' + (++seq);
+      pending[id] = { resolve, reject };
+      Native[method](id, ...args);
+    });
+  }
+
+  // ---- Tab 切换 ----
+  document.querySelectorAll('nav button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('page-' + btn.dataset.page).classList.add('active');
+    });
+  });
+
+  // ---- 水电 ----
+  const $ = id => document.getElementById(id);
+  function showError(el, msg) {
+    el.textContent = msg || '';
+    el.style.display = msg ? 'block' : 'none';
+  }
+  function renderRooms(rooms) {
+    $('water-login').style.display = 'none';
+    $('water-result').style.display = 'block';
+    $('rooms').innerHTML = rooms.map(r => `
+      <div class="room">
+        <div class="addr">${escapeHtml(r.houseAddr || '宿舍房间')}</div>
+        <div class="no">房号 ${escapeHtml(r.houseNo || '-')}</div>
+        <div class="balances">
+          <div class="bal"><div class="k">表余额</div>
+            <div class="v">${escapeHtml(r.meterBalance || '-')} <small>元</small></div></div>
+          <div class="bal"><div class="k">钱包余额</div>
+            <div class="v">${escapeHtml(r.walletBalance || '-')} <small>元</small></div></div>
+        </div>
+      </div>`).join('');
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+  }
+
+  $('sd-login-btn').addEventListener('click', async () => {
+    const user = $('sd-user').value.trim();
+    const pass = $('sd-pass').value;
+    showError($('sd-error'), '');
+    if (!user || !pass) { showError($('sd-error'), '账号和密码都要填'); return; }
+    const btn = $('sd-login-btn');
+    btn.disabled = true; btn.textContent = '登录中…';
+    try {
+      const res = await callNative('shuidianLogin', user, pass, $('sd-remember').checked);
+      renderRooms(res.rooms);
+    } catch (e) {
+      showError($('sd-error'), e.message);
+    } finally {
+      btn.disabled = false; btn.textContent = '登录并查余额';
+    }
+  });
+
+  $('sd-refresh').addEventListener('click', async () => {
+    showError($('sd-error2'), '');
+    try {
+      const res = await callNative('shuidianBalance');
+      renderRooms(res.rooms);
+    } catch (e) {
+      showError($('sd-error2'), e.message);
+    }
+  });
+
+  $('sd-logout').addEventListener('click', async () => {
+    await callNative('shuidianLogout');
+    $('water-result').style.display = 'none';
+    $('water-login').style.display = 'block';
+    $('sd-pass').value = '';
+  });
+
+  // 启动：已记住登录就直接查余额
+  (async () => {
+    try {
+      const st = await callNative('getState');
+      if (st.shuidianUser) $('sd-user').value = st.shuidianUser;
+      if (st.shuidianLoggedIn) {
+        const res = await callNative('shuidianBalance');
+        renderRooms(res.rooms);
+      }
+    } catch (e) {
+      // 会话失效等：留在登录页，错误在点登录时再报
+      $('water-result').style.display = 'none';
+      $('water-login').style.display = 'block';
+    }
+  })();
+</script>
+</body>
+</html>

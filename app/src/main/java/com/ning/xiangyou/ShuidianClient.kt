@@ -1,0 +1,174 @@
+package com.ning.xiangyou
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * 智慧水电客户端。接口来自对原「湘邮」App 的静态逆向 + 官方登录页 JS 核对：
+ *  - 登录 POST /wx/api/loginController/login {userName, userPwd}
+ *    成功 ret="1", msg="success", data.id 即 openid
+ *  - 余额 POST /wx/app/api/user/searchBindHouseList（绑定房间列表）
+ *    字段 house_no / house_addr / meter_balance / wallet_balance / pay_type
+ * 独立账号体系，与学号无关。
+ */
+class ShuidianClient {
+
+    /** 会话 Cookie（JSESSIONID 等），登录后保持；可加密持久化以便免登录刷新。 */
+    val cookies = linkedMapOf<String, String>()
+
+    var openId: String? = null
+        private set
+    var userName: String? = null
+        private set
+
+    fun restore(openId: String?, userName: String?, cookieJson: String?) {
+        this.openId = openId
+        this.userName = userName
+        cookies.clear()
+        if (!cookieJson.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(cookieJson)
+                obj.keys().forEach { k -> cookies[k] = obj.optString(k) }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun cookieJson(): String {
+        val obj = JSONObject()
+        cookies.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    fun login(user: String, pass: String): JSONObject {
+        // 先打开登录页拿 JSESSIONID，和官方页面流程一致。
+        request("GET", "$BASE/wx/wechat/login.jsp", null)
+        val body = request(
+            "POST", "$BASE/wx/api/loginController/login",
+            mapOf("userName" to user, "userPwd" to pass)
+        )
+        val json = parseJson(body, "登录")
+        val ret = json.optString("ret")
+        val msg = json.optString("msg")
+        if (ret != "1" || !msg.equals("success", ignoreCase = true)) {
+            throw SourceException("水电登录失败：${msg.ifBlank { "ret=$ret" }}（账号或密码不对，或密码不符合大小写+数字+符号规则）")
+        }
+        val id = json.optJSONObject("data")?.optString("id").orEmpty()
+        if (id.isBlank()) throw SourceException("水电登录成功但没拿到 openid，响应结构可能变了")
+        openId = id
+        userName = user
+        return JSONObject().put("openId", id).put("userName", user)
+    }
+
+    /** 返回房间数组（已规整字段名），无绑定房间时抛 NoRooms。 */
+    fun fetchRooms(): JSONArray {
+        val oid = openId ?: throw SourceException("尚未登录智慧水电")
+        val body = request(
+            "POST", "$BASE/wx/app/api/user/searchBindHouseList",
+            mapOf(
+                "openid" to oid,
+                "wxId" to oid,
+                "userNo" to (userName ?: ""),
+                "operatorId" to "weixin"
+            )
+        )
+        val json = parseJson(body, "余额")
+        val ret = json.optString("ret")
+        if (ret.isNotBlank() && ret != "1") {
+            throw SourceException("查余额失败：${json.optString("msg").ifBlank { "ret=$ret" }}（会话可能已失效，重新登录试试）")
+        }
+        val data = json.opt("data")
+        val arr: JSONArray = when (data) {
+            is JSONArray -> data
+            is JSONObject -> data.optJSONArray("list")
+                ?: data.optJSONArray("records")
+                ?: JSONArray().put(data)
+            else -> JSONArray()
+        }
+        if (arr.length() == 0) {
+            throw SourceException("账号未绑定微信房间：先在官方智慧水电页面绑定宿舍房间，再回来刷新")
+        }
+        val rooms = JSONArray()
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            rooms.put(
+                JSONObject()
+                    .put("houseNo", r.optString("house_no"))
+                    .put("houseAddr", r.optString("house_addr"))
+                    .put("meterBalance", r.optString("meter_balance"))
+                    .put("walletBalance", r.optString("wallet_balance"))
+                    .put("payType", r.optString("pay_type"))
+            )
+        }
+        if (rooms.length() == 0) throw SourceException("余额接口返回了无法解析的房间数据")
+        return rooms
+    }
+
+    private fun parseJson(body: String, what: String): JSONObject {
+        return try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw SourceException("智慧水电${what}响应不是 JSON（前 80 字：${body.take(80)}）")
+        }
+    }
+
+    private fun request(method: String, url: String, form: Map<String, String>?): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", UA)
+            conn.setRequestProperty("Referer", "$BASE/wx/wechat/login.jsp")
+            conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            if (cookies.isNotEmpty()) {
+                conn.setRequestProperty(
+                    "Cookie",
+                    cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                )
+            }
+            if (form != null) {
+                val payload = form.entries.joinToString("&") { (k, v) ->
+                    "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+                }
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            conn.headerFields["Set-Cookie"]?.forEach { raw ->
+                val pair = raw.substringBefore(';')
+                val eq = pair.indexOf('=')
+                if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+            }
+            val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+            val text = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
+            } ?: ""
+            if (code !in 200..399) {
+                throw SourceException("智慧水电请求失败 HTTP $code")
+            }
+            return text
+        } catch (e: SourceException) {
+            throw e
+        } catch (e: Exception) {
+            throw SourceException("智慧水电网络错误：${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        const val BASE = "http://hnydsd.hnxyjf.com:8089"
+        private const val UA =
+            "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+    }
+}
+
+class SourceException(message: String) : Exception(message)
