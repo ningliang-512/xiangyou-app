@@ -529,11 +529,11 @@
         const label = mt.meterType === '1' ? '电表余额' : mt.meterType === '3' ? '水表余额' : '表计余额';
         const v = parseFloat(mt.meterBalance);
         return `<div class="bal ${!isNaN(v) && v < low ? 'low' : ''}"><div class="k">${label}</div>
-          <div class="v">${esc(mt.meterBalance || '0')} <small>元</small></div></div>`;
+          <div class="v">${esc(mt.meterBalance == null || mt.meterBalance === 'null' ? '—' : mt.meterBalance)} <small>元</small></div></div>`;
       }).join('');
       const walletRow = (r.payCustomerFlag === '1' || (!isNaN(w) && w !== 0))
         ? `<div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">账户余额</div>
-            <div class="v">${esc(r.walletBalance || '0')} <small>元</small></div></div>` : '';
+            <div class="v">${esc(r.walletBalance == null || r.walletBalance === 'null' ? '—' : r.walletBalance)} <small>元</small></div></div>` : '';
       return `<div class="room">
         <div class="addr">${esc(r.houseAddr || '宿舍房间')}</div>
         <div class="no">房号 ${esc(r.houseNo || '-')}</div>
@@ -1509,7 +1509,16 @@
       const res = await callNative('lxtProbe');
       store.set('cache_lxt_balance', { balance: res.balance, updatedAt: Date.now() });
       renderLxtBalance(res.balance, Date.now());
-    } catch (e) { showError($('lxt-error2'), e.message); }
+    } catch (e) {
+      showError($('lxt-error2'), e.message);
+      // 服务端会话失效（-44）：清本地 token 并切回登录表单，状态与显示一致
+      if (/Code=-44|身份失效/.test(e.message)) {
+        await callNative('lxtLogout').catch(() => {});
+        $('lxt-result').style.display = 'none';
+        $('lxt-login').style.display = 'block';
+        showError($('lxt-error'), '乐校通登录已失效（可能在小程序登录顶掉了），重新登录一次');
+      }
+    }
     finally { setBtnLoading('btn-lxt-refresh', false); }
   }
   $('btn-lxt-captcha').addEventListener('click', async () => {
