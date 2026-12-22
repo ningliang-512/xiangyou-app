@@ -290,6 +290,7 @@
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
       <div class="row"><span>新成绩提醒</span><input type="checkbox" id="set-notify-grade"></div>
       <div class="row"><span>考试安排变更提醒</span><input type="checkbox" id="set-notify-exam"></div>
+      <div class="row"><span>课表变更提醒（调课）</span><input type="checkbox" id="set-notify-kb"></div>
       <label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；新教务系统作息未配置，填了才能算下一节课倒计时）</label>
       <input type="text" id="set-section-times" placeholder="未设置">
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
@@ -299,6 +300,8 @@
     <div class="card">
       <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
         <input type="checkbox" id="set-auto-refresh"></div>
+      <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
+        <button class="ghost" id="btn-cal-sync">同步校历</button></div>
     </div>
     <h3 class="group">缓存与数据</h3>
     <div class="card">
@@ -332,7 +335,7 @@
   const settings = Object.assign({
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
-    notifyGrade: true, notifyExam: true, sectionTimes: ''
+    notifyGrade: true, notifyExam: true, notifyKb: true, sectionTimes: ''
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
 
@@ -385,7 +388,7 @@
   }
   document.querySelectorAll('nav button').forEach(btn =>
     btn.addEventListener('click', () => showPage(btn.dataset.page)));
-  $('btn-settings').addEventListener('click', () => showPage('settings'));
+  $('btn-settings').addEventListener('click', () => { showPage('settings'); renderCalState(); });
   $('btn-back').addEventListener('click', () => showPage(primaryPage));
   $('btn-detail-back').addEventListener('click', () => showPage('course'));
   // 课程详情二级页：完整字段 + 实际开课周 + 原始记录可追溯
@@ -574,6 +577,12 @@
     renderHome();
   });
 
+  // 回到前台时课表缓存超过 30 分钟就静默同步（防调课漏看）
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !settings.autoRefresh) return;
+    const kb = jwCache('kb');
+    if (kb && Date.now() - kb.updatedAt > 30 * 60000) refreshJw(true, ['kb']);
+  });
   // 网络恢复自动同步
   window.__networkOnline = () => {
     if (!settings.autoRefresh) return;
@@ -697,6 +706,7 @@
     $('set-notify-anomaly').checked = settings.notifyAnomaly;
     $('set-notify-grade').checked = settings.notifyGrade;
     $('set-notify-exam').checked = settings.notifyExam;
+    $('set-notify-kb').checked = settings.notifyKb !== false;
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
@@ -714,6 +724,7 @@
     on('set-notify-anomaly', 'notifyAnomaly');
     on('set-notify-grade', 'notifyGrade');
     on('set-notify-exam', 'notifyExam');
+    on('set-notify-kb', 'notifyKb');
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
       saveSettings(); renderHome();
@@ -929,19 +940,86 @@
     const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
     return times[sec - 1] || '';
   }
-  // 当前周：以 2026-12-21（周一）= 第16周为锚点推算，校历核查确认
+  // 当前周：优先校历校准锚点；没有则手工锚点 2026-12-21（周一）= 第16周
   const WEEK_ANCHOR = new Date(2026, 11, 21), ANCHOR_WEEK = 16;
+  function calAnchor() {
+    const cal = store.get('cache_calendar', null);
+    if (cal && cal.weeks && cal.weeks.length) {
+      const w1 = cal.weeks.find(w => w.week === 1) || cal.weeks[0];
+      return { monday: new Date(w1.monday + 'T00:00:00'), week: w1.week,
+               total: Math.max(...cal.weeks.map(w => w.week)) };
+    }
+    return { monday: WEEK_ANCHOR, week: ANCHOR_WEEK, total: 22 };
+  }
+  function totalWeeks() { return calAnchor().total; }
   function currentWeek() {
+    const a = calAnchor();
     const monday = new Date(); monday.setHours(0,0,0,0);
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const w = ANCHOR_WEEK + Math.round((monday - WEEK_ANCHOR) / 604800000);
-    return Math.min(22, Math.max(1, w));
+    const w = a.week + Math.round((monday - a.monday) / 604800000);
+    return Math.min(a.total, Math.max(1, w));
   }
   function weekMonday(week) {
-    const d = new Date(WEEK_ANCHOR);
-    d.setDate(d.getDate() + (week - ANCHOR_WEEK) * 7);
+    const a = calAnchor();
+    const cal = store.get('cache_calendar', null);
+    const hit = cal && cal.weeks && cal.weeks.find(w => w.week === week);
+    if (hit) return new Date(hit.monday + 'T00:00:00');
+    const d = new Date(a.monday);
+    d.setDate(d.getDate() + (week - a.week) * 7);
     return d;
   }
+  // 校历同步：抓教务校历页，解析「周次 + 日期」行；失败保留旧锚点并报片段
+  function parseCalendar(html) {
+    const doc = parseDoc(html);
+    const weeks = new Map();
+    const dateRe = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})/g;
+    doc.querySelectorAll('tr').forEach(tr => {
+      const text = tr.textContent.replace(/\s+/g, ' ');
+      const wm = text.match(/第\s*(\d{1,2})\s*周/) || text.match(/(?:^|\s)(\d{1,2})\s*周/);
+      if (!wm) return;
+      const dates = [...text.matchAll(dateRe)].map(m =>
+        `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`);
+      if (!dates.length) return;
+      dates.sort();
+      const week = +wm[1];
+      if (week >= 1 && week <= 30 && !weeks.has(week)) weeks.set(week, dates[0]);
+    });
+    const arr = [...weeks.entries()].map(([week, monday]) => ({ week, monday }))
+      .sort((a, b) => a.week - b.week);
+    // 校验：至少 8 周、日期随周次递增
+    if (arr.length < 8) return null;
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i].monday <= arr[i-1].monday) return null;
+    }
+    const sem = (doc.body.textContent.match(/\d{4}-\d{4}-[12]/) || [])[0] || '';
+    return { semester: sem, weeks: arr, updatedAt: Date.now() };
+  }
+  function renderCalState() {
+    const el = $('cal-state'); if (!el) return;
+    const cal = store.get('cache_calendar', null);
+    el.textContent = cal
+      ? `${cal.semester || '本学期'} · 共 ${Math.max(...cal.weeks.map(w => w.week))} 周 · 第1周 ${cal.weeks[0].monday} 起 · 校准于 ${fmtTime(cal.updatedAt)}`
+      : '未校准（手工锚点推算周次）';
+  }
+  async function syncCalendar() {
+    setBtnLoading('btn-cal-sync', true, '同步中…');
+    try {
+      const res = await callNative('jwRenderFetch', '/admin//xsd/jcsj/xlgl/queryXlForXsd');
+      const html = res.html || res.data || '';
+      const cal = parseCalendar(html);
+      if (!cal) {
+        const text = parseDoc(html).body.textContent.replace(/\s+/g, ' ').trim();
+        throw new Error('校历结构未识别（页面前 160 字：' + text.slice(0, 160) + '）');
+      }
+      store.set('cache_calendar', cal);
+      renderCalState();
+      kbWeek = null; renderKb(); renderHome();
+      $('cal-state').textContent += ' · 当前第 ' + currentWeek() + ' 周，请核对';
+    } catch (e) {
+      $('cal-state').textContent = '同步失败，保留旧锚点：' + e.message;
+    } finally { setBtnLoading('btn-cal-sync', false); }
+  }
+  $('btn-cal-sync').addEventListener('click', syncCalendar);
   let kbWeek = null, kbDay = null;
   // 解析周次规格：11-13(单)周 / 12周 / 8,15-16周 / 9,17-19周 → 周号数组；解析不到返回 null
   function parseWeeks(text) {
@@ -1020,7 +1098,7 @@
         '<div id="week-picker"></div>';
       body.innerHTML = bar + dayBar + dayBody;
       $('kb-prev').addEventListener('click', () => { kbWeek = Math.max(1, kbWeek - 1); renderKb(); });
-      $('kb-next').addEventListener('click', () => { kbWeek = Math.min(22, kbWeek + 1); renderKb(); });
+      $('kb-next').addEventListener('click', () => { kbWeek = Math.min(totalWeeks(), kbWeek + 1); renderKb(); });
       const thisBtn = $('kb-this');
       if (thisBtn) thisBtn.addEventListener('click', () => { kbWeek = currentWeek(); kbDay = today; renderKb(); });
       body.querySelectorAll('.day-chip').forEach(chip =>
@@ -1030,7 +1108,7 @@
       $('kb-week-title').addEventListener('click', () => {
         const picker = $('week-picker');
         if (picker.innerHTML) { picker.innerHTML = ''; return; }
-        picker.innerHTML = '<div class="week-grid">' + Array.from({length: 22}, (_, i) => i + 1)
+        picker.innerHTML = '<div class="week-grid">' + Array.from({length: totalWeeks()}, (_, i) => i + 1)
           .map(w => `<button class="week-cell ${w === kbWeek ? 'active' : ''} ${w < currentWeek() ? 'past' : ''}" data-week="${w}">${w}${w === currentWeek() ? '<br>本周' : ''}</button>`)
           .join('') + '</div>';
         picker.querySelectorAll('.week-cell').forEach(cell =>
@@ -1160,6 +1238,12 @@
           if (sig(data.rows) !== sig(prev.data.rows))
             notifyEvent('exam-change:' + sig(data.rows).length + ':' + data.rows.length, 2102,
               '考试安排有变化', '打开 App 课表页的考试栏核对最新安排');
+        }
+        if (kind === 'kb' && prev && prevCount > 0 && settings.notifyKb !== false) {
+          const sig = cs => cs.map(c => [c.day,c.section,c.name,c.detail].join('|')).sort().join(';');
+          if (sig(data.courses) !== sig(prev.data.courses))
+            notifyEvent('kb-change:' + sig(data.courses).length + ':' + data.courses.length, 2104,
+              '课表有变化（可能调课）', '打开 App 课表页核对最新安排');
         }
         store.set('cache_jw_' + kind, {
           data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh'
