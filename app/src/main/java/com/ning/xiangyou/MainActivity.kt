@@ -292,15 +292,21 @@ class MainActivity : Activity() {
                             val status = text.substringBefore('|')
                             val body = text.substringAfter('|', "")
                             val tokenJson = try { JSONObject(body) } catch (e: Exception) { null }
-                            val access = tokenJson?.optString("access_token").orEmpty()
+                            // 实测响应包了一层：{status:"0",msg:null,data:{access_token,...}}
+                            val tokenData = tokenJson?.optJSONObject("data") ?: tokenJson
+                            val access = tokenData?.optString("access_token").orEmpty()
                             if (access.isBlank()) {
-                                fail("一网通办登录失败（HTTP $status）：${body.take(120)}")
+                                val safe = body.replace(
+                                    Regex("\"(access_token|refresh_token)\"\\s*:\\s*\"[^\"]*\""),
+                                    "\"$1\":\"***\""
+                                )
+                                fail("一网通办登录失败（HTTP $status）：${safe.take(120)}")
                                 return@pollResult
                             }
                             if (remember) {
                                 store.put(KEY_YWTB_USER, user)
                                 store.put(KEY_YWTB_PASS, pass)
-                                store.put(KEY_YWTB_REFRESH, tokenJson?.optString("refresh_token").orEmpty())
+                                store.put(KEY_YWTB_REFRESH, tokenData?.optString("refresh_token").orEmpty())
                             }
                             stage = 3
                             wv.loadUrl("https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage")
