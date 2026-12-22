@@ -12,11 +12,12 @@
   字段 house_no / house_addr / meter_balance / wallet_balance / pay_type
 - 独立账号；未绑微信房间无数据
 
-### 课表（下一版）
-- 教务 Web `http://jx.189jxt.com:10081/jsxsd/`（强智）
-  课表 `/jsxsd/xskb/xskb_list.do`、成绩 `/jsxsd/kscj/cjcx_list`、考试 `/jsxsd/xsks/xsksap_list`
-  登录 `/jsxsd/xk/LoginToXk`（userAccount/userPassword/RANDOMCODE/encoded）
-- 移动端 10082/njwhd（/student/curriculum 等）2026-12-22 实测 502，先不用
+### 课表/考试/成绩（下一版，数据源已变更）
+- 2026-12-22 学校启用新教务系统（超星）`https://hnydzyjsxy.jw.chaoxing.com/admin/login`
+  本学期考试/成绩在新系统，下学期全部业务切新系统；实测新系统已有本学期课表真实数据
+  （主修课表/我的课表、考试查询、全部/最高成绩查询、学业进程、校历）
+- 自研 App 直接接新系统（HTTPS），不再接老强智 10081/10082，避免验证码与下学期迁移
+- 待逆向：新系统登录流程与课表/考试/成绩接口（账号=学号，用户在 App 内自输）
 
 ### 操行分（最后）
 - 一网通办 `http://ywtb.hnxyjf.com` SSO：WebView 内 POST `/uis/oauth2/token`

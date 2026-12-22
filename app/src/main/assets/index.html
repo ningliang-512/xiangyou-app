@@ -76,6 +76,18 @@
   .soon { text-align:center; padding:48px 20px; color:var(--muted); }
   .soon .big { font-size:20px; font-weight:800; color:var(--ink); margin-bottom:8px; }
   h3.group { margin:22px 0 4px; font-size:14px; color:var(--muted); }
+  .seg { display:flex; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px; margin:12px 0; }
+  .seg button { flex:1; padding:10px 0; font-size:15px; background:none; border:0; border-radius:9px; color:var(--muted); transition:all .3s; }
+  .seg button.active { background:#fff; color:var(--accent); font-weight:800; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .day-title { margin:18px 0 8px; font-size:15px; font-weight:800; }
+  .day-title .today { color:var(--accent); }
+  .course { display:flex; gap:14px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:8px 0; }
+  .course .sec { flex:none; width:52px; text-align:center; }
+  .course .sec .n { font-size:17px; font-weight:800; }
+  .course .sec .t { font-size:11px; color:var(--muted); margin-top:2px; }
+  .course .name { font-size:16px; font-weight:700; line-height:1.4; }
+  .course .detail { color:var(--muted); font-size:13px; margin-top:3px; line-height:1.6; }
+  .empty { text-align:center; padding:36px 20px; color:var(--muted); font-size:14px; line-height:1.7; }
 </style>
 </head>
 <body>
@@ -93,7 +105,7 @@
     <div id="reminders"></div>
     <div class="card">
       <h2>下一节课</h2>
-      <p id="home-next-course">课表还没接入（下一版），接入后这里显示下一节课时间和教室。</p>
+      <p id="home-next-course">尚未登录教务系统，去课表页登录后这里显示今日课程。</p>
     </div>
     <div class="overview-grid">
       <div class="card">
@@ -109,11 +121,35 @@
     </div>
   </section>
 
-  <!-- 课表 -->
+  <!-- 教务：课表 / 考试 / 成绩 -->
   <section class="page" id="page-course">
-    <div class="soon">
-      <div class="big">课表</div>
-      <p>下一版接入教务系统（10081）周课表 + 课前提醒。</p>
+    <div id="jw-login">
+      <div class="card">
+        <h2>登录新教务系统</h2>
+        <p>超星教务，账号是学号，密码是你改过的那个。只加密存在这台手机里，不上传。</p>
+        <label for="jw-user">学号</label>
+        <input type="text" id="jw-user" autocomplete="username" inputmode="numeric" placeholder="请输入学号">
+        <label for="jw-pass">密码</label>
+        <input type="password" id="jw-pass" autocomplete="current-password" placeholder="请输入密码">
+        <div class="row"><span>记住登录（下次免输）</span>
+          <input type="checkbox" id="jw-remember" checked></div>
+        <div class="error" id="jw-error"></div>
+        <button class="primary" id="jw-login-btn">登录并同步课表</button>
+      </div>
+    </div>
+    <div id="jw-result" style="display:none">
+      <div class="seg" id="jw-seg">
+        <button data-jw="kb" class="active">课表</button>
+        <button data-jw="exam">考试</button>
+        <button data-jw="grades">成绩</button>
+      </div>
+      <div class="error" id="jw-error2"></div>
+      <div id="jw-body"></div>
+      <div class="meta" id="jw-meta"></div>
+      <div class="actions">
+        <button class="ghost" id="jw-refresh">刷新教务数据</button>
+        <button class="ghost" id="jw-logout">退出登录</button>
+      </div>
     </div>
   </section>
 
@@ -170,6 +206,10 @@
       </select>
       <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
+      <div class="row"><span>新成绩提醒</span><input type="checkbox" id="set-notify-grade"></div>
+      <div class="row"><span>考试安排变更提醒</span><input type="checkbox" id="set-notify-exam"></div>
+      <label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；新教务系统作息未配置，填了才能算下一节课倒计时）</label>
+      <input type="text" id="set-section-times" placeholder="未设置">
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
     </div>
@@ -209,7 +249,8 @@
   };
   const settings = Object.assign({
     autoRefresh: true, lowThreshold: 10,
-    notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true
+    notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
+    notifyGrade: true, notifyExam: true, sectionTimes: ''
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
 
@@ -235,6 +276,14 @@
     const sent = store.get('notify_sent', {});
     if (sent[kind] === today) return;
     sent[kind] = today; store.set('notify_sent', sent);
+    if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
+  }
+
+  // 事件化提醒：唯一事件 ID + 已通知标记，重启/重登不重复弹
+  function notifyEvent(eventId, id, title, body) {
+    const done = store.get('notify_events', []);
+    if (done.includes(eventId)) return;
+    done.push(eventId); store.set('notify_events', done.slice(-200));
     if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
   }
 
@@ -392,7 +441,11 @@
   });
 
   // 网络恢复自动同步
-  window.__networkOnline = () => { if (settings.autoRefresh) refreshWater(true); };
+  window.__networkOnline = () => {
+    if (!settings.autoRefresh) return;
+    refreshWater(true);
+    if (jwCache('kb') || store.get('status_jw', null)) refreshJw(true);
+  };
 
   // ---------- 今日概览 + 提醒中心 ----------
   function renderHome() {
@@ -417,6 +470,44 @@
     }
     if (st && !st.ok && /登录|会话|密码|账号/.test(st.msg))
       reminders.push({ bad:true, t:'智慧水电登录失效', d: st.msg + '，去水电页重新登录' });
+    // 教务：今日课程 + 最近考试
+    const kb = jwCache('kb');
+    if (kb && kb.data.courses.length) {
+      const today = (new Date().getDay() + 6) % 7 + 1;
+      const list = kb.data.courses.filter(x => x.day === today)
+        .sort((a,b) => a.section - b.section);
+      if (!list.length) {
+        $('home-next-course').textContent = '今天没课。课表更新于 ' + fmtTime(kb.updatedAt) + '。';
+      } else {
+        const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+        let next = null;
+        if (times.length) {
+          const now = new Date();
+          const nowMin = now.getHours() * 60 + now.getMinutes();
+          next = list.find(x => {
+            const t = times[x.section - 1];
+            if (!t) return false;
+            const [h, m] = t.split(':').map(Number);
+            return h * 60 + m > nowMin;
+          });
+        }
+        const show = next || list[0];
+        $('home-next-course').innerHTML =
+          (next ? '下一节 ' : '今天共 ' + list.length + ' 节，第一节 ') +
+          '<b>' + esc(show.name) + '</b> · 第' + show.section + '节' +
+          (sectionTime(show.section) ? ' ' + esc(sectionTime(show.section)) : '') +
+          (show.detail.length ? '<br>' + show.detail.map(esc).join(' · ') : '') +
+          '<br>课表更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : '');
+      }
+    }
+    const exam = jwCache('exam');
+    if (exam && exam.data.rows.length) {
+      reminders.push({ bad:false, t:'考试安排已发布',
+        d:'共 ' + exam.data.rows.length + ' 场，去课表页的考试栏看考场座位' });
+    }
+    const jst = store.get('status_jw', null);
+    if (jst && !jst.ok && /登录|验证码/.test(jst.msg))
+      reminders.push({ bad:true, t:'教务登录失效', d: jst.msg });
     $('reminders').innerHTML = reminders.map(r =>
       `<div class="reminder ${r.bad ? 'bad' : ''}"><div class="dot"></div>
        <div><div class="t">${esc(r.t)}</div><div class="d">${esc(r.d)}</div></div></div>`).join('');
@@ -428,6 +519,9 @@
     $('set-notify-low').checked = settings.notifyLow;
     $('set-notify-login').checked = settings.notifyLogin;
     $('set-notify-anomaly').checked = settings.notifyAnomaly;
+    $('set-notify-grade').checked = settings.notifyGrade;
+    $('set-notify-exam').checked = settings.notifyExam;
+    $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
@@ -442,6 +536,12 @@
     on('set-notify-low', 'notifyLow');
     on('set-notify-login', 'notifyLogin');
     on('set-notify-anomaly', 'notifyAnomaly');
+    on('set-notify-grade', 'notifyGrade');
+    on('set-notify-exam', 'notifyExam');
+    $('set-section-times').addEventListener('change', e => {
+      settings.sectionTimes = e.target.value.trim();
+      saveSettings(); renderHome();
+    });
     on('set-dnd', 'dnd');
     on('set-low-threshold', 'lowThreshold', v => parseInt(v, 10));
     $('btn-notify-perm').addEventListener('click', () => {
@@ -457,6 +557,311 @@
     });
   }
 
+  // ---------- 教务（超星新系统）：课表 / 考试 / 成绩 ----------
+  // 数据质量：fresh=最新有效 cache=缓存有效 partial=部分有效 anomaly=数据异常保留旧数据
+  const JW_PATHS = {
+    kb: '/admin//xsd/pkgl/xskb/queryKbForXsd',
+    exam: '/admin/xsd/kcapcx',
+    grades: '/admin//xsd/xsdcjcx/qbcjcx'
+  };
+  const JW_LABEL = { kb:'课表', exam:'考试', grades:'成绩' };
+  let jwTab = 'kb', jwSeq = 0, jwRefreshing = false;
+
+  const parseDoc = html => new DOMParser().parseFromString(html, 'text/html');
+  const cellLines = cell => {
+    const c = cell.cloneNode(true);
+    c.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+    c.querySelectorAll('div,p,span,li').forEach(el => el.append('\n'));
+    return c.textContent.split('\n').map(s => s.trim()).filter(Boolean);
+  };
+  // 表格展开成网格（处理 rowspan/colspan）
+  function tableGrid(table) {
+    const grid = [];
+    [...table.rows].forEach((row, r) => {
+      grid[r] = grid[r] || [];
+      let col = 0;
+      [...row.cells].forEach(cell => {
+        while (grid[r][col]) col++;
+        const rs = cell.rowSpan || 1, cs = cell.colSpan || 1;
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) {
+          grid[r+i] = grid[r+i] || [];
+          grid[r+i][col+j] = cell;
+        }
+        col += cs;
+      });
+    });
+    return grid;
+  }
+  function findTable(doc, mustHave) {
+    return [...doc.querySelectorAll('table')].find(t =>
+      mustHave.every(k => t.textContent.includes(k))) || null;
+  }
+  // 从页面表单里收集字段；学期类 select 可强制选最新学期
+  function formDataOf(doc, forceLatestSemester) {
+    const form = doc.querySelector('form');
+    if (!form) return null;
+    const data = {};
+    form.querySelectorAll('input,select,textarea').forEach(el => {
+      if (!el.name || el.type === 'button' || el.type === 'submit') return;
+      if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
+      data[el.name] = el.value ?? '';
+    });
+    if (forceLatestSemester) {
+      form.querySelectorAll('select').forEach(sel => {
+        const opts = [...sel.options].filter(o => /20\d\d-20\d\d-\d/.test(o.textContent));
+        if (opts.length && sel.name) {
+          const latest = opts.sort((a,b) => a.textContent.localeCompare(b.textContent)).pop();
+          data[sel.name] = latest.value;
+        }
+      });
+    }
+    const action = form.getAttribute('action') || '';
+    return { data, action, method: (form.method || 'get').toLowerCase() };
+  }
+  const semesterOf = doc => {
+    const m = doc.body.textContent.match(/20\d\d-20\d\d-\d/);
+    return m ? m[0] : '';
+  };
+
+  function parseKb(html) {
+    const doc = parseDoc(html);
+    const table = findTable(doc, ['星期一', '星期日']);
+    if (!table) return null;
+    const grid = tableGrid(table);
+    const headRow = grid.findIndex(row => row.some(c => c && cellLines(c)[0] === '星期一'));
+    if (headRow < 0) return null;
+    const dayCol = {};
+    grid[headRow].forEach((c, i) => {
+      const t = c ? cellLines(c)[0] : '';
+      const d = ['星期一','星期二','星期三','星期四','星期五','星期六','星期日'].indexOf(t);
+      if (d >= 0) dayCol[d + 1] = i;
+    });
+    const courses = [];
+    const seen = new Set();
+    grid.slice(headRow + 1).forEach(row => {
+      // 节次：行首几个单元格里找纯数字/第N节
+      let section = null;
+      for (let i = 0; i < Math.min(3, row.length); i++) {
+        const t = row[i] ? cellLines(row[i]).join(' ') : '';
+        const m = t.match(/第?\s*(\d{1,2})\s*节?/);
+        if (m && t.length <= 8) { section = parseInt(m[1], 10); break; }
+      }
+      if (!section) return;
+      Object.entries(dayCol).forEach(([day, col]) => {
+        const cell = row[col];
+        if (!cell) return;
+        const lines = cellLines(cell);
+        if (!lines.length) return;
+        const key = day + '-' + section + '-' + lines.join('|');
+        if (seen.has(key)) return;   // rowspan 合并格去重
+        seen.add(key);
+        courses.push({ day: +day, section, name: lines[0], detail: lines.slice(1) });
+      });
+    });
+    return { semester: semesterOf(doc), courses };
+  }
+
+  function parseRows(html, mustHave) {
+    const doc = parseDoc(html);
+    const table = findTable(doc, mustHave);
+    if (!table) return null;
+    const grid = tableGrid(table);
+    const headRow = grid.findIndex(row =>
+      mustHave.every(k => row.some(c => c && cellLines(c).join('').includes(k))));
+    if (headRow < 0) return null;
+    const headers = grid[headRow].map(c => c ? cellLines(c).join('') : '');
+    const rows = [];
+    grid.slice(headRow + 1).forEach(row => {
+      const obj = {};
+      headers.forEach((h, i) => { if (h) obj[h] = row[i] ? cellLines(row[i]).join(' ') : ''; });
+      if (Object.values(obj).some(v => v)) rows.push(obj);
+    });
+    return { semester: semesterOf(doc), headers, rows, doc };
+  }
+
+  const jwCache = kind => store.get('cache_jw_' + kind, null);
+  function jwMeta(kind) {
+    const c = jwCache(kind), st = store.get('status_jw', null);
+    let meta = '';
+    if (c) meta += (c.quality === 'fresh' ? '<span class="ok">最新有效</span>'
+      : c.quality === 'partial' ? '<span class="stale">部分有效</span>'
+      : '<span class="stale">缓存有效</span>') +
+      ' · 更新于 ' + fmtTime(c.updatedAt) + ' · 来源：超星教务' +
+      (c.semester ? ' · ' + esc(c.semester) : '');
+    if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
+    $('jw-meta').innerHTML = meta;
+  }
+
+  function sectionTime(sec) {
+    const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    return times[sec - 1] || '';
+  }
+  function renderKb() {
+    const c = jwCache('kb');
+    const body = $('jw-body');
+    if (!c || !c.data.courses.length) {
+      body.innerHTML = '<div class="empty">还没有课表数据，点下面「刷新教务数据」同步。</div>';
+    } else {
+      const today = (new Date().getDay() + 6) % 7 + 1;
+      const names = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+      body.innerHTML = [1,2,3,4,5,6,7].map(day => {
+        const list = c.data.courses.filter(x => x.day === day)
+          .sort((a,b) => a.section - b.section);
+        if (!list.length) return '';
+        return `<div class="day-title">${names[day]}${day === today ? ' <span class="today">· 今天</span>' : ''}</div>` +
+          list.map(x => `<div class="course">
+            <div class="sec"><div class="n">${x.section}</div><div class="t">${esc(sectionTime(x.section) || '节')}</div></div>
+            <div><div class="name">${esc(x.name)}</div>
+            ${x.detail.length ? `<div class="detail">${x.detail.map(esc).join('<br>')}</div>` : ''}</div>
+          </div>`).join('');
+      }).join('') || '<div class="empty">本学期课表为空。</div>';
+    }
+    jwMeta('kb');
+  }
+  function renderExam() {
+    const c = jwCache('exam');
+    const body = $('jw-body');
+    if (!c || !c.data.rows.length) {
+      body.innerHTML = '<div class="empty">暂无考试安排。<br>期末排考后刷新这里会自动出现，安排有变化会提醒你。</div>';
+    } else {
+      body.innerHTML = c.data.rows.map(r => `<div class="course"><div>
+        <div class="name">${esc(r['课程'] || '考试')}</div>
+        <div class="detail">${esc([r['考试日期'], r['考试场次']].filter(Boolean).join(' '))}
+        ${r['考场'] ? '<br>考场 ' + esc(r['考场']) : ''}${r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : ''}
+        ${r['考试批次'] ? '<br>' + esc(r['考试批次']) : ''}</div></div></div>`).join('');
+    }
+    jwMeta('exam');
+  }
+  function renderGrades() {
+    const c = jwCache('grades');
+    const body = $('jw-body');
+    if (!c || !c.data.rows.length) {
+      body.innerHTML = '<div class="empty">暂无成绩。<br>出分后刷新会出现，新成绩会提醒你。绩点以系统为准，这里不自算。</div>';
+    } else {
+      body.innerHTML = c.data.rows.map(r => {
+        const flags = ['是否缺考','是否补考','是否重修','是否缓考','是否作弊','是否违纪']
+          .filter(k => r[k] && !/否|无|0/.test(r[k])).map(k => k.replace('是否',''));
+        return `<div class="course"><div style="flex:1">
+          <div class="name">${esc(r['课程名称'] || '')}</div>
+          <div class="detail">${esc([r['学期'], r['类别'], r['性质']].filter(Boolean).join(' · '))}
+          ${r['学分'] ? ' · ' + esc(r['学分']) + ' 学分' : ''}${flags.length ? ' · ' + flags.join('/') : ''}</div></div>
+          <div class="sec"><div class="n">${esc(r['成绩'] || '未出分')}</div></div></div>`;
+      }).join('');
+    }
+    jwMeta('grades');
+  }
+  const JW_RENDER = { kb: renderKb, exam: renderExam, grades: renderGrades };
+
+  async function jwFetchParsed(kind) {
+    let res = await callNative('jwFetch', JW_PATHS[kind], '');
+    let html = res.html;
+    // 考试页默认学期是旧的：发现学期选择器且当前不是最新学期时，带表单重取一次
+    if (kind === 'exam') {
+      const doc = parseDoc(html);
+      const f = formDataOf(doc, true);
+      const cur = semesterOf(doc);
+      if (f && Object.values(f.data).some(v => /20\d\d-20\d\d-\d/.test(v) && v !== cur)) {
+        const path = f.action && f.action.startsWith('/admin/') ? f.action : JW_PATHS[kind];
+        res = f.method === 'post'
+          ? await callNative('jwFetch', path, JSON.stringify(f.data))
+          : await callNative('jwFetch', path + '?' + new URLSearchParams(f.data), '');
+        html = res.html;
+      }
+    }
+    if (kind === 'kb') return parseKb(html);
+    if (kind === 'exam') { const p = parseRows(html, ['考试日期','课程']); return p && { semester: p.semester, rows: p.rows }; }
+    const p = parseRows(html, ['课程名称','成绩']);
+    return p && { semester: p.semester, rows: p.rows };
+  }
+
+  async function refreshJw(silent) {
+    if (jwRefreshing) return;
+    jwRefreshing = true;
+    const mySeq = ++jwSeq;   // 并发保护：只接受最新一次刷新结果
+    const errors = [];
+    for (const kind of ['kb','exam','grades']) {
+      try {
+        const data = await jwFetchParsed(kind);
+        if (mySeq !== jwSeq) return;
+        if (!data) throw new Error(JW_LABEL[kind] + '页面结构无法解析（可能改版了）');
+        const count = kind === 'kb' ? data.courses.length : data.rows.length;
+        const prev = jwCache(kind);
+        const prevCount = prev ? (kind === 'kb' ? prev.data.courses.length : prev.data.rows.length) : 0;
+        if (count === 0 && prevCount > 0) {
+          // 空数据防护：解析为空但缓存有数据 → 判异常，保留旧数据
+          store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
+          errors.push(JW_LABEL[kind] + '返回空数据，已保留缓存（数据异常）');
+          continue;
+        }
+        // 变更事件
+        if (kind === 'grades' && prev && settings.notifyGrade) {
+          const oldKeys = new Set(prev.data.rows.map(r => r['学期'] + '|' + r['课程名称']));
+          data.rows.filter(r => !oldKeys.has(r['学期'] + '|' + r['课程名称']) && r['成绩'])
+            .forEach(r => notifyEvent('grade:' + r['学期'] + ':' + r['课程名称'], 2101,
+              '新成绩公布', r['课程名称'] + '：' + r['成绩']));
+        }
+        if (kind === 'exam' && prev && prevCount > 0 && settings.notifyExam) {
+          const sig = rows => rows.map(r => [r['课程'],r['考试日期'],r['考试场次'],r['考场'],r['考场座位号']].join('|')).sort().join(';');
+          if (sig(data.rows) !== sig(prev.data.rows))
+            notifyEvent('exam-change:' + sig(data.rows).length + ':' + data.rows.length, 2102,
+              '考试安排有变化', '打开 App 课表页的考试栏核对最新安排');
+        }
+        store.set('cache_jw_' + kind, {
+          data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh'
+        });
+      } catch (e) {
+        errors.push(e.message);
+        const prev = jwCache(kind);
+        if (prev) store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
+      }
+    }
+    jwRefreshing = false;
+    if (errors.length) {
+      store.set('status_jw', { ok:false, msg: errors.join('；'), at: Date.now() });
+      if (!silent) showError($('jw-error2'), errors.join('；'));
+      if (settings.notifyLogin && errors.some(m => /登录|验证码/.test(m)))
+        notifyOnce('jwlogin', 2103, '教务登录失效', errors[0]);
+    } else {
+      store.set('status_jw', { ok:true, msg:'', at: Date.now() });
+      showError($('jw-error2'), '');
+    }
+    JW_RENDER[jwTab]();
+    renderHome();
+  }
+
+  document.querySelectorAll('#jw-seg button').forEach(btn =>
+    btn.addEventListener('click', () => {
+      jwTab = btn.dataset.jw;
+      document.querySelectorAll('#jw-seg button').forEach(b =>
+        b.classList.toggle('active', b === btn));
+      JW_RENDER[jwTab]();
+    }));
+  $('jw-login-btn').addEventListener('click', async () => {
+    const user = $('jw-user').value.trim(), pass = $('jw-pass').value;
+    showError($('jw-error'), '');
+    if (!user || !pass) { showError($('jw-error'), '学号和密码都要填'); return; }
+    const btn = $('jw-login-btn');
+    btn.disabled = true; btn.textContent = '登录中…';
+    try {
+      await callNative('jwLogin', user, pass, $('jw-remember').checked);
+      try { Native.requestNotifyPermission(); } catch(e) {}
+      $('jw-login').style.display = 'none';
+      $('jw-result').style.display = 'block';
+      await refreshJw(false);
+    } catch (e) { showError($('jw-error'), e.message); }
+    finally { btn.disabled = false; btn.textContent = '登录并同步课表'; }
+  });
+  $('jw-refresh').addEventListener('click', () => refreshJw(false));
+  $('jw-logout').addEventListener('click', async () => {
+    await callNative('jwLogout');
+    ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+    store.del('status_jw');
+    $('jw-result').style.display = 'none';
+    $('jw-login').style.display = 'block';
+    $('jw-pass').value = '';
+    renderHome();
+  });
+
   // ---------- 启动 ----------
   (async () => {
     let state = { shuidianLoggedIn:false, shuidianUser:'', notifyGranted:false, version:'?' };
@@ -465,8 +870,15 @@
     if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
     const cache = store.get('cache_water', null);
     if (cache && state.shuidianLoggedIn) renderWater(cache.rooms, true);
+    if (state.jwUser) $('jw-user').value = state.jwUser;
+    if (state.jwLoggedIn) {
+      $('jw-login').style.display = 'none';
+      $('jw-result').style.display = 'block';
+      JW_RENDER[jwTab]();
+    }
     renderHome();
     if (state.shuidianLoggedIn && settings.autoRefresh) refreshWater(true);
+    if (state.jwLoggedIn && settings.autoRefresh) refreshJw(true);
   })();
 </script>
 </body>

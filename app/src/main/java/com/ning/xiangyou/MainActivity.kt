@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var store: CryptoStore
     private val shuidian = ShuidianClient()
+    private val chaoxing = ChaoxingClient()
     private val io = Executors.newSingleThreadExecutor()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
             store.get(KEY_SD_USER),
             store.get(KEY_SD_COOKIES)
         )
+        chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
         createNotificationChannel()
 
         webView = WebView(this)
@@ -124,6 +126,8 @@ class MainActivity : Activity() {
                     .put("ok", true)
                     .put("shuidianLoggedIn", store.get(KEY_SD_OPENID) != null)
                     .put("shuidianUser", store.get(KEY_SD_USER) ?: "")
+                    .put("jwLoggedIn", store.get(KEY_JW_USER) != null)
+                    .put("jwUser", store.get(KEY_JW_USER) ?: "")
                     .put(
                         "notifyGranted",
                         Build.VERSION.SDK_INT < 33 ||
@@ -207,6 +211,63 @@ class MainActivity : Activity() {
             }
         }
 
+        /** 教务登录（学号+新系统密码），记住时加密存本机。 */
+        @JavascriptInterface
+        fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+            runAsync(cbId) {
+                chaoxing.login(user.trim(), pass)
+                if (remember) {
+                    store.put(KEY_JW_USER, user.trim())
+                    store.put(KEY_JW_PASS, pass)
+                    store.put(KEY_JW_COOKIES, chaoxing.cookieJson())
+                } else {
+                    store.clear(KEY_JW_PASS)
+                    store.clear(KEY_JW_COOKIES)
+                }
+                JSONObject()
+            }
+        }
+
+        /**
+         * 取教务数据页 HTML。formJson 为空走 GET，否则 POST 表单。
+         * 会话失效（返回登录页）时用保存的账号密码自动重登一次再取；
+         * 重登触发验证码则直接报错，不无限重试。
+         */
+        @JavascriptInterface
+        fun jwFetch(cbId: String, path: String, formJson: String) {
+            runAsync(cbId) {
+                val form = if (formJson.isBlank()) null else {
+                    val obj = JSONObject(formJson)
+                    obj.keys().asSequence().associateWith { obj.optString(it) }
+                }
+                var res = chaoxing.fetch(path, form)
+                if (res.optBoolean("loginPage")) {
+                    val user = store.get(KEY_JW_USER)
+                    val pass = store.get(KEY_JW_PASS)
+                    if (user.isNullOrBlank() || pass.isNullOrBlank()) {
+                        throw SourceException("教务登录失效：去课表页重新登录")
+                    }
+                    chaoxing.login(user, pass)
+                    store.put(KEY_JW_COOKIES, chaoxing.cookieJson())
+                    res = chaoxing.fetch(path, form)
+                    if (res.optBoolean("loginPage")) {
+                        throw SourceException("教务登录失效：自动重登后仍被要求登录，可能需要验证码验证")
+                    }
+                }
+                store.put(KEY_JW_COOKIES, chaoxing.cookieJson())
+                res
+            }
+        }
+
+        @JavascriptInterface
+        fun jwLogout(cbId: String) {
+            store.clear(KEY_JW_USER)
+            store.clear(KEY_JW_PASS)
+            store.clear(KEY_JW_COOKIES)
+            chaoxing.restore(null, null)
+            reply(cbId, JSONObject().put("ok", true))
+        }
+
         @JavascriptInterface
         fun shuidianLogout(cbId: String) {
             store.clear(KEY_SD_USER)
@@ -223,6 +284,9 @@ class MainActivity : Activity() {
         private const val KEY_SD_PASS = "shuidian_pass"
         private const val KEY_SD_OPENID = "shuidian_openid"
         private const val KEY_SD_COOKIES = "shuidian_cookies"
+        private const val KEY_JW_USER = "jiaowu_user"
+        private const val KEY_JW_PASS = "jiaowu_pass"
+        private const val KEY_JW_COOKIES = "jiaowu_cookies"
         private const val CHANNEL_ID = "campus_reminders"
     }
 }
