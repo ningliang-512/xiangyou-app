@@ -137,17 +137,24 @@ class LextongClient {
                 investorId = arr.optJSONObject(0)?.optJSONObject("investorInfo")
                     ?.optString("investorId")
             } catch (e: Exception) { }
-            paths += "wallet" to "/paymentV1/getUserWallet"
-            paths += "walletFind" to "/paymentV1/app/wallet/find"
+            paths += "walletPost" to "POST:/paymentV1/getUserWallet:{}"
+            paths += "walletPostSchool" to
+                "POST:/paymentV1/getUserWallet:{\"schoolId\":$schoolId}"
             if (!investorId.isNullOrBlank()) {
-                paths += "walletByInvestor" to
-                    "/payment/student/getWalletInfoByInvestorid?investorId=$investorId"
+                paths += "walletPostInvestor" to
+                    "POST:/paymentV1/getUserWallet:{\"investorId\":\"$investorId\"}"
             }
         }
         for ((name, path) in paths) {
             try {
-                val q = path.substringAfter("?", "")
-                val resp = request("GET", bizHost + path, q, null)
+                val resp = if (path.startsWith("POST:")) {
+                    val rest = path.removePrefix("POST:")
+                    val body = rest.substringAfter(":")
+                    request("POST", bizHost + rest.substringBefore(":"), body, body)
+                } else {
+                    val q = path.substringAfter("?", "")
+                    request("GET", bizHost + path, q, null)
+                }
                 val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
                 out.put(name, JSONObject()
                     .put("http", resp.code)
