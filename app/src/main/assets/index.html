@@ -1680,14 +1680,14 @@
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
     if (conductCache) renderConduct(conductCache.records, true);
-    if (state.jwLoggedIn) {
+    if (state.jwSessionReady || state.jwLocal) {  // A7
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       JW_RENDER[jwTab]();
     }
     renderHome();
-    if (state.shuidianLoggedIn && settings.autoRefresh) refreshWater(true);
-    if (state.jwLoggedIn && settings.autoRefresh) refreshJw(true);
+    if ((state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
+    if ((state.jwSessionReady || state.jwLocal) && settings.autoRefresh) refreshJw(true);
     pushBgSync(); pushWidget();
   })();
 </script>

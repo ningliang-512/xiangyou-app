@@ -50,12 +50,10 @@ class Bridge(
                 // 真正 auth 须经实际请求确认，由刷新结果体现）；getState 只读内存/存储，不发网络
                 .put("sdLocal", store.get("shuidian_openid") != null)
                 .put("sdSessionReady", shuidian.userName != null)
-                .put("sdAuth", shuidian.userName != null)
                 .put("shuidianLoggedIn", shuidian.userName != null || store.get("shuidian_openid") != null)
                 .put("shuidianUser", shuidian.userName ?: store.get("shuidian_user") ?: "")
                 .put("jwLocal", store.get("jiaowu_user") != null)
                 .put("jwSessionReady", chaoxing.userName != null)
-                .put("jwAuth", chaoxing.userName != null)
                 .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
