@@ -862,7 +862,8 @@
     grades: '/admin//xsd/xsdcjcx/qbcjcx'
   };
   const JW_LABEL = { kb:'课表', exam:'考试', grades:'成绩' };
-  let jwTab = 'kb', jwSeq = 0, jwRefreshing = false;
+  let jwTab = 'kb', jwRefreshing = false;
+  const jwSeqByKind = { kb:0, exam:0, grades:0 };  // A8: 同步序号按分区隔离
 
   const parseDoc = html => new DOMParser().parseFromString(html, 'text/html');
   const cellLines = cell => {
@@ -1010,7 +1011,7 @@
 
   const jwCache = kind => store.get('cache_jw_' + kind, null);
   function jwMeta(kind) {
-    const c = jwCache(kind), st = store.get('status_jw', null);
+    const c = jwCache(kind), st = (store.get('jw_status', {}) || {})[kind] || store.get('status_jw', null);
     let meta = '';
     if (c) meta += (c.quality === 'fresh' ? '<span class="ok">最新有效</span>'
       : c.quality === 'partial' ? '<span class="stale">部分有效</span>'
@@ -1379,7 +1380,7 @@
   async function refreshJw(silent, kinds) {
     kinds = kinds || ['kb','exam','grades'];
     if (kinds.some(k => jwSyncing[k])) return;
-    const mySeq = ++jwSeq;   // 并发保护：只接受最新一次刷新结果
+    const mySeq = {}; kinds.forEach(k => { mySeq[k] = ++jwSeqByKind[k]; });  // A8 分区序号
     const errors = [];
     kinds.forEach(k => { jwSyncing[k] = true; });
     if (!silent) {
@@ -1390,7 +1391,7 @@
     for (const kind of kinds) {
       try {
         const data = await jwFetchParsed(kind);
-        if (mySeq !== jwSeq) break;
+        if (mySeq[kind] !== jwSeqByKind[kind]) continue;  // 本分区已有更新的刷新，丢弃旧结果
         if (!data) throw new Error(JW_LABEL[kind] + '页面结构无法解析（可能改版了）');
         const count = kind === 'kb' ? data.courses.length : data.rows.length;
         const prev = jwCache(kind);
@@ -1435,6 +1436,11 @@
     kinds.forEach(k => { jwSyncing[k] = false; });
     setBtnLoading('jw-refresh', false);
     renderSyncPanel();
+    { const st = store.get('jw_status', {}) || {};
+      kinds.forEach(k => { st[k] = errors.length
+        ? { ok:false, msg: errors.join('；'), at: Date.now() }
+        : { ok:true, msg:'', at: Date.now() }; });
+      store.set('jw_status', st); }
     if (errors.length) {
       store.set('status_jw', { ok:false, msg: errors.join('；'), at: Date.now() });
       if (!silent) showError($('jw-error2'), errors.join('；'));
