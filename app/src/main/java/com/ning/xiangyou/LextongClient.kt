@@ -135,14 +135,22 @@ class LextongClient {
         val investorId = org.json.JSONArray(invJson.opt("Data")?.toString() ?: "[]")
             .optJSONObject(0)?.optJSONObject("investorInfo")?.optString("investorId")
             ?: throw SourceException("乐校通未找到运营商")
-        // 主接口
-        val q = "schoolId=$schoolId&investorId=$investorId&walletType=1"
-        val resp = request("GET",
-            bizHost + "/payment/student/getWalletInfoByInvestorid?$q", q, null)
-        val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
-        if (json != null && json.optInt("Code", -999) == 0 &&
-            json.opt("Data") != null && json.opt("Data") != JSONObject.NULL) {
-            return walletResult(json.opt("Data"))
+        // 主接口：小程序 o() 未传方法，GET 实测系统异常，改 POST 两种类型组合
+        val mainBodies = listOf(
+            "{\"schoolId\":$schoolId,\"investorId\":${JSONObject.quote(investorId)},\"walletType\":1}",
+            "{\"schoolId\":${JSONObject.quote(schoolId)},\"investorId\":${JSONObject.quote(investorId)},\"walletType\":1}"
+        )
+        var mainDiag = ""
+        for (body in mainBodies) {
+            val resp = request("POST",
+                bizHost + "/payment/student/getWalletInfoByInvestorid", body, body)
+            val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
+            if (json != null && json.optInt("Code", -999) == 0 &&
+                json.opt("Data") != null && json.opt("Data") != JSONObject.NULL) {
+                return walletResult(json.opt("Data"))
+            }
+            mainDiag += "POST:" + (json?.optInt("Code", -999) ?: -999) + "/" +
+                (if (json?.opt("Data") == JSONObject.NULL) "null" else "有值") + " "
         }
         // 回退接口：0.12.2 的混合类型组合（studentId/investorId 字符串、schoolId 数字）
         // 真机已确认不命中。0.12.3 一次刷新内把其余类型组合测完（只读），
@@ -171,8 +179,6 @@ class LextongClient {
             }
         }
         val diag = mutableListOf<String>()
-        diag += "主接口Code=${json?.optInt("Code", -999)}/Data=" +
-            (if (json?.opt("Data") == JSONObject.NULL) "null" else "有值")
         for ((label, body) in variants) {
             val r = request("POST", bizHost + "/paymentV1/getUserWallet", body, body)
             val j = try { JSONObject(r.body) } catch (e: Exception) { null }
@@ -195,7 +201,7 @@ class LextongClient {
         val uiData = uiJson?.optJSONObject("Data")
         diag += "userInfo:Code=${uiJson?.optInt("Code", -999)}/字段=" +
             (uiData?.keys()?.asSequence()?.joinToString(",") ?: "无")
-        throw SourceException("乐校通余额未命中（" + diag.joinToString("；") + "）")
+        throw SourceException("乐校通余额未命中（主接口" + mainDiag + "；" + diag.joinToString("；") + "）")
     }
 
     private fun walletResult(data: Any?): JSONObject {
