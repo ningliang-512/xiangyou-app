@@ -235,6 +235,33 @@
         <div class="hist" id="history"></div>
       </div>
     </div>
+    <div class="card" id="lxt-card">
+      <h2>乐校通个人余额</h2>
+      <p class="hint">洗澡/饮水/洗衣的个人预付费账户，和宿舍水电表分开。只查余额，不充值不消费；密码不保存，只加密存会话。</p>
+      <div id="lxt-login">
+        <label for="lxt-mobile">手机号</label>
+        <input type="tel" id="lxt-mobile" placeholder="乐校通绑定的手机号">
+        <label for="lxt-pass">乐校通密码</label>
+        <input type="password" id="lxt-pass" placeholder="请输入密码（一次输对，错几次会锁号）">
+        <div class="actions">
+          <button class="ghost" id="btn-lxt-captcha">获取验证码</button>
+          <img id="lxt-captcha-img" alt="" style="height:40px;display:none">
+        </div>
+        <label for="lxt-code">图片验证码</label>
+        <input type="text" id="lxt-code" placeholder="照图片手填">
+        <div class="error" id="lxt-error"></div>
+        <button class="primary" id="btn-lxt-login">登录并查余额</button>
+      </div>
+      <div id="lxt-result" style="display:none">
+        <div id="lxt-body"></div>
+        <p class="meta" id="lxt-meta"></p>
+        <div class="error" id="lxt-error2"></div>
+        <div class="actions">
+          <button class="ghost" id="btn-lxt-refresh">刷新余额</button>
+          <button class="ghost" id="btn-lxt-logout">退出登录</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- 操行分 -->
@@ -1447,6 +1474,73 @@
     $('jw-pass').value = '';
     renderHome();
   });
+
+
+  // ---------- 乐校通个人余额（只读） ----------
+  function renderLxtProbe(probe) {
+    const parts = [];
+    for (const [name, r] of Object.entries(probe || {})) {
+      parts.push(name + ' HTTP ' + (r.http ?? '-') + ' Code ' + (r.code ?? '-') +
+        (r.message ? ' ' + r.message : '') + '\n' + (r.data || r.error || ''));
+    }
+    $('lxt-body').innerHTML =
+      '<div style="white-space:pre-wrap;font-size:13px;line-height:1.6;word-break:break-all">' +
+      esc(parts.join('\n\n')) + '</div>';
+    $('lxt-meta').textContent = '探查数据（余额字段定位中）· ' + fmtTime(Date.now());
+  }
+  async function lxtRefresh() {
+    setBtnLoading('btn-lxt-refresh', true, '查询中…');
+    showError($('lxt-error2'), '');
+    try {
+      const res = await callNative('lxtProbe');
+      store.set('cache_lxt_probe', { probe: res.probe, updatedAt: Date.now() });
+      renderLxtProbe(res.probe);
+    } catch (e) { showError($('lxt-error2'), e.message); }
+    finally { setBtnLoading('btn-lxt-refresh', false); }
+  }
+  $('btn-lxt-captcha').addEventListener('click', async () => {
+    const mobile = $('lxt-mobile').value.trim();
+    showError($('lxt-error'), '');
+    if (!mobile) { showError($('lxt-error'), '先填手机号'); return; }
+    setBtnLoading('btn-lxt-captcha', true, '获取中…');
+    try {
+      const res = await callNative('lxtCaptcha', mobile);
+      const img = $('lxt-captcha-img');
+      img.src = res.img; img.style.display = 'block';
+    } catch (e) { showError($('lxt-error'), e.message); }
+    finally { setBtnLoading('btn-lxt-captcha', false); }
+  });
+  $('btn-lxt-login').addEventListener('click', async () => {
+    const mobile = $('lxt-mobile').value.trim();
+    const pass = $('lxt-pass').value;
+    const code = $('lxt-code').value.trim();
+    showError($('lxt-error'), '');
+    if (!mobile || !pass || !code) { showError($('lxt-error'), '手机号、密码、验证码都要填'); return; }
+    setBtnLoading('btn-lxt-login', true, '登录中…');
+    try {
+      await callNative('lxtLogin', mobile, pass, code);
+      $('lxt-pass').value = ''; $('lxt-code').value = '';
+      $('lxt-login').style.display = 'none';
+      $('lxt-result').style.display = 'block';
+      await lxtRefresh();
+    } catch (e) { showError($('lxt-error'), e.message + '（不要连续试密码）'); }
+    finally { setBtnLoading('btn-lxt-login', false); }
+  });
+  $('btn-lxt-refresh').addEventListener('click', lxtRefresh);
+  $('btn-lxt-logout').addEventListener('click', async () => {
+    await callNative('lxtLogout');
+    store.del('cache_lxt_probe');
+    $('lxt-result').style.display = 'none';
+    $('lxt-login').style.display = 'block';
+  });
+  callNative('lxtState').then(st => {
+    if (st.loggedIn) {
+      $('lxt-login').style.display = 'none';
+      $('lxt-result').style.display = 'block';
+      const c = store.get('cache_lxt_probe', null);
+      if (c) renderLxtProbe(c.probe);
+    }
+  }).catch(() => {});
 
   // ---------- 操行分 ----------
   function renderConduct(records, fromCache) {

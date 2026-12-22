@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var store: CryptoStore
     private val shuidian = ShuidianClient()
     private val chaoxing = ChaoxingClient()
+    private val lextong = LextongClient()
     private val io = Executors.newSingleThreadExecutor()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -48,6 +49,7 @@ class MainActivity : Activity() {
             store.get(KEY_SD_COOKIES)
         )
         chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
+        lextong.restore(store.get("lxt_token"), store.get("lxt_host"))
         createNotificationChannel()
 
         webView = WebView(this)
@@ -661,6 +663,39 @@ class MainActivity : Activity() {
         fun setWidgetData(json: String) {
             store.put(TodayWidget.KEY_DATA, json)
             TodayWidget.refreshAll(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun lxtCaptcha(cbId: String, mobile: String) {
+            runAsync(cbId) { JSONObject().put("ok", true).put("img", lextong.captcha(mobile.trim())) }
+        }
+
+        @JavascriptInterface
+        fun lxtLogin(cbId: String, mobile: String, password: String, code: String) {
+            runAsync(cbId) {
+                lextong.login(mobile.trim(), password, code.trim())
+                store.put("lxt_token", lextong.tokenValue())
+                store.put("lxt_host", lextong.hostValue())
+                JSONObject().put("ok", true).put("host", lextong.hostValue())
+            }
+        }
+
+        @JavascriptInterface
+        fun lxtProbe(cbId: String) {
+            runAsync(cbId) { JSONObject().put("ok", true).put("probe", lextong.probe()) }
+        }
+
+        @JavascriptInterface
+        fun lxtLogout(cbId: String) {
+            lextong.logout()
+            store.clear("lxt_token"); store.clear("lxt_host")
+            reply(cbId, JSONObject().put("ok", true))
+        }
+
+        @JavascriptInterface
+        fun lxtState(cbId: String) {
+            reply(cbId, JSONObject().put("ok", true)
+                .put("loggedIn", lextong.tokenValue() != null))
         }
 
         /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
