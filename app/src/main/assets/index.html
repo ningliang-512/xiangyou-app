@@ -395,15 +395,22 @@
     $('water-result').style.display = 'block';
     const low = settings.lowThreshold;
     $('rooms').innerHTML = rooms.map(r => {
-      const m = parseFloat(r.meterBalance), w = parseFloat(r.walletBalance);
+      const w = parseFloat(r.walletBalance);
+      // 分表展示：电表/水表各自余额，不再把表余额汇总成一个数和钱包并排（易误读/重复计算）
+      const meterRows = (r.meters || []).map(mt => {
+        const label = mt.meterType === '1' ? '电表余额' : mt.meterType === '3' ? '水表余额' : '表计余额';
+        const v = parseFloat(mt.meterBalance);
+        return `<div class="bal ${!isNaN(v) && v < low ? 'low' : ''}"><div class="k">${label}</div>
+          <div class="v">${esc(mt.meterBalance || '0')} <small>元</small></div></div>`;
+      }).join('');
+      const walletRow = (r.payCustomerFlag === '1' || (!isNaN(w) && w !== 0))
+        ? `<div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">账户余额</div>
+            <div class="v">${esc(r.walletBalance || '0')} <small>元</small></div></div>` : '';
       return `<div class="room">
         <div class="addr">${esc(r.houseAddr || '宿舍房间')}</div>
         <div class="no">房号 ${esc(r.houseNo || '-')}</div>
-        <div class="balances">
-          <div class="bal ${!isNaN(m) && m < low ? 'low' : ''}"><div class="k">表余额</div>
-            <div class="v">${esc(r.meterBalance || '-')} <small>元</small></div></div>
-          <div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">钱包余额</div>
-            <div class="v">${esc(r.walletBalance || '-')} <small>元</small></div></div>
+        <div class="balances">${walletRow}${meterRows ||
+          `<div class="bal"><div class="k">余额</div><div class="v">${esc(r.meterBalance || '-')} <small>元</small></div></div>`}
         </div></div>`;
     }).join('');
     const cache = store.get('cache_water', null);

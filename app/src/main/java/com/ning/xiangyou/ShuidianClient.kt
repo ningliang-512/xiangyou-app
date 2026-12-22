@@ -129,6 +129,7 @@ class ShuidianClient {
                     .put("meterBalance", if (hasMeter) String.format("%.2f", meterTotal) else r.optString("meter_balance"))
                     .put("walletBalance", r.optString("wallet_balance"))
                     .put("payType", r.optString("pay_type"))
+                    .put("payCustomerFlag", r.optString("pay_customer_flag"))
                     .put("meters", meters)
             )
         }
