@@ -58,8 +58,9 @@ class LextongClient {
         conn.setRequestProperty("X-Sign", md5("1FF75E512" + signPayload))
         conn.setRequestProperty("X-B3-TraceId", randHex())
         conn.setRequestProperty("X-B3-SpanId", randHex())
-        conn.setRequestProperty("X-Product-Ver", "3.11.3#?release")
-        conn.setRequestProperty("X-Mobile-Info", "android#?OPPO#?Android")
+        conn.setRequestProperty("X-Product-Ver", "3.8.0#?1.13.0")
+        conn.setRequestProperty("X-Mobile-Info", "android#?OPPO Find X9 Pro#?Android 16")
+        conn.setRequestProperty("X-clientType", "4")
         conn.setRequestProperty("X-Ghost", ghost())
         token?.let {
             conn.setRequestProperty("x-token", it)
