@@ -131,96 +131,6 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 渲染取数兜底：数据页表格是 JS 异步加载的，服务端 HTML 只有空壳。
-     * 用隐藏 WebView 带上原生会话 Cookie 打开页面，等 JS 渲染完再取 DOM。
-     */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun renderFetchInternal(cbId: String, path: String) {
-        if (!path.startsWith("/admin/") && !path.startsWith("/fe-")) {
-            reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
-            return
-        }
-        runOnUiThread {
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            chaoxing.cookies.forEach { (k, v) ->
-                cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/")
-            }
-            val wv = WebView(this)
-            wv.settings.javaScriptEnabled = true
-            wv.settings.domStorageEnabled = true
-            wv.settings.allowFileAccess = false
-            wv.settings.allowContentAccess = false
-            wv.visibility = android.view.View.INVISIBLE
-            (webView.parent as FrameLayout).addView(
-                wv, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
-            var done = false
-            fun finish(html: String?, error: String?) {
-                if (done) return
-                done = true
-                (wv.parent as? FrameLayout)?.removeView(wv)
-                wv.destroy()
-                if (html != null) {
-                    reply(
-                        cbId, JSONObject().put("ok", true)
-                            .put("html", html)
-                            .put("loginPage", html.contains("id=\"loginform\""))
-                    )
-                } else {
-                    reply(
-                        cbId, JSONObject().put("ok", false)
-                            .put("error", error ?: "渲染取数失败")
-                    )
-                }
-            }
-            var polls = 0
-            var lastLen = -1
-            var stable = 0
-            fun poll() {
-                if (done) return
-                wv.evaluateJavascript(
-                    "(function(){var t=document.querySelectorAll('table');" +
-                        "var rows=0;t.forEach(function(x){rows+=x.rows.length});" +
-                        "return rows+'|'+document.documentElement.outerHTML.length})()"
-                ) { value ->
-                    val parts = (value ?: "").trim('"').split("|")
-                    val len = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                    polls++
-                    // 等页面长度稳定（AJAX 填完）再取 DOM，最多约 12 秒
-                    if (len == lastLen && len > 0) stable++ else stable = 0
-                    lastLen = len
-                    if ((polls >= 4 && stable >= 2) || polls >= 15) {
-                        wv.evaluateJavascript(
-                            "document.documentElement.outerHTML"
-                        ) { htmlJson ->
-                            val html = try {
-                                JSONObject("{\"h\":$htmlJson}").optString("h")
-                            } catch (e: Exception) {
-                                ""
-                            }
-                            if (html.isBlank()) finish(null, "渲染取数返回空页面")
-                            else finish(html, null)
-                        }
-                    } else {
-                        wv.postDelayed({ poll() }, 800)
-                    }
-                }
-            }
-            wv.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    poll()
-                }
-            }
-            wv.loadUrl(ChaoxingClient.BASE + path)
-            wv.postDelayed({ if (!done) poll() }, 12_000)
-        }
-    }
-
-    /**
      * 操行分取数（DeepSeek 边界审查落地）：
      * 隐藏 WebView（无 JS 桥、关 file/content）先在一网通办页面上下文换 token，
      * 再跳学工系统页面上下文调 dycxRecord（$_ts 反爬逼的，纯 HTTP 会 412）。
@@ -617,7 +527,7 @@ class MainActivity : Activity() {
         /** 隐藏 WebView 渲染取数（JS 异步表格兜底）。 */
         @JavascriptInterface
         fun jwRenderFetch(cbId: String, path: String) {
-            renderFetchInternal(cbId, path)
+            RenderFetcher(this@MainActivity, webView.parent as FrameLayout, chaoxing) { id, json -> reply(id, json) }.fetch(cbId, path)
         }
 
         /** 打开 App 内网页登录（过滑块用），成功后回调。 */
