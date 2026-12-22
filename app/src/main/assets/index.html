@@ -328,12 +328,48 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  // ---------- 本地存储：设置 / 缓存 / 历史 / 状态（凭证不在这里，在 Keystore） ----------
-  const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} },
-    del(k) { localStorage.removeItem(k); }
-  };
+  // ---------- 本地存储：业务缓存走原生 Keystore 加密层，localStorage 只做迁移来源 ----------
+  const store = (() => {
+    const mem = {};
+    const native = (typeof Native !== 'undefined' && Native.secureGet) ? Native : null;
+    if (native) {
+      // 一次性迁移：旧 localStorage 明文搬进加密层后删除
+      try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+        keys.forEach(k => {
+          const v = localStorage.getItem(k);
+          if (v !== null && !native.secureGet(k)) native.secureSet(k, v);
+          localStorage.removeItem(k);
+        });
+      } catch (e) {}
+    }
+    return {
+      get(k, d) {
+        if (k in mem) return mem[k];
+        try {
+          const v = native ? native.secureGet(k) : localStorage.getItem(k);
+          const parsed = v ? JSON.parse(v) : d;
+          mem[k] = parsed;
+          return parsed;
+        } catch (e) { return d; }
+      },
+      set(k, v) {
+        mem[k] = v;
+        try {
+          if (native) native.secureSet(k, JSON.stringify(v));
+          else localStorage.setItem(k, JSON.stringify(v));
+        } catch (e) {}
+      },
+      del(k) {
+        delete mem[k];
+        try {
+          if (native) native.secureDel(k);
+          localStorage.removeItem(k);
+        } catch (e) {}
+      }
+    };
+  })();
   const settings = Object.assign({
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,

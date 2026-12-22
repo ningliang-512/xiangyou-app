@@ -643,6 +643,16 @@ class MainActivity : Activity() {
             openJwWebLogin(cbId, user.trim(), pass, remember)
         }
 
+        /** 业务缓存加密存储（Keystore AES-GCM）：课表/考试/成绩/操行分/设置等。 */
+        @JavascriptInterface
+        fun secureGet(key: String): String = store.get("biz_$key") ?: ""
+
+        @JavascriptInterface
+        fun secureSet(key: String, value: String) { store.put("biz_$key", value) }
+
+        @JavascriptInterface
+        fun secureDel(key: String) { store.clear("biz_$key") }
+
         /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
         @JavascriptInterface
         fun setBgSync(enabled: Boolean, semester: String) {
