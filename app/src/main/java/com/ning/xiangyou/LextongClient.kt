@@ -135,7 +135,8 @@ class LextongClient {
         val resp = request("GET",
             bizHost + "/payment/student/getWalletInfoByInvestorid?$q", q, null)
         val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
-        if (json != null && json.optInt("Code", -999) == 0 && json.opt("Data") != null) {
+        if (json != null && json.optInt("Code", -999) == 0 &&
+            json.opt("Data") != null && json.opt("Data") != JSONObject.NULL) {
             return walletResult(json.opt("Data"))
         }
         // 回退接口
