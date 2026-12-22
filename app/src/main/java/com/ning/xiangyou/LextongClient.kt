@@ -116,13 +116,25 @@ class LextongClient {
     /** 只读探查：用户信息 + 优惠券金额，返回脱敏结构供余额字段定位。 */
     fun probe(): JSONObject {
         val out = JSONObject()
-        for ((name, path) in listOf(
+        // 先取 schoolId，coupon 等接口需要它作参数
+        var schoolId: String? = null
+        try {
+            val r = request("GET", bizHost + "/user/binding/getSchoolInfo", "", null)
+            val list = JSONObject(r.body).optJSONObject("Data")?.optJSONArray("schoolList")
+            if (list != null && list.length() > 0) schoolId = list.optString(0)
+        } catch (e: Exception) { }
+        val paths = mutableListOf(
             "userInfo" to "/user/basic/getUserInfo",
-            "coupon" to "/promotion/student/getCouponAmount",
             "schoolInfo" to "/user/binding/getSchoolInfo"
-        )) {
+        )
+        if (schoolId != null) {
+            paths += "coupon" to "/promotion/student/getCouponAmount?schoolId=$schoolId"
+            paths += "investor" to "/operation/getInvestorInfoByShoolidV2?schoolId=$schoolId"
+        }
+        for ((name, path) in paths) {
             try {
-                val resp = request("GET", bizHost + path, "", null)
+                val q = path.substringAfter("?", "")
+                val resp = request("GET", bizHost + path, q, null)
                 val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
                 out.put(name, JSONObject()
                     .put("http", resp.code)
