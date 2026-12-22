@@ -120,6 +120,14 @@
   .raw { margin:0; font-size:13px; line-height:1.7; color:var(--muted);
     white-space:pre-wrap; font-family:inherit; }
   .course { cursor:pointer; }
+  button.loading { opacity:.75; pointer-events:none; }
+  button.loading::before { content:''; display:inline-block; width:14px; height:14px;
+    margin-right:8px; vertical-align:-2px; border-radius:50%;
+    border:2px solid currentColor; border-top-color:transparent;
+    animation:spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  button:active { transform:scale(.98); }
+  button { transition:transform .15s, opacity .2s; }
 </style>
 </head>
 <body>
@@ -498,6 +506,21 @@
     renderHome();
   }
 
+  // 刷新按钮加载态：转圈 + 文案 + 禁用，结束恢复
+  function setBtnLoading(id, on, label) {
+    const btn = $(id);
+    if (!btn) return;
+    if (on) {
+      if (!btn.dataset.orig) btn.dataset.orig = btn.textContent;
+      btn.disabled = true;
+      btn.classList.add('loading');
+      btn.textContent = label || '刷新中…';
+    } else {
+      btn.disabled = false;
+      btn.classList.remove('loading');
+      if (btn.dataset.orig) btn.textContent = btn.dataset.orig;
+    }
+  }
   function showError(el, msg) {
     el.textContent = msg || '';
     el.style.display = msg ? 'block' : 'none';
@@ -508,13 +531,14 @@
     if (refreshing) return;
     if (silent && Date.now() - lastRefreshAt < 60000) return;
     refreshing = true; lastRefreshAt = Date.now();
+    if (!silent) setBtnLoading('sd-refresh', true, '刷新余额中…');
     try {
       const res = await callNative('shuidianBalance');
       showError($('sd-error2'), '');
       onWaterFresh(res.rooms);
     } catch (e) {
       onWaterFail(e, silent);
-    } finally { refreshing = false; }
+    } finally { refreshing = false; setBtnLoading('sd-refresh', false); }
   }
 
   $('sd-login-btn').addEventListener('click', async () => {
@@ -522,13 +546,13 @@
     showError($('sd-error'), '');
     if (!user || !pass) { showError($('sd-error'), '账号和密码都要填'); return; }
     const btn = $('sd-login-btn');
-    btn.disabled = true; btn.textContent = '登录中…';
+    btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
     try {
       const res = await callNative('shuidianLogin', user, pass, $('sd-remember').checked);
       try { Native.requestNotifyPermission(); } catch(e) {}
       onWaterFresh(res.rooms);
     } catch (e) { onWaterFail(e, false); }
-    finally { btn.disabled = false; btn.textContent = '登录并查余额'; }
+    finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并查余额'; }
   });
   $('sd-refresh').addEventListener('click', () => refreshWater(false));
   $('sd-logout').addEventListener('click', async () => {
@@ -1025,7 +1049,9 @@
     jwRefreshing = true;
     const mySeq = ++jwSeq;   // 并发保护：只接受最新一次刷新结果
     const errors = [];
+    if (!silent) setBtnLoading('jw-refresh', true, '同步中…');
     for (const kind of ['kb','exam','grades']) {
+      if (!silent) setBtnLoading('jw-refresh', true, '正在同步' + JW_LABEL[kind] + '…');
       try {
         const data = await jwFetchParsed(kind);
         if (mySeq !== jwSeq) return;
@@ -1064,6 +1090,7 @@
       }
     }
     jwRefreshing = false;
+    setBtnLoading('jw-refresh', false);
     if (errors.length) {
       store.set('status_jw', { ok:false, msg: errors.join('；'), at: Date.now() });
       if (!silent) showError($('jw-error2'), errors.join('；'));
@@ -1089,7 +1116,7 @@
     showError($('jw-error'), '');
     if (!user || !pass) { showError($('jw-error'), '学号和密码都要填'); return; }
     const btn = $('jw-login-btn');
-    btn.disabled = true; btn.textContent = '登录中…';
+    btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
     try {
       await callNative('jwLogin', user, pass, $('jw-remember').checked);
       try { Native.requestNotifyPermission(); } catch(e) {}
@@ -1097,7 +1124,7 @@
       $('jw-result').style.display = 'block';
       await refreshJw(false);
     } catch (e) { showError($('jw-error'), e.message); }
-    finally { btn.disabled = false; btn.textContent = '登录并同步课表'; }
+    finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并同步课表'; }
   });
   $('jw-web-login-btn').addEventListener('click', async () => {
     const user = $('jw-user').value.trim();
@@ -1170,8 +1197,7 @@
     const pass = $('ywtb-pass').value;
     showError($('conduct-error'), '');
     if (!user || !pass) { showError($('conduct-error'), '学号和一网通办密码都要填'); return; }
-    const btn = $('btn-conduct');
-    btn.disabled = true; btn.textContent = '登录取数中…（约 10 秒）';
+    setBtnLoading('btn-conduct', true, '登录取数中…（约 10 秒）');
     try {
       const res = await callNative('conductFetch', user, pass, $('ywtb-remember').checked);
       const records = parseConduct(res.data);
@@ -1185,7 +1211,7 @@
       showError($('conduct-error'), e.message);
       const cache = store.get('cache_conduct', null);
       if (cache) renderConduct(cache.records, true);
-    } finally { btn.disabled = false; btn.textContent = '登录并查操行分'; }
+    } finally { setBtnLoading('btn-conduct', false); }
   }
   $('btn-conduct').addEventListener('click', refreshConduct);
   $('btn-conduct-refresh').addEventListener('click', () => {
