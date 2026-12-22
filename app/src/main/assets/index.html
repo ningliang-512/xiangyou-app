@@ -219,9 +219,25 @@
 
   <!-- 操行分 -->
   <section class="page" id="page-conduct">
-    <div class="soon">
-      <div class="big">德育操行分</div>
-      <p>走一网通办 SSO + 学工系统取数，排在课表之后。</p>
+    <div class="card" id="conduct-login">
+      <h2>登录一网通办</h2>
+      <p class="hint">学号 + 一网通办密码，只加密存在这台手机里。注意：一网通办是明文 HTTP，密码别和其他重要账号共用，公网 WiFi 别登。</p>
+      <label for="ywtb-user">学号</label>
+      <input id="ywtb-user" type="text" autocomplete="username" placeholder="学号">
+      <label for="ywtb-pass">一网通办密码</label>
+      <input id="ywtb-pass" type="password" autocomplete="current-password" placeholder="密码">
+      <label class="check-row">记住登录（下次免输）
+        <input id="ywtb-remember" type="checkbox" checked></label>
+      <div class="error" id="conduct-error" style="display:none"></div>
+      <button class="primary" id="btn-conduct">登录并查操行分</button>
+    </div>
+    <div id="conduct-result" style="display:none">
+      <div id="conduct-list"></div>
+      <p class="meta" id="conduct-meta"></p>
+      <div class="actions">
+        <button class="ghost" id="btn-conduct-refresh">刷新操行分</button>
+        <button class="ghost" id="btn-conduct-logout">退出登录</button>
+      </div>
     </div>
   </section>
 
@@ -1105,6 +1121,85 @@
     renderHome();
   });
 
+  // ---------- 操行分 ----------
+  function renderConduct(records, fromCache) {
+    $('conduct-login').style.display = 'none';
+    $('conduct-result').style.display = 'block';
+    if (!records.length) {
+      $('conduct-list').innerHTML = '<div class="empty">暂无操行分记录（接口返回为空，可能是本学期还没录入）。</div>';
+    } else {
+      $('conduct-list').innerHTML = records.map(r => {
+        const title = r.xnxqmc || r.xnxq || r.xqlbmc || r.semester || '操行分';
+        const rows = [
+          ['总分', r.score], ['奖励分', r.rewardScore], ['扣分', r.punishScore],
+          ['学期', r.xnxqmc || r.xnxq], ['类别', r.xqlbmc]
+        ].filter(x => x[1] !== undefined && x[1] !== null && x[1] !== '');
+        return `<div class="card"><div class="detail-name">${esc(String(title))}</div>` +
+          rows.map(x => `<div class="kv"><span>${x[0]}</span><b>${esc(String(x[1]))}</b></div>`).join('') +
+          '</div>';
+      }).join('');
+    }
+    const cache = store.get('cache_conduct', null);
+    $('conduct-meta').innerHTML = cache
+      ? (fromCache ? '<span class="stale">缓存数据</span> · ' : '') +
+        '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：学工系统'
+      : '';
+  }
+  function parseConduct(dataText) {
+    let json;
+    try { json = JSON.parse(dataText); } catch (e) {
+      throw new Error('操行分响应不是 JSON（前 120 字：' + dataText.slice(0, 120) + '）');
+    }
+    const findArray = obj => {
+      if (Array.isArray(obj)) return obj;
+      if (obj && typeof obj === 'object') {
+        for (const k of ['records','list','rows','data']) {
+          const v = findArray(obj[k]);
+          if (v && v.length) return v;
+        }
+        if (obj.score !== undefined) return [obj];
+      }
+      return null;
+    };
+    const arr = findArray(json);
+    if (!arr) throw new Error('操行分结构无法解析（前 160 字：' + dataText.slice(0, 160) + '）');
+    return arr;
+  }
+  async function refreshConduct() {
+    const user = $('ywtb-user').value.trim();
+    const pass = $('ywtb-pass').value;
+    showError($('conduct-error'), '');
+    if (!user || !pass) { showError($('conduct-error'), '学号和一网通办密码都要填'); return; }
+    const btn = $('btn-conduct');
+    btn.disabled = true; btn.textContent = '登录取数中…（约 10 秒）';
+    try {
+      const res = await callNative('conductFetch', user, pass, $('ywtb-remember').checked);
+      const records = parseConduct(res.data);
+      const prev = store.get('cache_conduct', null);
+      store.set('cache_conduct', { records, updatedAt: Date.now() });
+      renderConduct(records, false);
+      if (prev && JSON.stringify(prev.records) !== JSON.stringify(records) && settings.notifyGrade) {
+        callNative('notify', 3001, '操行分有变化', '德育操行分数据已更新，点开查看').catch(() => {});
+      }
+    } catch (e) {
+      showError($('conduct-error'), e.message);
+      const cache = store.get('cache_conduct', null);
+      if (cache) renderConduct(cache.records, true);
+    } finally { btn.disabled = false; btn.textContent = '登录并查操行分'; }
+  }
+  $('btn-conduct').addEventListener('click', refreshConduct);
+  $('btn-conduct-refresh').addEventListener('click', () => {
+    $('conduct-result').style.display = 'none';
+    $('conduct-login').style.display = 'block';
+  });
+  $('btn-conduct-logout').addEventListener('click', async () => {
+    await callNative('conductLogout');
+    store.del('cache_conduct');
+    $('conduct-result').style.display = 'none';
+    $('conduct-login').style.display = 'block';
+    $('ywtb-pass').value = '';
+  });
+
   // ---------- 启动 ----------
   (async () => {
     let state = { shuidianLoggedIn:false, shuidianUser:'', notifyGranted:false, version:'?' };
@@ -1114,6 +1209,9 @@
     const cache = store.get('cache_water', null);
     if (cache && state.shuidianLoggedIn) renderWater(cache.rooms, true);
     if (state.jwUser) $('jw-user').value = state.jwUser;
+    if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
+    const conductCache = store.get('cache_conduct', null);
+    if (conductCache) renderConduct(conductCache.records, true);
     if (state.jwLoggedIn) {
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';

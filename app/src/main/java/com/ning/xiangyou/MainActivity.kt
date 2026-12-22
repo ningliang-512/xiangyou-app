@@ -218,6 +218,128 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * 操行分取数（DeepSeek 边界审查落地）：
+     * 隐藏 WebView（无 JS 桥、关 file/content）先在一网通办页面上下文换 token，
+     * 再跳学工系统页面上下文调 dycxRecord（$_ts 反爬逼的，纯 HTTP 会 412）。
+     * token 权威副本存 Keystore，localStorage 用完即清；密码不进日志/回调。
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun conductFetchInternal(cbId: String, user: String, pass: String, remember: Boolean) {
+        if (BuildConfig.XG_CLIENT_BASIC.isBlank()) {
+            reply(cbId, JSONObject().put("ok", false)
+                .put("error", "本地未配置 OAuth 客户端凭证（secrets.properties），无法接入操行分"))
+            return
+        }
+        runOnUiThread {
+            val wv = WebView(this)
+            wv.settings.javaScriptEnabled = true
+            wv.settings.domStorageEnabled = true
+            wv.settings.allowFileAccess = false
+            wv.settings.allowContentAccess = false
+            wv.visibility = android.view.View.INVISIBLE
+            (webView.parent as FrameLayout).addView(
+                wv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            var done = false
+            var stage = 1
+            fun finish(result: JSONObject) {
+                if (done) return
+                done = true
+                wv.evaluateJavascript(
+                    "try{localStorage.removeItem('uisAccessToken');" +
+                        "localStorage.removeItem('uisRefreshToken')}catch(e){}", null
+                )
+                (wv.parent as? FrameLayout)?.removeView(wv)
+                wv.destroy()
+                reply(cbId, result)
+            }
+            fun fail(msg: String) = finish(JSONObject().put("ok", false).put("error", msg))
+            fun pollResult(tries: Int = 0, onValue: (String) -> Unit) {
+                if (done) return
+                wv.evaluateJavascript("window.__conductResult||''") { value ->
+                    val text = try {
+                        JSONObject("{\"v\":$value}").optString("v")
+                    } catch (e: Exception) { "" }
+                    when {
+                        text.isNotBlank() -> onValue(text)
+                        tries >= 25 -> fail("操行分取数超时（阶段$stage），一网通办/学工系统可能改版")
+                        else -> wv.postDelayed({ pollResult(tries + 1, onValue) }, 800)
+                    }
+                }
+            }
+            wv.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (done) return
+                    if (stage == 1 && url.contains("ywtb.hnxyjf.com")) {
+                        stage = 2
+                        val js = """
+                        window.__conductResult='';
+                        fetch('/uis/oauth2/token',{method:'POST',
+                          headers:{'Content-Type':'application/x-www-form-urlencoded',
+                            'Authorization':'Basic '+${JSONObject.quote(BuildConfig.XG_CLIENT_BASIC)}},
+                          body:'grant_type=password&username='+encodeURIComponent(${JSONObject.quote(user)})+
+                            '&password='+encodeURIComponent(${JSONObject.quote(pass)})})
+                        .then(function(r){return r.text().then(function(t){
+                          window.__conductResult=r.status+'|'+t;})})
+                        .catch(function(e){window.__conductResult='ERR|'+e});
+                        """.trimIndent()
+                        view.evaluateJavascript(js, null)
+                        pollResult { text ->
+                            val status = text.substringBefore('|')
+                            val body = text.substringAfter('|', "")
+                            val tokenJson = try { JSONObject(body) } catch (e: Exception) { null }
+                            val access = tokenJson?.optString("access_token").orEmpty()
+                            if (access.isBlank()) {
+                                fail("一网通办登录失败（HTTP $status）：${body.take(120)}")
+                                return@pollResult
+                            }
+                            if (remember) {
+                                store.put(KEY_YWTB_USER, user)
+                                store.put(KEY_YWTB_PASS, pass)
+                                store.put(KEY_YWTB_REFRESH, tokenJson?.optString("refresh_token").orEmpty())
+                            }
+                            stage = 3
+                            wv.loadUrl("https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage")
+                            // 等 $_ts 挑战跑完再注入取数
+                            wv.postDelayed({
+                                if (done) return@postDelayed
+                                val fetchJs = """
+                                window.__conductResult='';
+                                fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',{method:'POST',
+                                  headers:{'Content-Type':'application/json',
+                                    'Authorization':'Bearer '+${JSONObject.quote(access)}},
+                                  body:JSON.stringify({pageNum:1,pageSize:100})})
+                                .then(function(r){return r.text().then(function(t){
+                                  window.__conductResult=r.status+'|'+t;})})
+                                .catch(function(e){window.__conductResult='ERR|'+e});
+                                """.trimIndent()
+                                wv.evaluateJavascript(fetchJs, null)
+                                pollResult { dataText ->
+                                    val st = dataText.substringBefore('|')
+                                    val dataBody = dataText.substringAfter('|', "")
+                                    if (st == "200" && dataBody.isNotBlank()) {
+                                        finish(JSONObject().put("ok", true).put("data", dataBody))
+                                    } else {
+                                        fail("学工系统取数失败（HTTP $st）：${dataBody.take(160)}")
+                                    }
+                                }
+                            }, 3500)
+                        }
+                    }
+                }
+            }
+            wv.loadUrl(
+                "http://ywtb.hnxyjf.com/#/login?redirectUrl=" +
+                    "%2Fuis_student_h5%2Fplatform%2Fpage%2Fmobile%2Fehall%3FhideFooter%3Dfalse"
+            )
+            wv.postDelayed({ if (!done) fail("操行分取数超时（阶段$stage）") }, 60_000)
+        }
+    }
+
     private fun closeJwWebLogin() {
         loginWebView?.let {
             (it.parent as? FrameLayout)?.removeView(it)
@@ -312,6 +434,7 @@ class MainActivity : Activity() {
                     .put("shuidianUser", store.get(KEY_SD_USER) ?: "")
                     .put("jwLoggedIn", store.get(KEY_JW_USER) != null)
                     .put("jwUser", store.get(KEY_JW_USER) ?: "")
+                    .put("ywtbUser", store.get(KEY_YWTB_USER) ?: "")
                     .put(
                         "notifyGranted",
                         Build.VERSION.SDK_INT < 33 ||
@@ -464,6 +587,20 @@ class MainActivity : Activity() {
             reply(cbId, JSONObject().put("ok", true))
         }
 
+        /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
+        @JavascriptInterface
+        fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
+            conductFetchInternal(cbId, user.trim(), pass, remember)
+        }
+
+        @JavascriptInterface
+        fun conductLogout(cbId: String) {
+            store.clear(KEY_YWTB_USER)
+            store.clear(KEY_YWTB_PASS)
+            store.clear(KEY_YWTB_REFRESH)
+            reply(cbId, JSONObject().put("ok", true))
+        }
+
         @JavascriptInterface
         fun shuidianLogout(cbId: String) {
             store.clear(KEY_SD_USER)
@@ -483,6 +620,9 @@ class MainActivity : Activity() {
         private const val KEY_JW_USER = "jiaowu_user"
         private const val KEY_JW_PASS = "jiaowu_pass"
         private const val KEY_JW_COOKIES = "jiaowu_cookies"
+        private const val KEY_YWTB_USER = "ywtb_user"
+        private const val KEY_YWTB_PASS = "ywtb_pass"
+        private const val KEY_YWTB_REFRESH = "ywtb_refresh"
         private const val CHANNEL_ID = "campus_reminders"
     }
 }

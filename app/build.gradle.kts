@@ -3,16 +3,29 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+import java.util.Properties
+
+// OAuth 客户端凭证只从本地 gitignored secrets.properties 注入，不进仓库（DeepSeek 审查 ①）
+val secrets = Properties().apply {
+    val f = rootProject.file("secrets.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.ning.xiangyou"
     compileSdk = 35
+    buildFeatures { buildConfig = true }
 
     defaultConfig {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.4.2"
+        versionCode = 16
+        versionName = "0.5.0"
+        buildConfigField(
+            "String", "XG_CLIENT_BASIC",
+            "\"${secrets.getProperty("xg.client.basic", "")}\""
+        )
     }
 
     buildTypes {
