@@ -68,14 +68,10 @@ class ShuidianClient {
     /** 返回房间数组（已规整字段名），无绑定房间时抛 NoRooms。 */
     fun fetchRooms(): JSONArray {
         val oid = openId ?: throw SourceException("尚未登录智慧水电")
+        // 官方余额页 houseMeterSurplus.jsp 实测：searchBindHouseListForMoney，只传 wxId
         val body = request(
-            "POST", "$BASE/wx/app/api/user/searchBindHouseList",
-            mapOf(
-                "openid" to oid,
-                "wxId" to oid,
-                "userNo" to (userName ?: ""),
-                "operatorId" to "weixin"
-            )
+            "POST", "$BASE/wx/app/api/user/searchBindHouseListForMoney",
+            mapOf("wxId" to oid)
         )
         val json = parseJson(body, "余额")
         val ret = json.optString("ret")
@@ -96,13 +92,33 @@ class ShuidianClient {
         val rooms = JSONArray()
         for (i in 0 until arr.length()) {
             val r = arr.optJSONObject(i) ?: continue
+            // 表计余额在 meter 数组里（电表/水表各一条），汇总展示并保留明细
+            val meters = JSONArray()
+            var meterTotal = 0.0
+            var hasMeter = false
+            val meterArr = r.optJSONArray("meter")
+            if (meterArr != null) {
+                for (j in 0 until meterArr.length()) {
+                    val m = meterArr.optJSONObject(j) ?: continue
+                    val bal = m.optString("meter_balance")
+                    bal.toDoubleOrNull()?.let { meterTotal += it; hasMeter = true }
+                    meters.put(
+                        JSONObject()
+                            .put("meterNo", m.optString("meter_no"))
+                            .put("meterType", m.optString("meter_type"))
+                            .put("meterBalance", bal)
+                            .put("payType", m.optString("pay_type"))
+                    )
+                }
+            }
             rooms.put(
                 JSONObject()
                     .put("houseNo", r.optString("house_no"))
                     .put("houseAddr", r.optString("house_addr"))
-                    .put("meterBalance", r.optString("meter_balance"))
+                    .put("meterBalance", if (hasMeter) String.format("%.2f", meterTotal) else r.optString("meter_balance"))
                     .put("walletBalance", r.optString("wallet_balance"))
                     .put("payType", r.optString("pay_type"))
+                    .put("meters", meters)
             )
         }
         if (rooms.length() == 0) throw SourceException("余额接口返回了无法解析的房间数据")
