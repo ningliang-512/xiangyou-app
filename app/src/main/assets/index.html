@@ -5,25 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>湘邮助手</title>
 <style>
-  :root { --ink:#111; --muted:#6b7280; --line:#e5e7eb; --accent:#0e7a5f; --bg:#fff; --card:#f8faf9; }
+  :root { --ink:#111; --muted:#6b7280; --line:#e5e7eb; --accent:#0e7a5f; --bg:#fff; --card:#f8faf9; --warn:#b45309; --bad:#b91c1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
-  header { padding:20px 20px 8px; }
+  header { padding:20px 20px 8px; display:flex; align-items:flex-start; justify-content:space-between; }
   header h1 { margin:0; font-size:26px; font-weight:800; letter-spacing:.5px; }
   header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  #btn-settings { border:1px solid var(--line); background:#fff; border-radius:12px; padding:9px 14px; font-size:14px; }
   main { padding:12px 20px 96px; }
   .page { display:none; }
   .page.active { display:block; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
   .card h2 { margin:0 0 6px; font-size:17px; }
   .card p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
+  .meta { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.7; }
+  .meta .stale { color:var(--warn); font-weight:700; }
+  .meta .fail { color:var(--bad); font-weight:700; }
+  .meta .ok { color:var(--accent); font-weight:700; }
   label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
-  input[type=text], input[type=password] {
+  input[type=text], input[type=password], select {
     width:100%; padding:13px 14px; font-size:16px; border:1px solid var(--line);
     border-radius:12px; background:#fff; outline:none;
   }
-  input:focus { border-color:var(--accent); }
-  .row { display:flex; align-items:center; gap:8px; margin:14px 0; font-size:14px; }
+  input:focus, select:focus { border-color:var(--accent); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0; font-size:15px; }
+  .row .hint { color:var(--muted); font-size:12px; margin-top:2px; }
   button.primary {
     width:100%; padding:14px; font-size:16px; font-weight:700; color:#fff;
     background:var(--accent); border:0; border-radius:12px;
@@ -34,7 +40,7 @@
     border:1px solid var(--line); border-radius:12px;
   }
   .error { display:none; margin:12px 0; padding:12px 14px; border-radius:12px;
-    background:#fef2f2; color:#b91c1c; font-size:13px; line-height:1.6; word-break:break-all; }
+    background:#fef2f2; color:var(--bad); font-size:13px; line-height:1.6; word-break:break-all; }
   .room { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
   .room .addr { font-size:15px; font-weight:700; }
   .room .no { color:var(--muted); font-size:12px; margin-top:2px; }
@@ -43,37 +49,76 @@
   .bal .k { color:var(--muted); font-size:12px; }
   .bal .v { font-size:22px; font-weight:800; margin-top:4px; }
   .bal .v small { font-size:12px; font-weight:400; color:var(--muted); }
+  .bal.low .v { color:var(--bad); }
   .actions { display:flex; gap:10px; margin:16px 0; }
   .actions button { flex:1; }
+  .reminder { display:flex; gap:12px; align-items:flex-start; background:#fffbeb; border:1px solid #fde68a;
+    border-radius:14px; padding:14px; margin:10px 0; }
+  .reminder .dot { width:10px; height:10px; border-radius:50%; background:var(--warn); margin-top:5px; flex:none; }
+  .reminder.bad { background:#fef2f2; border-color:#fecaca; }
+  .reminder.bad .dot { background:var(--bad); }
+  .reminder .t { font-weight:700; font-size:15px; }
+  .reminder .d { color:var(--muted); font-size:13px; margin-top:2px; line-height:1.6; }
+  .overview-grid { display:flex; gap:12px; }
+  .overview-grid .card { flex:1; margin:12px 0; }
+  .big-num { font-size:26px; font-weight:800; margin-top:6px; }
+  .hist { font-size:13px; }
+  .hist .hrow { display:flex; justify-content:space-between; padding:9px 0; border-bottom:1px solid var(--line); }
+  .hist .hrow:last-child { border-bottom:0; }
+  .delta-down { color:var(--bad); }
+  .delta-up { color:var(--accent); }
   nav {
     position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff;
     border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
   }
-  nav button {
-    flex:1; padding:14px 0 12px; font-size:15px; background:none; border:0; color:var(--muted);
-  }
+  nav button { flex:1; padding:14px 0 12px; font-size:15px; background:none; border:0; color:var(--muted); }
   nav button.active { color:var(--accent); font-weight:800; }
   .soon { text-align:center; padding:48px 20px; color:var(--muted); }
   .soon .big { font-size:20px; font-weight:800; color:var(--ink); margin-bottom:8px; }
+  h3.group { margin:22px 0 4px; font-size:14px; color:var(--muted); }
 </style>
 </head>
 <body>
 <header>
-  <h1>湘邮助手</h1>
-  <p id="subtitle">查课 · 水电 · 操行分，数据只在你手机里</p>
+  <div>
+    <h1>湘邮助手</h1>
+    <p>查课 · 水电 · 操行分，数据只在你手机里</p>
+  </div>
+  <button id="btn-settings">设置</button>
 </header>
 
 <main>
+  <!-- 今日概览 -->
+  <section class="page active" id="page-home">
+    <div id="reminders"></div>
+    <div class="card">
+      <h2>下一节课</h2>
+      <p id="home-next-course">课表还没接入（下一版），接入后这里显示下一节课时间和教室。</p>
+    </div>
+    <div class="overview-grid">
+      <div class="card">
+        <h2>水电余额</h2>
+        <div class="big-num" id="home-water">—</div>
+        <div class="meta" id="home-water-meta">尚未登录智慧水电</div>
+      </div>
+      <div class="card">
+        <h2>德育操行分</h2>
+        <div class="big-num">—</div>
+        <div class="meta">一网通办 SSO 接入后显示</div>
+      </div>
+    </div>
+  </section>
+
   <!-- 课表 -->
   <section class="page" id="page-course">
     <div class="soon">
       <div class="big">课表</div>
-      <p>下一版接入教务系统（10081）周课表。<br>先把水电跑通，再上这个。</p>
+      <p>下一版接入教务系统（10081）周课表 + 课前提醒。</p>
     </div>
   </section>
 
   <!-- 水电 -->
-  <section class="page active" id="page-water">
+  <section class="page" id="page-water">
     <div id="water-login">
       <div class="card">
         <h2>登录智慧水电</h2>
@@ -82,10 +127,8 @@
         <input type="text" id="sd-user" autocomplete="username" placeholder="请输入账号">
         <label for="sd-pass">密码</label>
         <input type="password" id="sd-pass" autocomplete="current-password" placeholder="请输入密码">
-        <div class="row">
-          <input type="checkbox" id="sd-remember" checked>
-          <span>记住登录（下次免输）</span>
-        </div>
+        <div class="row"><span>记住登录（下次免输）</span>
+          <input type="checkbox" id="sd-remember" checked></div>
         <div class="error" id="sd-error"></div>
         <button class="primary" id="sd-login-btn">登录并查余额</button>
       </div>
@@ -93,9 +136,14 @@
     <div id="water-result" style="display:none">
       <div class="error" id="sd-error2"></div>
       <div id="rooms"></div>
+      <div class="meta" id="water-meta"></div>
       <div class="actions">
         <button class="ghost" id="sd-refresh">刷新余额</button>
         <button class="ghost" id="sd-logout">退出登录</button>
+      </div>
+      <div class="card" id="history-card" style="display:none">
+        <h2>余额历史</h2>
+        <div class="hist" id="history"></div>
       </div>
     </div>
   </section>
@@ -104,121 +152,321 @@
   <section class="page" id="page-conduct">
     <div class="soon">
       <div class="big">德育操行分</div>
-      <p>走一网通办 SSO + 学工系统取数，<br>是三源里最绕的一条，排在课表之后。</p>
+      <p>走一网通办 SSO + 学工系统取数，排在课表之后。</p>
     </div>
+  </section>
+
+  <!-- 设置（二级页） -->
+  <section class="page" id="page-settings">
+    <h3 class="group">提醒</h3>
+    <div class="card">
+      <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
+        <button class="ghost" id="btn-notify-perm">去开启</button></div>
+      <div class="row"><span>低余额提醒</span><input type="checkbox" id="set-notify-low"></div>
+      <label for="set-low-threshold">低余额阈值（元）</label>
+      <select id="set-low-threshold">
+        <option value="5">5</option><option value="10">10</option>
+        <option value="20">20</option><option value="30">30</option>
+      </select>
+      <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
+      <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
+      <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
+        <input type="checkbox" id="set-dnd"></div>
+    </div>
+    <h3 class="group">同步</h3>
+    <div class="card">
+      <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
+        <input type="checkbox" id="set-auto-refresh"></div>
+    </div>
+    <h3 class="group">缓存与数据</h3>
+    <div class="card">
+      <div class="row"><span>清除数据缓存</span><button class="ghost" id="btn-clear-cache">清除</button></div>
+      <div class="row"><span>清除余额历史</span><button class="ghost" id="btn-clear-history">清除</button></div>
+      <p>清除缓存不影响登录状态；退出登录在水电页。</p>
+    </div>
+    <h3 class="group">关于</h3>
+    <div class="card"><p id="about">湘邮助手 · 自用校园查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p></div>
   </section>
 </main>
 
 <nav>
+  <button data-page="home" class="active">概览</button>
   <button data-page="course">课表</button>
-  <button data-page="water" class="active">水电</button>
+  <button data-page="water">水电</button>
   <button data-page="conduct">操行分</button>
 </nav>
 
 <script>
-  // ---- Native bridge (Promise 封装) ----
-  let seq = 0;
-  const pending = {};
-  window.__nativeCb = function (id, json) {
-    const p = pending[id];
-    if (!p) return;
-    delete pending[id];
-    if (json && json.ok) p.resolve(json);
-    else p.reject(new Error((json && json.error) || '未知错误'));
-  };
-  function callNative(method, ...args) {
-    return new Promise((resolve, reject) => {
-      const id = 'cb' + (++seq);
-      pending[id] = { resolve, reject };
-      Native[method](id, ...args);
-    });
-  }
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  // ---- Tab 切换 ----
-  document.querySelectorAll('nav button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('page-' + btn.dataset.page).classList.add('active');
-    });
+  // ---------- 本地存储：设置 / 缓存 / 历史 / 状态（凭证不在这里，在 Keystore） ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} },
+    del(k) { localStorage.removeItem(k); }
+  };
+  const settings = Object.assign({
+    autoRefresh: true, lowThreshold: 10,
+    notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true
+  }, store.get('settings', {}));
+  const saveSettings = () => store.set('settings', settings);
+
+  // ---------- Native bridge ----------
+  let seq = 0; const pending = {};
+  window.__nativeCb = (id, json) => {
+    const p = pending[id]; if (!p) return; delete pending[id];
+    json && json.ok ? p.resolve(json) : p.reject(new Error((json && json.error) || '未知错误'));
+  };
+  const callNative = (method, ...args) => new Promise((resolve, reject) => {
+    const id = 'cb' + (++seq); pending[id] = { resolve, reject };
+    Native[method](id, ...args);
   });
 
-  // ---- 水电 ----
-  const $ = id => document.getElementById(id);
+  // ---------- 通知（分类开关 + 免打扰 + 同日去重） ----------
+  function inDnd() {
+    if (!settings.dnd) return false;
+    const h = new Date().getHours();
+    return h >= 23 || h < 7;
+  }
+  function notifyOnce(kind, id, title, body) {
+    const today = new Date().toDateString();
+    const sent = store.get('notify_sent', {});
+    if (sent[kind] === today) return;
+    sent[kind] = today; store.set('notify_sent', sent);
+    if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
+  }
+
+  // ---------- 页面切换 ----------
+  function showPage(name) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    $('page-' + name).classList.add('active');
+    document.querySelectorAll('nav button').forEach(b =>
+      b.classList.toggle('active', b.dataset.page === name));
+  }
+  document.querySelectorAll('nav button').forEach(btn =>
+    btn.addEventListener('click', () => showPage(btn.dataset.page)));
+  $('btn-settings').addEventListener('click', () => showPage('settings'));
+
+  // ---------- 水电：缓存 / 状态 / 历史 / 异常 ----------
+  const fmtTime = t => {
+    const d = new Date(t), now = new Date();
+    const hm = d.toTimeString().slice(0,5);
+    return d.toDateString() === now.toDateString() ? '今天 ' + hm
+      : (d.getMonth()+1) + '月' + d.getDate() + '日 ' + hm;
+  };
+  const totalOf = rooms => rooms.reduce((s,r) =>
+    s + (parseFloat(r.meterBalance)||0) + (parseFloat(r.walletBalance)||0), 0);
+
+  function waterStatus() { return store.get('status_water', null); }
+  function setWaterStatus(ok, msg) {
+    store.set('status_water', { ok, msg: msg || '', at: Date.now() });
+  }
+
+  function renderWater(rooms, fromCache) {
+    $('water-login').style.display = 'none';
+    $('water-result').style.display = 'block';
+    const low = settings.lowThreshold;
+    $('rooms').innerHTML = rooms.map(r => {
+      const m = parseFloat(r.meterBalance), w = parseFloat(r.walletBalance);
+      return `<div class="room">
+        <div class="addr">${esc(r.houseAddr || '宿舍房间')}</div>
+        <div class="no">房号 ${esc(r.houseNo || '-')}</div>
+        <div class="balances">
+          <div class="bal ${!isNaN(m) && m < low ? 'low' : ''}"><div class="k">表余额</div>
+            <div class="v">${esc(r.meterBalance || '-')} <small>元</small></div></div>
+          <div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">钱包余额</div>
+            <div class="v">${esc(r.walletBalance || '-')} <small>元</small></div></div>
+        </div></div>`;
+    }).join('');
+    const cache = store.get('cache_water', null);
+    const st = waterStatus();
+    let meta = '';
+    if (cache) meta += (fromCache ? '<span class="stale">缓存数据</span> · ' : '') +
+      '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：智慧水电';
+    if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
+    else if (st && st.ok) meta += '<br><span class="ok">刷新成功</span>';
+    $('water-meta').innerHTML = meta;
+    renderHistory();
+    renderHome();
+  }
+
+  function renderHistory() {
+    const hist = store.get('history_water', []);
+    $('history-card').style.display = hist.length > 1 ? 'block' : 'none';
+    $('history').innerHTML = hist.slice(-7).reverse().map((h, i, arr) => {
+      const prev = arr[i+1];
+      let delta = '';
+      if (prev) {
+        const d = h.total - prev.total;
+        if (Math.abs(d) >= 0.01)
+          delta = ` <span class="${d < 0 ? 'delta-down' : 'delta-up'}">${d > 0 ? '+' : ''}${d.toFixed(2)}</span>`;
+      }
+      return `<div class="hrow"><span>${fmtTime(h.t)}</span><span>${h.total.toFixed(2)} 元${delta}</span></div>`;
+    }).join('');
+  }
+
+  function onWaterFresh(rooms) {
+    const prevCache = store.get('cache_water', null);
+    const total = totalOf(rooms);
+    // 异常检测：与上次相比单日波动 > 50 元
+    if (prevCache && settings.notifyAnomaly) {
+      const prevTotal = totalOf(prevCache.rooms);
+      const diff = total - prevTotal;
+      if (Math.abs(diff) > 50 && Date.now() - prevCache.updatedAt < 86400000) {
+        notifyOnce('anomaly', 2003, '水电余额异常变化',
+          `余额从 ${prevTotal.toFixed(2)} 元变为 ${total.toFixed(2)} 元，请核对是否异常扣费`);
+      }
+    }
+    store.set('cache_water', { rooms, updatedAt: Date.now() });
+    const hist = store.get('history_water', []);
+    const last = hist[hist.length - 1];
+    if (!last || Math.abs(last.total - total) >= 0.01 || Date.now() - last.t > 3600000) {
+      hist.push({ t: Date.now(), total });
+      store.set('history_water', hist.slice(-180));
+    }
+    setWaterStatus(true, '');
+    if (settings.notifyLow && total < settings.lowThreshold) {
+      notifyOnce('low', 2001, '水电余额偏低',
+        `当前总余额 ${total.toFixed(2)} 元，低于 ${settings.lowThreshold} 元阈值，记得充值`);
+    }
+    renderWater(rooms, false);
+  }
+
+  function onWaterFail(err, silent) {
+    setWaterStatus(false, err.message);
+    const cache = store.get('cache_water', null);
+    if (cache) {
+      renderWater(cache.rooms, true);   // 失败不覆盖最后一次有效数据
+      showError($('sd-error2'), '刷新失败，显示的是缓存：' + err.message);
+    } else if (!silent) {
+      showError($('sd-error'), err.message);
+    }
+    if (settings.notifyLogin && /登录|会话|密码|账号/.test(err.message)) {
+      notifyOnce('login', 2002, '智慧水电登录失效', err.message + '，打开 App 重新登录');
+    }
+    renderHome();
+  }
+
   function showError(el, msg) {
     el.textContent = msg || '';
     el.style.display = msg ? 'block' : 'none';
   }
-  function renderRooms(rooms) {
-    $('water-login').style.display = 'none';
-    $('water-result').style.display = 'block';
-    $('rooms').innerHTML = rooms.map(r => `
-      <div class="room">
-        <div class="addr">${escapeHtml(r.houseAddr || '宿舍房间')}</div>
-        <div class="no">房号 ${escapeHtml(r.houseNo || '-')}</div>
-        <div class="balances">
-          <div class="bal"><div class="k">表余额</div>
-            <div class="v">${escapeHtml(r.meterBalance || '-')} <small>元</small></div></div>
-          <div class="bal"><div class="k">钱包余额</div>
-            <div class="v">${escapeHtml(r.walletBalance || '-')} <small>元</small></div></div>
-        </div>
-      </div>`).join('');
-  }
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({
-      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-    }[c]));
+
+  let refreshing = false, lastRefreshAt = 0;
+  async function refreshWater(silent) {
+    if (refreshing) return;
+    if (silent && Date.now() - lastRefreshAt < 60000) return;
+    refreshing = true; lastRefreshAt = Date.now();
+    try {
+      const res = await callNative('shuidianBalance');
+      showError($('sd-error2'), '');
+      onWaterFresh(res.rooms);
+    } catch (e) {
+      onWaterFail(e, silent);
+    } finally { refreshing = false; }
   }
 
   $('sd-login-btn').addEventListener('click', async () => {
-    const user = $('sd-user').value.trim();
-    const pass = $('sd-pass').value;
+    const user = $('sd-user').value.trim(), pass = $('sd-pass').value;
     showError($('sd-error'), '');
     if (!user || !pass) { showError($('sd-error'), '账号和密码都要填'); return; }
     const btn = $('sd-login-btn');
     btn.disabled = true; btn.textContent = '登录中…';
     try {
       const res = await callNative('shuidianLogin', user, pass, $('sd-remember').checked);
-      renderRooms(res.rooms);
-    } catch (e) {
-      showError($('sd-error'), e.message);
-    } finally {
-      btn.disabled = false; btn.textContent = '登录并查余额';
-    }
+      try { Native.requestNotifyPermission(); } catch(e) {}
+      onWaterFresh(res.rooms);
+    } catch (e) { onWaterFail(e, false); }
+    finally { btn.disabled = false; btn.textContent = '登录并查余额'; }
   });
-
-  $('sd-refresh').addEventListener('click', async () => {
-    showError($('sd-error2'), '');
-    try {
-      const res = await callNative('shuidianBalance');
-      renderRooms(res.rooms);
-    } catch (e) {
-      showError($('sd-error2'), e.message);
-    }
-  });
-
+  $('sd-refresh').addEventListener('click', () => refreshWater(false));
   $('sd-logout').addEventListener('click', async () => {
     await callNative('shuidianLogout');
+    store.del('cache_water'); store.del('status_water');
     $('water-result').style.display = 'none';
     $('water-login').style.display = 'block';
     $('sd-pass').value = '';
+    renderHome();
   });
 
-  // 启动：已记住登录就直接查余额
-  (async () => {
-    try {
-      const st = await callNative('getState');
-      if (st.shuidianUser) $('sd-user').value = st.shuidianUser;
-      if (st.shuidianLoggedIn) {
-        const res = await callNative('shuidianBalance');
-        renderRooms(res.rooms);
-      }
-    } catch (e) {
-      // 会话失效等：留在登录页，错误在点登录时再报
-      $('water-result').style.display = 'none';
-      $('water-login').style.display = 'block';
+  // 网络恢复自动同步
+  window.__networkOnline = () => { if (settings.autoRefresh) refreshWater(true); };
+
+  // ---------- 今日概览 + 提醒中心 ----------
+  function renderHome() {
+    const cache = store.get('cache_water', null);
+    const st = waterStatus();
+    const reminders = [];
+    if (cache) {
+      const total = totalOf(cache.rooms);
+      $('home-water').textContent = total.toFixed(2) + ' 元';
+      $('home-water-meta').innerHTML =
+        '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：智慧水电' +
+        (st && !st.ok ? '<br><span class="fail">上次刷新失败，显示缓存</span>' : '');
+      if (total < settings.lowThreshold)
+        reminders.push({ bad:false, t:'水电余额偏低',
+          d:`当前 ${total.toFixed(2)} 元，低于 ${settings.lowThreshold} 元阈值，记得充值` });
+      if (Date.now() - cache.updatedAt > 86400000)
+        reminders.push({ bad:false, t:'水电数据已过期',
+          d:'上次更新 ' + fmtTime(cache.updatedAt) + '，下拉刷新或等自动同步' });
+    } else {
+      $('home-water').textContent = '—';
+      $('home-water-meta').textContent = '尚未登录智慧水电';
     }
+    if (st && !st.ok && /登录|会话|密码|账号/.test(st.msg))
+      reminders.push({ bad:true, t:'智慧水电登录失效', d: st.msg + '，去水电页重新登录' });
+    $('reminders').innerHTML = reminders.map(r =>
+      `<div class="reminder ${r.bad ? 'bad' : ''}"><div class="dot"></div>
+       <div><div class="t">${esc(r.t)}</div><div class="d">${esc(r.d)}</div></div></div>`).join('');
+  }
+
+  // ---------- 设置页 ----------
+  function bindSettings(state) {
+    $('set-auto-refresh').checked = settings.autoRefresh;
+    $('set-notify-low').checked = settings.notifyLow;
+    $('set-notify-login').checked = settings.notifyLogin;
+    $('set-notify-anomaly').checked = settings.notifyAnomaly;
+    $('set-dnd').checked = settings.dnd;
+    $('set-low-threshold').value = String(settings.lowThreshold);
+    $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
+    $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用校园查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
+    const on = (id, key, parse) => $(id).addEventListener('change', e => {
+      settings[key] = parse ? parse(e.target.value) : e.target.checked;
+      saveSettings(); renderHome();
+      const cache = store.get('cache_water', null);
+      if (cache) renderWater(cache.rooms, true);
+    });
+    on('set-auto-refresh', 'autoRefresh');
+    on('set-notify-low', 'notifyLow');
+    on('set-notify-login', 'notifyLogin');
+    on('set-notify-anomaly', 'notifyAnomaly');
+    on('set-dnd', 'dnd');
+    on('set-low-threshold', 'lowThreshold', v => parseInt(v, 10));
+    $('btn-notify-perm').addEventListener('click', () => {
+      try { Native.requestNotifyPermission(); } catch(e) {}
+    });
+    $('btn-clear-cache').addEventListener('click', () => {
+      store.del('cache_water'); store.del('status_water'); renderHome();
+      $('btn-clear-cache').textContent = '已清除';
+    });
+    $('btn-clear-history').addEventListener('click', () => {
+      store.del('history_water'); renderHistory();
+      $('btn-clear-history').textContent = '已清除';
+    });
+  }
+
+  // ---------- 启动 ----------
+  (async () => {
+    let state = { shuidianLoggedIn:false, shuidianUser:'', notifyGranted:false, version:'?' };
+    try { state = await callNative('getState'); } catch(e) {}
+    bindSettings(state);
+    if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
+    const cache = store.get('cache_water', null);
+    if (cache && state.shuidianLoggedIn) renderWater(cache.rooms, true);
+    renderHome();
+    if (state.shuidianLoggedIn && settings.autoRefresh) refreshWater(true);
   })();
 </script>
 </body>

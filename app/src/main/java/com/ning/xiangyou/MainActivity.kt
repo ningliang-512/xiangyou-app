@@ -1,7 +1,17 @@
 package com.ning.xiangyou
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -10,9 +20,10 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * 混合壳：界面是 assets/index.html（JS），原生层只做三件事——
- * 网络请求、Keystore 加密存凭证、（后续）操行分的隐藏 WebView SSO。
- * 账号密码只在手机本机流转，不出设备。
+ * 混合壳：界面是 assets/index.html（JS），原生层只做四件事——
+ * 网络请求、Keystore 加密存凭证、通知、网络恢复回调。
+ * （后续操行分还要加隐藏 WebView SSO。）
+ * 账号密码只在手机本机流转，不出设备，不进日志。
  */
 class MainActivity : Activity() {
 
@@ -20,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var store: CryptoStore
     private val shuidian = ShuidianClient()
     private val io = Executors.newSingleThreadExecutor()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +42,7 @@ class MainActivity : Activity() {
             store.get(KEY_SD_USER),
             store.get(KEY_SD_COOKIES)
         )
+        createNotificationChannel()
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
@@ -38,11 +51,42 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(Bridge(), "Native")
         setContentView(webView)
         webView.loadUrl("file:///android_asset/index.html")
+        registerNetworkCallback()
     }
 
     override fun onDestroy() {
+        networkCallback?.let {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                .unregisterNetworkCallback(it)
+        }
         io.shutdownNow()
         super.onDestroy()
+    }
+
+    /** 网络恢复时通知 JS 自动同步（节流在 JS 侧做）。 */
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread {
+                    if (::webView.isInitialized) {
+                        webView.evaluateJavascript(
+                            "window.__networkOnline && window.__networkOnline()", null
+                        )
+                    }
+                }
+            }
+        }
+        networkCallback = cb
+        cm.registerDefaultNetworkCallback(cb)
+    }
+
+    private fun createNotificationChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "校园提醒", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "课前、低余额、登录失效、数据异常提醒" }
+        )
     }
 
     private fun reply(cbId: String, json: JSONObject) {
@@ -70,13 +114,61 @@ class MainActivity : Activity() {
         /** 当前登录状态（不含任何密码）。 */
         @JavascriptInterface
         fun getState(cbId: String) {
+            val version = try {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            } catch (e: Exception) {
+                "?"
+            }
             reply(
                 cbId, JSONObject()
                     .put("ok", true)
                     .put("shuidianLoggedIn", store.get(KEY_SD_OPENID) != null)
                     .put("shuidianUser", store.get(KEY_SD_USER) ?: "")
-                    .put("version", "0.1.0")
+                    .put(
+                        "notifyGranted",
+                        Build.VERSION.SDK_INT < 33 ||
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                            PackageManager.PERMISSION_GRANTED
+                    )
+                    .put("version", version ?: "?")
             )
+        }
+
+        @JavascriptInterface
+        fun requestNotifyPermission() {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                runOnUiThread {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+                }
+            }
+        }
+
+        /** 发一条系统通知。id 由 JS 侧按事件类型固定，天然防重复堆叠。 */
+        @JavascriptInterface
+        fun notify(id: Int, title: String, body: String) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) return
+            val intent = Intent(this@MainActivity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val pi = PendingIntent.getActivity(
+                this@MainActivity, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = android.app.Notification.Builder(this@MainActivity, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(android.app.Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(id, notification)
         }
 
         @JavascriptInterface
@@ -131,5 +223,6 @@ class MainActivity : Activity() {
         private const val KEY_SD_PASS = "shuidian_pass"
         private const val KEY_SD_OPENID = "shuidian_openid"
         private const val KEY_SD_COOKIES = "shuidian_cookies"
+        private const val CHANNEL_ID = "campus_reminders"
     }
 }
