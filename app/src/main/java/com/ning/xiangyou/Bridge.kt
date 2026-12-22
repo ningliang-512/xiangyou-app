@@ -1,0 +1,267 @@
+package com.ning.xiangyou
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.webkit.JavascriptInterface
+import android.widget.FrameLayout
+import org.json.JSONObject
+
+/** JS 桥（P0-5 从 MainActivity 拆出，26 个方法协议不变）。 */
+class Bridge(
+    private val activity: Activity,
+    private val container: () -> FrameLayout,
+    private val store: CryptoStore,
+    private val shuidian: ShuidianClient,
+    private val chaoxing: ChaoxingClient,
+    private val lextong: LextongClient,
+    private val jwWebLogin: () -> JwWebLogin,
+    private val reply: (String, JSONObject) -> Unit,
+    private val runAsync: (String, () -> JSONObject) -> Unit
+) {
+
+    /** 当前登录状态（不含任何密码）。 */
+    @JavascriptInterface
+    fun getState(cbId: String) {
+        val version = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+        } catch (e: Exception) {
+            "?"
+        }
+        reply(
+            cbId, JSONObject()
+                .put("ok", true)
+                .put("shuidianLoggedIn", store.get("shuidian_openid") != null)
+                .put("shuidianUser", store.get("shuidian_user") ?: "")
+                .put("jwLoggedIn", store.get("jiaowu_user") != null)
+                .put("jwUser", store.get("jiaowu_user") ?: "")
+                .put("ywtbUser", store.get("ywtb_user") ?: "")
+                .put(
+                    "notifyGranted",
+                    Build.VERSION.SDK_INT < 33 ||
+                        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                )
+                .put("version", version ?: "?")
+        )
+    }
+
+    @JavascriptInterface
+    fun requestNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            activity.runOnUiThread {
+                activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
+    }
+
+    /** 发一条系统通知。id 由 JS 侧按事件类型固定，天然防重复堆叠。 */
+    @JavascriptInterface
+    fun notify(id: Int, title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        NotifyHelper.notify(activity, id, title, body)
+    }
+
+    @JavascriptInterface
+    fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+        runAsync(cbId) {
+            shuidian.login(user.trim(), pass)
+            if (remember) {
+                store.put("shuidian_user", user.trim())
+                store.put("shuidian_pass", pass)
+                store.put("shuidian_openid", shuidian.openId)
+                store.put("shuidian_cookies", shuidian.cookieJson())
+            } else {
+                store.clear("shuidian_pass")
+                store.clear("shuidian_openid")
+                store.clear("shuidian_cookies")
+            }
+            JSONObject().put("rooms", shuidian.fetchRooms())
+        }
+    }
+
+    /** 用已保存会话刷新余额；会话失效时用保存的账号密码自动重登一次。 */
+    @JavascriptInterface
+    fun shuidianBalance(cbId: String) {
+        runAsync(cbId) {
+            try {
+                JSONObject().put("rooms", shuidian.fetchRooms())
+            } catch (e: Exception) {
+                val user = store.get("shuidian_user")
+                val pass = store.get("shuidian_pass")
+                if (user.isNullOrBlank() || pass.isNullOrBlank()) throw e
+                shuidian.login(user, pass)
+                store.put("shuidian_openid", shuidian.openId)
+                store.put("shuidian_cookies", shuidian.cookieJson())
+                JSONObject().put("rooms", shuidian.fetchRooms())
+            }
+        }
+    }
+
+    /** 教务登录（学号+新系统密码），记住时加密存本机。 */
+    @JavascriptInterface
+    fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+        runAsync(cbId) {
+            chaoxing.login(user.trim(), pass)
+            if (remember) {
+                store.put("jiaowu_user", user.trim())
+                store.put("jiaowu_pass", pass)
+                store.put("jiaowu_cookies", chaoxing.cookieJson())
+            } else {
+                store.clear("jiaowu_pass")
+                store.clear("jiaowu_cookies")
+            }
+            JSONObject()
+        }
+    }
+
+    /**
+     * 取教务数据页 HTML。formJson 为空走 GET，否则 POST 表单。
+     * 会话失效（返回登录页）时用保存的账号密码自动重登一次再取；
+     * 重登触发验证码则直接报错，不无限重试。
+     */
+    @JavascriptInterface
+    fun jwFetch(cbId: String, path: String, formJson: String) {
+        runAsync(cbId) {
+            val form = if (formJson.isBlank()) null else {
+                val obj = JSONObject(formJson)
+                obj.keys().asSequence().associateWith { obj.optString(it) }
+            }
+            var res = chaoxing.fetch(path, form)
+            if (res.optBoolean("loginPage")) {
+                val user = store.get("jiaowu_user")
+                val pass = store.get("jiaowu_pass")
+                if (user.isNullOrBlank() || pass.isNullOrBlank()) {
+                    throw SourceException("教务登录失效：去课表页重新登录")
+                }
+                chaoxing.login(user, pass)
+                store.put("jiaowu_cookies", chaoxing.cookieJson())
+                res = chaoxing.fetch(path, form)
+                if (res.optBoolean("loginPage")) {
+                    throw SourceException("教务登录失效：自动重登后仍被要求登录，可能需要验证码验证")
+                }
+            }
+            store.put("jiaowu_cookies", chaoxing.cookieJson())
+            res
+        }
+    }
+
+    /** 隐藏 WebView 渲染取数（JS 异步表格兜底）。 */
+    @JavascriptInterface
+    fun jwRenderFetch(cbId: String, path: String) {
+        RenderFetcher(activity, container(), chaoxing) { id, json -> reply(id, json) }.fetch(cbId, path)
+    }
+
+    /** 打开 App 内网页登录（过滑块用），成功后回调。 */
+    @JavascriptInterface
+    fun jwWebLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+        jwWebLogin().open(cbId, user.trim(), pass, remember)
+    }
+
+    /** 业务缓存加密存储（Keystore AES-GCM）：课表/考试/成绩/操行分/设置等。 */
+    @JavascriptInterface
+    fun secureGet(key: String): String = store.get("biz_$key") ?: ""
+
+    @JavascriptInterface
+    fun secureSet(key: String, value: String) { store.put("biz_$key", value) }
+
+    @JavascriptInterface
+    fun secureDel(key: String) { store.clear("biz_$key") }
+
+    /** 小组件投影数据（JS 算好今日课程后写入，加密存储）。 */
+    @JavascriptInterface
+    fun setWidgetData(json: String) {
+        store.put(TodayWidget.KEY_DATA, json)
+        TodayWidget.refreshAll(activity)
+    }
+
+    @JavascriptInterface
+    fun lxtCaptcha(cbId: String, mobile: String) {
+        runAsync(cbId) { JSONObject().put("ok", true).put("img", lextong.captcha(mobile.trim())) }
+    }
+
+    @JavascriptInterface
+    fun lxtLogin(cbId: String, mobile: String, password: String, code: String) {
+        runAsync(cbId) {
+            lextong.login(mobile.trim(), password, code.trim())
+            store.put("lxt_token", lextong.tokenValue())
+            store.put("lxt_host", lextong.hostValue())
+            store.put("lxt_student", lextong.studentIdValue())
+            JSONObject().put("ok", true).put("host", lextong.hostValue())
+        }
+    }
+
+    @JavascriptInterface
+    fun lxtProbe(cbId: String) {
+        runAsync(cbId) { JSONObject().put("ok", true).put("balance", lextong.balance()) }
+    }
+
+    @JavascriptInterface
+    fun lxtLogout(cbId: String) {
+        lextong.logout()
+        store.clear("lxt_token"); store.clear("lxt_host"); store.clear("lxt_student")
+        reply(cbId, JSONObject().put("ok", true))
+    }
+
+    @JavascriptInterface
+    fun lxtState(cbId: String) {
+        reply(cbId, JSONObject().put("ok", true)
+            .put("loggedIn", lextong.tokenValue() != null))
+    }
+
+    /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
+    @JavascriptInterface
+    fun setBgSync(enabled: Boolean, semester: String) {
+        store.put(KbSync.KEY_ENABLED, if (enabled) "1" else "0")
+        if (semester.isNotBlank()) store.put(KbSync.KEY_SEMESTER, semester)
+        KbSync.schedule(activity)
+    }
+
+    @JavascriptInterface
+    fun jwLogout(cbId: String) {
+        store.clear("jiaowu_user")
+        store.clear("jiaowu_pass")
+        store.clear("jiaowu_cookies")
+        chaoxing.restore(null, null)
+        reply(cbId, JSONObject().put("ok", true))
+    }
+
+    /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
+    @JavascriptInterface
+    fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass, remember)
+    }
+
+    @JavascriptInterface
+    fun hygieneFetch(cbId: String, user: String, pass: String, remember: Boolean) {
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass, remember,
+            pageUrl = "https://xg.eduzhyx.cn/wise/pages/ssgl/ssbx/wsjcjg",
+            apiPath = "/api/flySource-ssgl/wsjc/queryDataPage",
+            domKeywords = listOf("卫生", "检查", "宿舍"))
+    }
+
+    @JavascriptInterface
+    fun conductLogout(cbId: String) {
+        store.clear("ywtb_user")
+        store.clear("ywtb_pass")
+        store.clear("ywtb_refresh")
+        reply(cbId, JSONObject().put("ok", true))
+    }
+
+    @JavascriptInterface
+    fun shuidianLogout(cbId: String) {
+        store.clear("shuidian_user")
+        store.clear("shuidian_pass")
+        store.clear("shuidian_openid")
+        store.clear("shuidian_cookies")
+        shuidian.restore(null, null, null)
+        reply(cbId, JSONObject().put("ok", true))
+    }
+}
