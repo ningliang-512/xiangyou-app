@@ -1075,6 +1075,31 @@
     } finally { setBtnLoading('btn-cal-sync', false); }
   }
   $('btn-cal-sync').addEventListener('click', syncCalendar);
+  // 小组件投影：今日课程（无节次时间不冒充下一节，只列今日）
+  function pushWidget() {
+    try {
+      const kb = jwCache('kb');
+      const today = ((new Date().getDay() + 6) % 7) + 1;
+      const week = currentWeek();
+      const title = '第 ' + week + ' 周 · 周' + '一二三四五六日'[today - 1];
+      let body = '打开 App 同步课表后显示今日课程';
+      let footer = '';
+      if (kb && kb.data.courses.length) {
+        const list = mergeSections(kb.data.courses
+          .filter(x => x.day === today && courseInWeek(x, week) && x.weeks)
+          .sort((a, b) => a.section - b.section));
+        body = list.length ? list.slice(0, 4).map(x => {
+          const room = x.detail[x.detail.length - 1] || '';
+          const sec = x.endSection > x.section
+            ? '第' + x.section + '-' + x.endSection + '节' : '第' + x.section + '节';
+          return sec + ' ' + x.name.replace(/（.*?）|\(.*?\)/g, '') + (room ? ' · ' + room : '');
+        }).join('\n') : '今日无课';
+        footer = '更新于 ' + fmtTime(kb.updatedAt);
+      }
+      Native.setWidgetData(JSON.stringify({ title, body, footer }));
+    } catch (e) {}
+  }
+
   function pushBgSync() {
     const sem = (jwCache('kb') || {}).semester || '';
     try { Native.setBgSync(settings.bgSync !== false, sem); } catch (e) {}
@@ -1308,7 +1333,7 @@
         store.set('cache_jw_' + kind, {
           data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh'
         });
-        if (kind === 'kb') pushBgSync();
+        if (kind === 'kb') { pushBgSync(); pushWidget(); }
       } catch (e) {
         errors.push(e.message);
         const prev = jwCache(kind);
@@ -1476,7 +1501,7 @@
     renderHome();
     if (state.shuidianLoggedIn && settings.autoRefresh) refreshWater(true);
     if (state.jwLoggedIn && settings.autoRefresh) refreshJw(true);
-    pushBgSync();
+    pushBgSync(); pushWidget();
   })();
 </script>
 </body>

@@ -653,6 +653,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun secureDel(key: String) { store.clear("biz_$key") }
 
+        /** 小组件投影数据（JS 算好今日课程后写入，加密存储）。 */
+        @JavascriptInterface
+        fun setWidgetData(json: String) {
+            store.put(TodayWidget.KEY_DATA, json)
+            TodayWidget.refreshAll(this@MainActivity)
+        }
+
         /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
         @JavascriptInterface
         fun setBgSync(enabled: Boolean, semester: String) {
