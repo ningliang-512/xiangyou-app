@@ -134,7 +134,7 @@ class MainActivity : Activity() {
      */
     @SuppressLint("SetJavaScriptEnabled")
     private fun renderFetchInternal(cbId: String, path: String) {
-        if (!path.startsWith("/admin/")) {
+        if (!path.startsWith("/admin/") && !path.startsWith("/fe-")) {
             reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
             return
         }
@@ -225,7 +225,10 @@ class MainActivity : Activity() {
      * token 权威副本存 Keystore，localStorage 用完即清；密码不进日志/回调。
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun conductFetchInternal(cbId: String, user: String, pass: String, remember: Boolean) {
+    private fun conductFetchInternal(cbId: String, user: String, pass: String, remember: Boolean,
+        pageUrl: String = "https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage",
+        apiPath: String = "/api/flySource-xsgl/dycxRecord/queryDataPage",
+        domKeywords: List<String> = listOf("操行", "德育", "总分")) {
         if (BuildConfig.XG_CLIENT_BASIC.isBlank()) {
             reply(cbId, JSONObject().put("ok", false)
                 .put("error", "本地未配置 OAuth 客户端凭证（secrets.properties），无法接入操行分"))
@@ -309,7 +312,7 @@ class MainActivity : Activity() {
                                 store.put(KEY_YWTB_REFRESH, tokenData?.optString("refresh_token").orEmpty())
                             }
                             stage = 3
-                            wv.loadUrl("https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage")
+                            wv.loadUrl(pageUrl)
                             // 等 $_ts 挑战跑完再注入取数
                             wv.postDelayed({
                                 if (done) return@postDelayed
@@ -319,7 +322,7 @@ class MainActivity : Activity() {
                                   var tok=${JSONObject.quote(access)};
                                   try{localStorage.setItem('uisAccessToken',tok);}catch(e){}
                                   async function query(h){
-                                    var r=await fetch('/api/flySource-xsgl/dycxRecord/queryDataPage',
+                                    var r=await fetch('$apiPath',
                                       {method:'POST',headers:Object.assign({'Content-Type':'application/json'},h),
                                        body:JSON.stringify({pageNum:1,pageSize:100})});
                                     return [r.status, await r.text()];
@@ -365,7 +368,7 @@ class MainActivity : Activity() {
                                         finish(JSONObject().put("ok", true).put("data", dataBody))
                                     } else if (st == "DOM") {
                                         // 接口鉴权没摸清：让页面自己带 uisAccessToken 渲染，抓 DOM 文本
-                                        wv.loadUrl("https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage")
+                                        wv.loadUrl(pageUrl)
                                         var tries = 0
                                         fun pollDom() {
                                             if (done) return
@@ -377,8 +380,8 @@ class MainActivity : Activity() {
                                                 } catch (e: Exception) { "" }
                                                 tries++
                                                 when {
-                                                    text.length > 30 && (text.contains("操行") ||
-                                                        text.contains("德育") || text.contains("总分")) ->
+                                                    text.length > 30 &&
+                                                        domKeywords.any { text.contains(it) } ->
                                                         finish(JSONObject().put("ok", true)
                                                             .put("data", text).put("rawText", true))
                                                     tries >= 20 ->
@@ -681,6 +684,14 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
             conductFetchInternal(cbId, user.trim(), pass, remember)
+        }
+
+        @JavascriptInterface
+        fun hygieneFetch(cbId: String, user: String, pass: String, remember: Boolean) {
+            conductFetchInternal(cbId, user.trim(), pass, remember,
+                pageUrl = "https://xg.eduzhyx.cn/wise/pages/ssgl/ssbx/wsjcjg",
+                apiPath = "/api/flySource-ssgl/wsjc/queryDataPage",
+                domKeywords = listOf("卫生", "检查", "宿舍"))
         }
 
         @JavascriptInterface
