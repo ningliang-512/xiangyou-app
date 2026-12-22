@@ -135,6 +135,7 @@
           <input type="checkbox" id="jw-remember" checked></div>
         <div class="error" id="jw-error"></div>
         <button class="primary" id="jw-login-btn">登录并同步课表</button>
+        <div class="actions"><button class="ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
       </div>
     </div>
     <div id="jw-result" style="display:none">
@@ -850,6 +851,17 @@
       await refreshJw(false);
     } catch (e) { showError($('jw-error'), e.message); }
     finally { btn.disabled = false; btn.textContent = '登录并同步课表'; }
+  });
+  $('jw-web-login-btn').addEventListener('click', async () => {
+    const user = $('jw-user').value.trim();
+    showError($('jw-error'), '');
+    if (!user) { showError($('jw-error'), '先填学号'); return; }
+    try {
+      await callNative('jwWebLogin', user, $('jw-pass').value, $('jw-remember').checked);
+      $('jw-login').style.display = 'none';
+      $('jw-result').style.display = 'block';
+      await refreshJw(false);
+    } catch (e) { showError($('jw-error'), e.message); }
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
   $('jw-logout').addEventListener('click', async () => {

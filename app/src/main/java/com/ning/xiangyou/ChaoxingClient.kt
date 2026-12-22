@@ -62,15 +62,23 @@ class ChaoxingClient {
                 "password" to cipherText,
                 "vcode" to "",
                 "jcaptchaCode" to "",
-                "rememberMe" to "on"
+                "rememberMe" to "1"
             )
         )
         val loc = resp.location ?: ""
         when {
-            loc.contains("jcaptchaError") || resp.body.contains("jcaptchaError") ->
-                throw SourceException("教务登录需要滑块验证码：先在浏览器登一次新教务系统，再回来重试（不要反复试，错满10次冻结15分钟）")
-            loc.contains("/admin/login") || isLoginPage(resp.body) ->
-                throw SourceException("教务登录失败：学号或密码不对（密码是你在新系统改过的那个，不是初始密码）")
+            // 注意：登录页 JS 里本身就含 jcaptchaError 字样，只能认跳转参数
+            loc.contains("jcaptchaError=1") ->
+                throw SourceException("教务登录需要滑块验证码：点下面「网页登录」在 App 内过滑块（不要反复点登录，错满10次冻结15分钟）")
+            loc.contains("/admin/login") || isLoginPage(resp.body) -> {
+                val alert = Regex("""layer\.alert\("([^"]{2,60})"""")
+                    .find(resp.body)?.groupValues?.get(1)
+                throw SourceException(
+                    "教务登录失败" + (alert?.let { "：$it" }
+                        ?: "：学号或密码不对（密码是你在新系统改过的那个）") +
+                        "（HTTP ${resp.code}${if (loc.isNotBlank()) " → " + loc.substringBefore('?') else ""}）"
+                )
+            }
             resp.code in 300..399 || resp.body.contains("超星综合教学管理系统") -> {
                 userName = user
             }
