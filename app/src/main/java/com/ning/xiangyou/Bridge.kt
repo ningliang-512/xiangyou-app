@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
 import org.json.JSONObject
@@ -20,6 +21,19 @@ class Bridge(
     private val reply: (String, JSONObject) -> Unit,
     private val runAsync: (String, () -> JSONObject) -> Unit
 ) {
+
+
+    /** 第3项 Cookie 生命周期：仅清教务域 CookieManager（best-effort），禁止 removeAllCookies。 */
+    private fun clearJwCookies() {
+        val cm = CookieManager.getInstance()
+        val existing = cm.getCookie(ChaoxingClient.BASE) ?: return
+        existing.split(";").forEach { part ->
+            val name = part.trim().substringBefore("=")
+            if (name.isNotBlank())
+                cm.setCookie(ChaoxingClient.BASE, "$name=; Max-Age=0; Path=/")
+        }
+        cm.flush()
+    }
 
     /** 当前登录状态（不含任何密码）。 */
     @JavascriptInterface
@@ -122,6 +136,7 @@ class Bridge(
             } else {
                 store.clear("jiaowu_pass")
                 store.clear("jiaowu_cookies")
+                activity.runOnUiThread { clearJwCookies() }
             }
             JSONObject()
         }
@@ -235,6 +250,7 @@ class Bridge(
         store.clear("jiaowu_pass")
         store.clear("jiaowu_cookies")
         chaoxing.restore(null, null)
+        clearJwCookies()
         reply(cbId, JSONObject().put("ok", true))
     }
 
