@@ -127,9 +127,22 @@ class LextongClient {
             "userInfo" to "/user/basic/getUserInfo",
             "schoolInfo" to "/user/binding/getSchoolInfo"
         )
+        var investorId: String? = null
         if (schoolId != null) {
-            paths += "coupon" to "/promotion/student/getCouponAmount?schoolId=$schoolId"
-            paths += "investor" to "/operation/getInvestorInfoByShoolidV2?schoolId=$schoolId"
+            try {
+                val r = request("GET", bizHost + "/operation/getInvestorInfoByShoolidV2?schoolId=$schoolId",
+                    "schoolId=$schoolId", null)
+                val arr = org.json.JSONArray(
+                    JSONObject(r.body).opt("Data")?.toString() ?: "[]")
+                investorId = arr.optJSONObject(0)?.optJSONObject("investorInfo")
+                    ?.optString("investorId")
+            } catch (e: Exception) { }
+            paths += "wallet" to "/paymentV1/getUserWallet"
+            paths += "walletFind" to "/paymentV1/app/wallet/find"
+            if (!investorId.isNullOrBlank()) {
+                paths += "walletByInvestor" to
+                    "/payment/student/getWalletInfoByInvestorid?investorId=$investorId"
+            }
         }
         for ((name, path) in paths) {
             try {
