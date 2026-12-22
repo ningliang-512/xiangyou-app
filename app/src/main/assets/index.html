@@ -1381,7 +1381,7 @@
     kinds = kinds || ['kb','exam','grades'];
     if (kinds.some(k => jwSyncing[k])) return;
     const mySeq = {}; kinds.forEach(k => { mySeq[k] = ++jwSeqByKind[k]; });  // A8 分区序号
-    const errors = [];
+    const errors = []; const kindErrors = {}; kinds.forEach(k => { kindErrors[k] = []; });
     kinds.forEach(k => { jwSyncing[k] = true; });
     if (!silent) {
       renderSyncPanel();
@@ -1399,7 +1399,7 @@
         if (count === 0 && prevCount > 0) {
           // 空数据防护：解析为空但缓存有数据 → 判异常，保留旧数据
           store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
-          errors.push(JW_LABEL[kind] + '返回空数据，已保留缓存（数据异常）');
+          const m1 = JW_LABEL[kind] + '返回空数据，已保留缓存（数据异常）'; errors.push(m1); kindErrors[kind].push(m1);
           continue;
         }
         // 变更事件
@@ -1428,7 +1428,7 @@
         });
         if (kind === 'kb') { pushBgSync(); pushWidget(); }
       } catch (e) {
-        errors.push(e.message);
+        errors.push(e.message); kindErrors[kind].push(e.message);
         const prev = jwCache(kind);
         if (prev) store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
       }
@@ -1437,8 +1437,8 @@
     setBtnLoading('jw-refresh', false);
     renderSyncPanel();
     { const st = store.get('jw_status', {}) || {};
-      kinds.forEach(k => { st[k] = errors.length
-        ? { ok:false, msg: errors.join('；'), at: Date.now() }
+      kinds.forEach(k => { st[k] = kindErrors[k].length
+        ? { ok:false, msg: kindErrors[k].join('；'), at: Date.now() }
         : { ok:true, msg:'', at: Date.now() }; });
       store.set('jw_status', st); }
     if (errors.length) {
