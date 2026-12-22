@@ -581,6 +581,33 @@
     if (jwCache('kb') || store.get('status_jw', null)) refreshJw(true);
   };
 
+  // 考试日期标准化：只认白名单格式，认不出返回 null（不猜）
+  function parseExamDate(s) {
+    if (!s) return null;
+    const str = String(s).trim();
+    let m = str.match(/(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?/);
+    if (!m) return null;
+    const y = +m[1], mo = +m[2], d = +m[3];
+    const date = new Date(y, mo - 1, d);
+    if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
+    return date;
+  }
+  function nextExam() {
+    const exam = jwCache('exam');
+    if (!exam || !exam.data.rows.length) return null;
+    const today = new Date(); today.setHours(0,0,0,0);
+    const dated = exam.data.rows
+      .map(r => ({ r, date: parseExamDate(r['日期'] || r['考试日期']) }))
+      .filter(x => x.date && x.date >= today)
+      .sort((a,b) => a.date - b.date);
+    if (!dated.length) return { unknown: exam.data.rows.length > 0, total: exam.data.rows.length };
+    const first = dated[0];
+    const sameDay = dated.filter(x => x.date.getTime() === first.date.getTime()).length;
+    return { row: first.r, date: first.date, sameDay, total: exam.data.rows.length,
+      days: Math.round((first.date - today) / 86400000), updatedAt: exam.updatedAt,
+      quality: exam.quality };
+  }
+
   // ---------- 今日概览 + 提醒中心 ----------
   function renderHome() {
     const cache = store.get('cache_water', null);
@@ -625,6 +652,9 @@
             return h * 60 + m > nowMin;
           });
         }
+        if (times.length && !next) {
+          $('home-next-course').textContent = '今日课程已结束。课表更新于 ' + fmtTime(kb.updatedAt) + '。';
+        } else {
         const show = next || list[0];
         $('home-next-course').innerHTML =
           (next ? '下一节 ' : '今天共 ' + list.length + ' 节，第一节 ') +
@@ -632,12 +662,24 @@
           (sectionTime(show.section) ? ' ' + esc(sectionTime(show.section)) : '') +
           (show.detail.length ? '<br>' + show.detail.map(esc).join(' · ') : '') +
           '<br>课表更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : '');
+        }
       }
     }
-    const exam = jwCache('exam');
-    if (exam && exam.data.rows.length) {
+    const ne = nextExam();
+    if (ne && ne.row) {
+      const r = ne.row;
+      reminders.push({ bad:false,
+        t: '最近考试' + (ne.days === 0 ? '：就是今天' : '：还有 ' + ne.days + ' 天'),
+        d: (r['课程'] || '考试') + ' · ' + (ne.date.getMonth()+1) + '月' + ne.date.getDate() + '日' +
+          (r['场次'] ? ' ' + r['场次'] : '') +
+          (r['考场'] ? ' · ' + r['考场'] : '') +
+          (r['考场座位号'] ? ' · 座位 ' + r['考场座位号'] : '') +
+          (ne.sameDay > 1 ? '（当天共 ' + ne.sameDay + ' 场）' : '') +
+          ' · 共 ' + ne.total + ' 场，更新于 ' + fmtTime(ne.updatedAt) +
+          (ne.quality !== 'fresh' ? '（缓存）' : '') });
+    } else if (ne && ne.unknown) {
       reminders.push({ bad:false, t:'考试安排已发布',
-        d:'共 ' + exam.data.rows.length + ' 场，去课表页的考试栏看考场座位' });
+        d:'共 ' + ne.total + ' 场，日期暂无法识别，去课表页的考试栏核对' });
     }
     const jst = store.get('status_jw', null);
     if (jst && !jst.ok && /登录|验证码/.test(jst.msg))
