@@ -126,6 +126,15 @@
     border:2px solid currentColor; border-top-color:transparent;
     animation:spin .7s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
+  .sync-panel { background:var(--card); border:1px solid var(--line);
+    border-radius:16px; padding:6px 14px; margin:10px 0; }
+  .sync-row { display:flex; align-items:center; gap:10px; padding:10px 0; }
+  .sync-row + .sync-row { border-top:1px solid var(--line); }
+  .sync-name { font-weight:800; font-size:15px; width:44px; flex:none; }
+  .sync-info { flex:1; color:var(--muted); font-size:12px; line-height:1.5; }
+  .sync-btn { flex:none; padding:8px 16px; border-radius:999px;
+    border:1px solid var(--line); background:var(--bg); color:var(--accent);
+    font-size:13px; font-weight:700; }
   button:active { transform:scale(.98); }
   button { transition:transform .15s, opacity .2s; }
 </style>
@@ -184,11 +193,12 @@
         <button data-jw="exam">考试</button>
         <button data-jw="grades">成绩</button>
       </div>
+      <div class="sync-panel" id="jw-sync"></div>
       <div class="error" id="jw-error2"></div>
       <div id="jw-body"></div>
       <div class="meta" id="jw-meta"></div>
       <div class="actions">
-        <button class="ghost" id="jw-refresh">刷新教务数据</button>
+        <button class="ghost" id="jw-refresh">全部刷新</button>
         <button class="ghost" id="jw-logout">退出登录</button>
       </div>
     </div>
@@ -846,6 +856,31 @@
       (c.semester ? ' · ' + esc(c.semester) : '');
     if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
     $('jw-meta').innerHTML = meta;
+    renderSyncPanel();
+  }
+
+  // 分区同步面板：课表/考试/成绩各自状态、更新时间、独立刷新
+  const jwSyncing = {};
+  function renderSyncPanel() {
+    const panel = $('jw-sync');
+    if (!panel) return;
+    panel.innerHTML = ['kb','exam','grades'].map(kind => {
+      const c = jwCache(kind);
+      const count = c ? (kind === 'kb' ? c.data.courses.length + ' 节课' : c.data.rows.length + ' 条') : '未同步';
+      const info = c
+        ? (c.quality === 'fresh' ? '<span class="ok">最新</span>' : '<span class="stale">缓存</span>') +
+          ' · ' + count + ' · ' + fmtTime(c.updatedAt)
+        : '未同步';
+      return `<div class="sync-row">
+        <div class="sync-name">${JW_LABEL[kind]}</div>
+        <div class="sync-info">${info}</div>
+        <button class="sync-btn" id="jw-sync-${kind}" ${jwSyncing[kind] ? 'disabled' : ''}>${jwSyncing[kind] ? '同步中…' : '刷新'}</button>
+      </div>`;
+    }).join('');
+    ['kb','exam','grades'].forEach(kind => {
+      const btn = $('jw-sync-' + kind);
+      if (btn) btn.addEventListener('click', () => refreshJw(false, [kind]));
+    });
   }
 
   function sectionTime(sec) {
@@ -1044,17 +1079,21 @@
     return data;
   }
 
-  async function refreshJw(silent) {
-    if (jwRefreshing) return;
-    jwRefreshing = true;
+  async function refreshJw(silent, kinds) {
+    kinds = kinds || ['kb','exam','grades'];
+    if (kinds.some(k => jwSyncing[k])) return;
     const mySeq = ++jwSeq;   // 并发保护：只接受最新一次刷新结果
     const errors = [];
-    if (!silent) setBtnLoading('jw-refresh', true, '同步中…');
-    for (const kind of ['kb','exam','grades']) {
-      if (!silent) setBtnLoading('jw-refresh', true, '正在同步' + JW_LABEL[kind] + '…');
+    kinds.forEach(k => { jwSyncing[k] = true; });
+    if (!silent) {
+      renderSyncPanel();
+      kinds.forEach(k => setBtnLoading('jw-sync-' + k, true, '同步中…'));
+      if (kinds.length > 1) setBtnLoading('jw-refresh', true, '全部同步中…');
+    }
+    for (const kind of kinds) {
       try {
         const data = await jwFetchParsed(kind);
-        if (mySeq !== jwSeq) return;
+        if (mySeq !== jwSeq) break;
         if (!data) throw new Error(JW_LABEL[kind] + '页面结构无法解析（可能改版了）');
         const count = kind === 'kb' ? data.courses.length : data.rows.length;
         const prev = jwCache(kind);
@@ -1089,8 +1128,9 @@
         if (prev) store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
       }
     }
-    jwRefreshing = false;
+    kinds.forEach(k => { jwSyncing[k] = false; });
     setBtnLoading('jw-refresh', false);
+    renderSyncPanel();
     if (errors.length) {
       store.set('status_jw', { ok:false, msg: errors.join('；'), at: Date.now() });
       if (!silent) showError($('jw-error2'), errors.join('；'));
