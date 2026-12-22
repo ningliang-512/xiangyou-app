@@ -1,0 +1,37 @@
+// P0-3 测试基础：从 index.html 提取纯函数做断言，node tests/run-tests.js
+const fs = require('fs');
+const html = fs.readFileSync(__dirname + '/../app/src/main/assets/index.html', 'utf8');
+function extract(name) {
+  const i = html.indexOf('function ' + name + '(');
+  if (i < 0) throw new Error('missing ' + name);
+  let depth = 0, j = html.indexOf('{', i);
+  for (let k = j; k < html.length; k++) {
+    if (html[k] === '{') depth++;
+    if (html[k] === '}' && --depth === 0) return html.slice(i, k + 1);
+  }
+  throw new Error('unbalanced ' + name);
+}
+eval(extract('parseWeeks'));
+eval(extract('parseExamDate'));
+let pass = 0, fail = 0;
+function eq(label, got, want) {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) pass++; else { fail++; console.log('FAIL', label, 'got', g, 'want', w); }
+}
+// 课表周次解析（真实规格样本）
+eq('单周', parseWeeks('教师 11-13(单)周 教室'), [11, 13]);
+eq('单周号', parseWeeks('12周'), [12]);
+eq('逗号段', parseWeeks('8,15-16周'), [8, 15, 16]);
+eq('逗号段2', parseWeeks('9,17-19周'), [9, 17, 18, 19]);
+eq('双周', parseWeeks('2-10(双)周'), [2, 4, 6, 8, 10]);
+eq('无周次', parseWeeks('本部 课程名 教师 教室'), null);
+eq('空串', parseWeeks(''), null);
+// 考试日期解析
+eq('标准日期', parseExamDate('2027-01-15')?.getTime(), new Date(2027, 0, 15).getTime());
+eq('斜杠日期', parseExamDate('2027/1/5')?.getDate(), 5);
+eq('中文日期', parseExamDate('2027年1月15日')?.getDate(), 15);
+eq('非法日期', parseExamDate('2027-02-30'), null);
+eq('空日期', parseExamDate(''), null);
+eq('无日期文本', parseExamDate('待定'), null);
+console.log(`tests: ${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);
