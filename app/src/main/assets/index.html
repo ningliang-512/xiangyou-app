@@ -629,12 +629,13 @@
     const table = findTable(doc, ['星期一', '星期日']);
     if (!table) return null;
     const grid = tableGrid(table);
-    const headRow = grid.findIndex(row => row.some(c => c && cellLines(c)[0] === '星期一'));
+    const headRow = grid.findIndex(row => row.some(c => c && c.textContent.includes('星期一')));
     if (headRow < 0) return null;
     const dayCol = {};
     grid[headRow].forEach((c, i) => {
-      const t = c ? cellLines(c)[0] : '';
-      const d = ['星期一','星期二','星期三','星期四','星期五','星期六','星期日'].indexOf(t);
+      const t = c ? c.textContent : '';
+      const d = ['星期一','星期二','星期三','星期四','星期五','星期六','星期日']
+        .findIndex(name => t.includes(name));
       if (d >= 0) dayCol[d + 1] = i;
     });
     const courses = [];
@@ -666,20 +667,31 @@
 
   function parseRows(html, mustHave) {
     const doc = parseDoc(html);
-    const table = findTable(doc, mustHave);
-    if (!table) return null;
-    const grid = tableGrid(table);
-    const headRow = grid.findIndex(row =>
-      mustHave.every(k => row.some(c => c && cellLines(c).join('').includes(k))));
+    // layui 表格表头与表体是两个 table，合并所有表格的行再找表头
+    const allRows = [];
+    doc.querySelectorAll('table').forEach(t => tableGrid(t).forEach(r => allRows.push(r)));
+    const headRow = allRows.findIndex(row =>
+      mustHave.every(k => row.some(c => c && c.textContent.includes(k))));
     if (headRow < 0) return null;
-    const headers = grid[headRow].map(c => c ? cellLines(c).join('') : '');
+    const headers = allRows[headRow].map(c => c ? cellLines(c).join('').replace(/\s/g, '') : '');
     const rows = [];
-    grid.slice(headRow + 1).forEach(row => {
+    allRows.slice(headRow + 1).forEach(row => {
+      if (row.length < headers.length - 2) return;
       const obj = {};
       headers.forEach((h, i) => { if (h) obj[h] = row[i] ? cellLines(row[i]).join(' ') : ''; });
-      if (Object.values(obj).some(v => v)) rows.push(obj);
+      const vals = Object.values(obj).filter(Boolean);
+      if (vals.length && !mustHave.every(k => vals.some(v => v.includes(k)))) rows.push(obj);
     });
     return { semester: semesterOf(doc), headers, rows, doc };
+  }
+  // 解析失败时带结构诊断，方便定位（不含个人数据，只报标题/表数/表头样例）
+  function diagOf(html) {
+    const doc = parseDoc(html);
+    const tables = doc.querySelectorAll('table');
+    let sample = '';
+    if (tables.length) sample = tables[0].textContent.replace(/\s+/g, ' ').slice(0, 60);
+    return '标题「' + (doc.title || '无') + '」表格' + tables.length + '个' +
+      (sample ? ' 首表:' + sample : '') + ' 页面' + Math.round(html.length / 1024) + 'KB';
   }
 
   const jwCache = kind => store.get('cache_jw_' + kind, null);
@@ -792,7 +804,10 @@
       const rendered = await callNative('jwRenderFetch', JW_PATHS[kind]);
       if (rendered.loginPage) throw new Error('教务登录失效：去课表页重新登录');
       const data2 = tryParse(rendered.html);
-      if (data2) data = data2;
+      if (data2 && (kind !== 'kb' || data2.courses.length)) data = data2;
+      else if (!data) throw new Error(JW_LABEL[kind] + '解析失败（' + diagOf(rendered.html) + '）');
+      else if (kind === 'kb' && !data.courses.length)
+        throw new Error('课表解析出0门课（' + diagOf(rendered.html) + '）');
     }
     return data;
   }
