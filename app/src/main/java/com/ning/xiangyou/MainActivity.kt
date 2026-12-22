@@ -53,7 +53,17 @@ class MainActivity : Activity() {
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.webViewClient = WebViewClient()
+        // 主界面只加载本地页面：关文件/内容访问与跨源，导航锁死 android_asset，
+        // Native 桥只暴露给本地可信页面（DeepSeek 审查 P0-2）
+        webView.settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        webView.settings.allowUniversalAccessFromFileURLs = false
+        webView.settings.allowContentAccess = false
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView, request: android.webkit.WebResourceRequest
+            ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
+        }
         webView.addJavascriptInterface(Bridge(), "Native")
         setContentView(FrameLayout(this).apply { addView(webView) })
         webView.loadUrl("file:///android_asset/index.html")
@@ -73,6 +83,8 @@ class MainActivity : Activity() {
             val wv = WebView(this)
             wv.settings.javaScriptEnabled = true
             wv.settings.domStorageEnabled = true
+            wv.settings.allowFileAccess = false
+            wv.settings.allowContentAccess = false
             CookieManager.getInstance().setAcceptCookie(true)
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
@@ -135,6 +147,8 @@ class MainActivity : Activity() {
             val wv = WebView(this)
             wv.settings.javaScriptEnabled = true
             wv.settings.domStorageEnabled = true
+            wv.settings.allowFileAccess = false
+            wv.settings.allowContentAccess = false
             wv.visibility = android.view.View.INVISIBLE
             (webView.parent as FrameLayout).addView(
                 wv, FrameLayout.LayoutParams(

@@ -68,15 +68,26 @@ class ShuidianClient {
     /** 返回房间数组（已规整字段名），无绑定房间时抛 NoRooms。 */
     fun fetchRooms(): JSONArray {
         val oid = openId ?: throw SourceException("尚未登录智慧水电")
+        // 按官方页面流程走：登录后先进 index.jsp 绑定会话，再进余额页，最后调接口
+        runCatching { request("GET", "$BASE/wx/wechat/index.jsp?openid=$oid&operatorId=weixin", null) }
+        runCatching { request("GET", "$BASE/wx/wechat/houseMeterSurplus.jsp?openid=$oid&metersort=3", null) }
         // 官方余额页 houseMeterSurplus.jsp 实测：searchBindHouseListForMoney，只传 wxId
-        val body = request(
-            "POST", "$BASE/wx/app/api/user/searchBindHouseListForMoney",
-            mapOf("wxId" to oid)
+        val attempts = listOf(
+            "ForMoney/wxId" to ("$BASE/wx/app/api/user/searchBindHouseListForMoney" to mapOf("wxId" to oid)),
+            "List/wxId" to ("$BASE/wx/app/api/user/searchBindHouseList" to mapOf("wxId" to oid)),
+            "ForMoney/openid" to ("$BASE/wx/app/api/user/searchBindHouseListForMoney" to mapOf("openid" to oid))
         )
-        val json = parseJson(body, "余额")
-        val ret = json.optString("ret")
-        if (ret.isNotBlank() && ret != "1") {
-            throw SourceException("查余额失败：${json.optString("msg").ifBlank { "ret=$ret" }}（会话可能已失效，重新登录试试）")
+        var json: JSONObject? = null
+        val diag = StringBuilder()
+        for ((label, req) in attempts) {
+            val body = request("POST", req.first, req.second)
+            val parsed = runCatching { JSONObject(body) }.getOrNull()
+            val ret = parsed?.optString("ret").orEmpty()
+            diag.append("$label ret=$ret msg=${parsed?.optString("msg").orEmpty()}; ")
+            if (parsed != null && (ret == "1" || ret.isBlank())) { json = parsed; break }
+        }
+        if (json == null) {
+            throw SourceException("查余额失败（诊断：$diag）。若账号还没在官方智慧水电绑定宿舍房间，会查不到；绑过的话把这行发我")
         }
         val data = json.opt("data")
         val arr: JSONArray = when (data) {
@@ -181,7 +192,7 @@ class ShuidianClient {
     }
 
     companion object {
-        const val BASE = "http://hnydsd.hnxyjf.com:8089"
+        const val BASE = "http://hnydsd.189jxt.com:8089"
         private const val UA =
             "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
     }
