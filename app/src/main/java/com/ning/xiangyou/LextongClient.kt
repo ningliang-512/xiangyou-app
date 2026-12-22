@@ -15,14 +15,17 @@ import kotlin.random.Random
 class LextongClient {
     private var token: String? = null
     private var bizHost: String = "https://v3-app.lxt6.cn"
+    private var studentId: String? = null
 
-    fun restore(savedToken: String?, savedHost: String?) {
+    fun restore(savedToken: String?, savedHost: String?, savedStudentId: String? = null) {
         token = savedToken
+        studentId = savedStudentId
         if (!savedHost.isNullOrBlank()) bizHost = savedHost
     }
 
     fun tokenValue(): String? = token
     fun hostValue(): String = bizHost
+    fun studentIdValue(): String? = studentId
 
     private fun md5(s: String): String =
         MessageDigest.getInstance("MD5").digest(s.toByteArray(Charsets.UTF_8))
@@ -109,6 +112,8 @@ class LextongClient {
         val cookie = resp.setCookies.firstOrNull { it.startsWith("tokenInfo=") }
             ?: throw SourceException("乐校通登录未返回会话票据")
         token = cookie.substringAfter("tokenInfo=").substringBefore(";").trim()
+        // 小程序把登录响应 Data.studentId 存为 studentId，钱包接口用它（非 token 前缀）
+        studentId = json.optJSONObject("Data")?.optString("studentId")?.takeIf { it.isNotBlank() }
         val url = json.optJSONObject("Data")?.optString("url").orEmpty()
         if (url.startsWith("https://")) bizHost = url.trimEnd('/')
     }
@@ -139,14 +144,58 @@ class LextongClient {
             json.opt("Data") != null && json.opt("Data") != JSONObject.NULL) {
             return walletResult(json.opt("Data"))
         }
-        // 回退接口
-        val studentId = token?.substringBefore("#")?.substringBefore("?").orEmpty()
-        val body = "{\"studentId\":${JSONObject.quote(studentId)}," +
+        // 回退接口：0.12.2 的混合类型组合（studentId/investorId 字符串、schoolId 数字）
+        // 真机已确认不命中。0.12.3 一次刷新内把其余类型组合测完（只读），
+        // 命中即返回，全不命中把每组合的 Code/Data 类型汇总报错，避免多轮截图往返。
+        val studentId = studentId ?: token?.substringBefore("#")?.substringBefore("?").orEmpty()
+        fun numOrNull(s: String): String? = if (s.isNotEmpty() && s.all { it.isDigit() }) s else null
+        val variants = mutableListOf<Pair<String, String>>()
+        // label 中 s/i/c = studentId/investorId/schoolId，S=字符串 N=数字
+        numOrNull(investorId)?.let { invN ->
+            numOrNull(schoolId)?.let { schN ->
+                variants += "SNN" to "{\"studentId\":${JSONObject.quote(studentId)}," +
+                    "\"investorId\":$invN,\"schoolId\":$schN,\"walletType\":1}"
+            }
+            variants += "SNS" to "{\"studentId\":${JSONObject.quote(studentId)}," +
+                "\"investorId\":$invN,\"schoolId\":${JSONObject.quote(schoolId)},\"walletType\":1}"
+        }
+        variants += "SSS" to "{\"studentId\":${JSONObject.quote(studentId)}," +
             "\"investorId\":${JSONObject.quote(investorId)}," +
-            "\"schoolId\":$schoolId,\"walletType\":1}"
-        val resp2 = request("POST", bizHost + "/paymentV1/getUserWallet", body, body)
-        val json2 = parse(resp2, "余额")
-        return walletResult(json2.opt("Data"))
+            "\"schoolId\":${JSONObject.quote(schoolId)},\"walletType\":1}"
+        numOrNull(studentId)?.let { stuN ->
+            numOrNull(investorId)?.let { invN ->
+                numOrNull(schoolId)?.let { schN ->
+                    variants += "NNN" to "{\"studentId\":$stuN,\"investorId\":$invN," +
+                        "\"schoolId\":$schN,\"walletType\":1}"
+                }
+            }
+        }
+        val diag = mutableListOf<String>()
+        diag += "主接口Code=${json?.optInt("Code", -999)}/Data=" +
+            (if (json?.opt("Data") == JSONObject.NULL) "null" else "有值")
+        for ((label, body) in variants) {
+            val r = request("POST", bizHost + "/paymentV1/getUserWallet", body, body)
+            val j = try { JSONObject(r.body) } catch (e: Exception) { null }
+            val data = j?.opt("Data")
+            diag += "$label:Code=${j?.optInt("Code", -999)}/Data=" +
+                when {
+                    data == null || data == JSONObject.NULL -> "null"
+                    data is JSONObject -> "obj{${data.keys().asSequence().joinToString(",")}}"
+                    data is org.json.JSONArray -> "arr[${data.length()}]"
+                    else -> data.javaClass.simpleName
+                }
+            if (j != null && j.optInt("Code", -999) == 0 &&
+                data != null && data != JSONObject.NULL) {
+                return walletResult(data).put("via", label)
+            }
+        }
+        // 附带探查 getUserInfo 的字段名（只报键名不报值），确认 studentId 的真实来源字段
+        val uiResp = request("GET", bizHost + "/user/basic/getUserInfo", "", null)
+        val uiJson = try { JSONObject(uiResp.body) } catch (e: Exception) { null }
+        val uiData = uiJson?.optJSONObject("Data")
+        diag += "userInfo:Code=${uiJson?.optInt("Code", -999)}/字段=" +
+            (uiData?.keys()?.asSequence()?.joinToString(",") ?: "无")
+        throw SourceException("乐校通余额未命中（" + diag.joinToString("；") + "）")
     }
 
     private fun walletResult(data: Any?): JSONObject {
@@ -173,5 +222,5 @@ class LextongClient {
             .put("statusFlag", inner.optInt("statusFlag", -1))
     }
 
-    fun logout() { token = null }
+    fun logout() { token = null; studentId = null }
 }

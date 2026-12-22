@@ -49,7 +49,7 @@ class MainActivity : Activity() {
             store.get(KEY_SD_COOKIES)
         )
         chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
-        lextong.restore(store.get("lxt_token"), store.get("lxt_host"))
+        lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
         createNotificationChannel()
 
         webView = WebView(this)
@@ -676,6 +676,7 @@ class MainActivity : Activity() {
                 lextong.login(mobile.trim(), password, code.trim())
                 store.put("lxt_token", lextong.tokenValue())
                 store.put("lxt_host", lextong.hostValue())
+                store.put("lxt_student", lextong.studentIdValue())
                 JSONObject().put("ok", true).put("host", lextong.hostValue())
             }
         }
@@ -688,7 +689,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun lxtLogout(cbId: String) {
             lextong.logout()
-            store.clear("lxt_token"); store.clear("lxt_host")
+            store.clear("lxt_token"); store.clear("lxt_host"); store.clear("lxt_student")
             reply(cbId, JSONObject().put("ok", true))
         }
 
