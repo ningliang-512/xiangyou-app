@@ -88,6 +88,14 @@
   .course .name { font-size:16px; font-weight:700; line-height:1.4; }
   .course .detail { color:var(--muted); font-size:13px; margin-top:3px; line-height:1.6; }
   .empty { text-align:center; padding:36px 20px; color:var(--muted); font-size:14px; line-height:1.7; }
+  .week-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0 4px; }
+  .week-title { text-align:center; font-size:19px; font-weight:800; }
+  .week-title .today { color:var(--accent); font-size:13px; }
+  .week-range { color:var(--muted); font-size:12px; font-weight:400; margin-top:2px; }
+  .day-date { color:var(--muted); font-size:13px; font-weight:400; }
+  .day-empty { color:var(--muted); font-size:13px; padding:2px 2px 8px; }
+  .sub-bar { display:flex; align-items:center; justify-content:space-between; margin:4px 0 8px; }
+  .sub-title { font-size:19px; font-weight:800; }
 </style>
 </head>
 <body>
@@ -195,6 +203,11 @@
 
   <!-- 设置（二级页） -->
   <section class="page" id="page-settings">
+    <div class="sub-bar">
+      <button class="ghost" id="btn-back">‹ 返回</button>
+      <div class="sub-title">设置</div>
+      <div style="width:76px"></div>
+    </div>
     <h3 class="group">提醒</h3>
     <div class="card">
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
@@ -288,16 +301,24 @@
     if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
   }
 
-  // ---------- 页面切换 ----------
+  // ---------- 页面分级 ----------
+  // 一级页：概览/课表/水电/操行分（底部导航）；二级页：设置（右上角进，返回回一级）
+  // 教务页内的课表/考试/成绩是课表一级页下的二级分段，不占底部导航
+  let primaryPage = 'home';
   function showPage(name) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     $('page-' + name).classList.add('active');
+    const isPrimary = ['home','course','water','conduct'].includes(name);
+    if (isPrimary) primaryPage = name;
     document.querySelectorAll('nav button').forEach(b =>
-      b.classList.toggle('active', b.dataset.page === name));
+      b.classList.toggle('active', b.dataset.page === (isPrimary ? name : primaryPage)));
+    $('btn-settings').style.visibility = name === 'settings' ? 'hidden' : 'visible';
+    window.scrollTo(0, 0);
   }
   document.querySelectorAll('nav button').forEach(btn =>
     btn.addEventListener('click', () => showPage(btn.dataset.page)));
   $('btn-settings').addEventListener('click', () => showPage('settings'));
+  $('btn-back').addEventListener('click', () => showPage(primaryPage));
 
   // ---------- 水电：缓存 / 状态 / 历史 / 异常 ----------
   const fmtTime = t => {
@@ -475,7 +496,7 @@
     const kb = jwCache('kb');
     if (kb && kb.data.courses.length) {
       const today = (new Date().getDay() + 6) % 7 + 1;
-      const list = kb.data.courses.filter(x => x.day === today)
+      const list = kb.data.courses.filter(x => x.day === today && courseInWeek(x, currentWeek()))
         .sort((a,b) => a.section - b.section);
       if (!list.length) {
         $('home-next-course').textContent = '今天没课。课表更新于 ' + fmtTime(kb.updatedAt) + '。';
@@ -711,25 +732,67 @@
     const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
     return times[sec - 1] || '';
   }
+  // 当前周：以 2026-12-21（周一）= 第16周为锚点推算，校历核查确认
+  const WEEK_ANCHOR = new Date(2026, 11, 21), ANCHOR_WEEK = 16;
+  function currentWeek() {
+    const monday = new Date(); monday.setHours(0,0,0,0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const w = ANCHOR_WEEK + Math.round((monday - WEEK_ANCHOR) / 604800000);
+    return Math.min(22, Math.max(1, w));
+  }
+  function weekMonday(week) {
+    const d = new Date(WEEK_ANCHOR);
+    d.setDate(d.getDate() + (week - ANCHOR_WEEK) * 7);
+    return d;
+  }
+  let kbWeek = null;
+  // 课程是否在某周上课：从详情里解析周次范围/单双周，解析不到默认每周都有
+  function courseInWeek(course, week) {
+    const text = course.detail.join(' ');
+    if (/单周/.test(text) && week % 2 === 0) return false;
+    if (/双周/.test(text) && week % 2 === 1) return false;
+    const ranges = [...text.matchAll(/(\d{1,2})\s*[-~—]\s*(\d{1,2})\s*周/g)];
+    if (ranges.length) return ranges.some(m => week >= +m[1] && week <= +m[2]);
+    const singles = [...text.matchAll(/(?:^|[^\d-])(\d{1,2})\s*周/g)];
+    if (singles.length && !/每周|全周/.test(text))
+      return singles.some(m => week === +m[1]);
+    return true;
+  }
   function renderKb() {
     const c = jwCache('kb');
     const body = $('jw-body');
     if (!c || !c.data.courses.length) {
       body.innerHTML = '<div class="empty">还没有课表数据，点下面「刷新教务数据」同步。</div>';
     } else {
+      if (kbWeek === null) kbWeek = currentWeek();
       const today = (new Date().getDay() + 6) % 7 + 1;
       const names = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
-      body.innerHTML = [1,2,3,4,5,6,7].map(day => {
-        const list = c.data.courses.filter(x => x.day === day)
+      const monday = weekMonday(kbWeek);
+      const fmtD = d => (d.getMonth()+1) + '月' + d.getDate() + '日';
+      const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
+      const weekCourses = c.data.courses.filter(x => courseInWeek(x, kbWeek));
+      const bar = `<div class="week-bar">
+        <button class="ghost" id="kb-prev">‹ 上周</button>
+        <div class="week-title">第 ${kbWeek} 周${kbWeek === currentWeek() ? ' <span class="today">本周</span>' : ''}
+          <div class="week-range">${fmtD(monday)} – ${fmtD(sunday)} · 共 ${weekCourses.length} 节</div></div>
+        <button class="ghost" id="kb-next">下周 ›</button></div>
+        ${kbWeek !== currentWeek() ? '<div class="actions"><button class="ghost" id="kb-this">回到本周</button></div>' : ''}`;
+      body.innerHTML = bar + ([1,2,3,4,5,6,7].map(day => {
+        const list = weekCourses.filter(x => x.day === day)
           .sort((a,b) => a.section - b.section);
-        if (!list.length) return '';
-        return `<div class="day-title">${names[day]}${day === today ? ' <span class="today">· 今天</span>' : ''}</div>` +
-          list.map(x => `<div class="course">
+        const date = new Date(monday); date.setDate(date.getDate() + day - 1);
+        const isToday = kbWeek === currentWeek() && day === today;
+        return `<div class="day-title">${names[day]} <span class="day-date">${fmtD(date)}</span>${isToday ? ' <span class="today">· 今天</span>' : ''}</div>` +
+          (list.length ? list.map(x => `<div class="course">
             <div class="sec"><div class="n">${x.section}</div><div class="t">${esc(sectionTime(x.section) || '节')}</div></div>
             <div><div class="name">${esc(x.name)}</div>
             ${x.detail.length ? `<div class="detail">${x.detail.map(esc).join('<br>')}</div>` : ''}</div>
-          </div>`).join('');
-      }).join('') || '<div class="empty">本学期课表为空。</div>';
+          </div>`).join('') : '<div class="day-empty">没课</div>');
+      }).join(''));
+      $('kb-prev').addEventListener('click', () => { kbWeek = Math.max(1, kbWeek - 1); renderKb(); });
+      $('kb-next').addEventListener('click', () => { kbWeek = Math.min(22, kbWeek + 1); renderKb(); });
+      const thisBtn = $('kb-this');
+      if (thisBtn) thisBtn.addEventListener('click', () => { kbWeek = currentWeek(); renderKb(); });
     }
     jwMeta('kb');
   }
