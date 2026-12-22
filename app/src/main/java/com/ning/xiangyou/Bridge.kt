@@ -46,12 +46,15 @@ class Bridge(
         reply(
             cbId, JSONObject()
                 .put("ok", true)
-                // A7 双维度：local=本机存了凭证，auth=内存会话有效；getState 只读内存/存储，不发网络
+                // A7 双维度：local=本机存了凭证，sessionReady=内存会话已恢复（冷启动恢复≠服务器认证有效，
+                // 真正 auth 须经实际请求确认，由刷新结果体现）；getState 只读内存/存储，不发网络
                 .put("sdLocal", store.get("shuidian_openid") != null)
+                .put("sdSessionReady", shuidian.userName != null)
                 .put("sdAuth", shuidian.userName != null)
                 .put("shuidianLoggedIn", shuidian.userName != null || store.get("shuidian_openid") != null)
                 .put("shuidianUser", shuidian.userName ?: store.get("shuidian_user") ?: "")
                 .put("jwLocal", store.get("jiaowu_user") != null)
+                .put("jwSessionReady", chaoxing.userName != null)
                 .put("jwAuth", chaoxing.userName != null)
                 .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")

@@ -63,6 +63,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         }
                         val cb = loginCbId
                         close()
+                        if (!remember) clearJwCookies()
                         if (cb != null) reply(cb, JSONObject().put("ok", true))
                     }
                 }
@@ -88,4 +89,16 @@ fun close() {
     loginCbId = null
 }
 
+
+    /** 与 Bridge.clearJwCookies 同口径：仅清教务域，best-effort，禁止 removeAllCookies。 */
+    private fun clearJwCookies() {
+        val cm = CookieManager.getInstance()
+        val existing = cm.getCookie(ChaoxingClient.BASE) ?: return
+        existing.split(";").forEach { part ->
+            val name = part.trim().substringBefore("=")
+            if (name.isNotBlank())
+                cm.setCookie(ChaoxingClient.BASE, "$name=; Max-Age=0; Path=/")
+        }
+        cm.flush()
+    }
 }

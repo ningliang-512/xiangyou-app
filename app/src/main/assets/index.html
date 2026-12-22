@@ -456,8 +456,8 @@
       const st = await callNative('getState');
       if (st.shuidianLoggedIn) { const c = store.get('cache_water', null); if (c) renderWater(c.rooms, true); }
       else { $('water-result').style.display = 'none'; $('water-login').style.display = 'block'; }
-      $('jw-login').style.display = st.jwLoggedIn ? 'none' : 'block';
-      $('jw-result').style.display = st.jwLoggedIn ? 'block' : 'none';
+      $('jw-login').style.display = (st.jwSessionReady || st.jwLocal) ? 'none' : 'block';  // A7 双维度
+      $('jw-result').style.display = (st.jwSessionReady || st.jwLocal) ? 'block' : 'none';
     } catch(e) {}
     try {
       const lx = await callNative('lxtState');
