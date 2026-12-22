@@ -682,7 +682,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun lxtProbe(cbId: String) {
-            runAsync(cbId) { JSONObject().put("ok", true).put("probe", lextong.probe()) }
+            runAsync(cbId) { JSONObject().put("ok", true).put("balance", lextong.balance()) }
         }
 
         @JavascriptInterface

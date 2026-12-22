@@ -1477,24 +1477,21 @@
 
 
   // ---------- 乐校通个人余额（只读） ----------
-  function renderLxtProbe(probe) {
-    const parts = [];
-    for (const [name, r] of Object.entries(probe || {})) {
-      parts.push(name + ' HTTP ' + (r.http ?? '-') + ' Code ' + (r.code ?? '-') +
-        (r.message ? ' ' + r.message : '') + '\n' + (r.data || r.error || ''));
-    }
+  function renderLxtBalance(b, updatedAt) {
+    const yuan = (b.moneyCents / 100).toFixed(2);
     $('lxt-body').innerHTML =
-      '<div style="white-space:pre-wrap;font-size:13px;line-height:1.6;word-break:break-all">' +
-      esc(parts.join('\n\n')) + '</div>';
-    $('lxt-meta').textContent = '探查数据（余额字段定位中）· ' + fmtTime(Date.now());
+      '<div style="font-size:28px;font-weight:600">' + yuan + ' 元</div>' +
+      (b.statusFlag !== 0 && b.statusFlag !== 1 && b.statusFlag !== -1
+        ? '<div class="hint">账户状态异常（statusFlag=' + b.statusFlag + '）</div>' : '');
+    $('lxt-meta').textContent = '更新于 ' + fmtTime(updatedAt) + ' · 来源：乐校通';
   }
   async function lxtRefresh() {
     setBtnLoading('btn-lxt-refresh', true, '查询中…');
     showError($('lxt-error2'), '');
     try {
       const res = await callNative('lxtProbe');
-      store.set('cache_lxt_probe', { probe: res.probe, updatedAt: Date.now() });
-      renderLxtProbe(res.probe);
+      store.set('cache_lxt_balance', { balance: res.balance, updatedAt: Date.now() });
+      renderLxtBalance(res.balance, Date.now());
     } catch (e) { showError($('lxt-error2'), e.message); }
     finally { setBtnLoading('btn-lxt-refresh', false); }
   }
@@ -1529,7 +1526,7 @@
   $('btn-lxt-refresh').addEventListener('click', lxtRefresh);
   $('btn-lxt-logout').addEventListener('click', async () => {
     await callNative('lxtLogout');
-    store.del('cache_lxt_probe');
+    store.del('cache_lxt_balance'); store.del('cache_lxt_probe');
     $('lxt-result').style.display = 'none';
     $('lxt-login').style.display = 'block';
   });
@@ -1537,8 +1534,8 @@
     if (st.loggedIn) {
       $('lxt-login').style.display = 'none';
       $('lxt-result').style.display = 'block';
-      const c = store.get('cache_lxt_probe', null);
-      if (c) renderLxtProbe(c.probe);
+      const c = store.get('cache_lxt_balance', null);
+      if (c) renderLxtBalance(c.balance, c.updatedAt);
     }
   }).catch(() => {});
 

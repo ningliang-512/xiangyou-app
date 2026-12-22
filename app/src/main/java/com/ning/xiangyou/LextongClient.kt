@@ -113,59 +113,53 @@ class LextongClient {
         if (url.startsWith("https://")) bizHost = url.trimEnd('/')
     }
 
-    /** 只读探查：用户信息 + 优惠券金额，返回脱敏结构供余额字段定位。 */
-    fun probe(): JSONObject {
-        val out = JSONObject()
-        // 先取 schoolId，coupon 等接口需要它作参数
-        var schoolId: String? = null
-        try {
-            val r = request("GET", bizHost + "/user/binding/getSchoolInfo", "", null)
-            val list = JSONObject(r.body).optJSONObject("Data")?.optJSONArray("schoolList")
-            if (list != null && list.length() > 0) schoolId = list.optString(0)
-        } catch (e: Exception) { }
-        val paths = mutableListOf(
-            "userInfo" to "/user/basic/getUserInfo",
-            "schoolInfo" to "/user/binding/getSchoolInfo"
-        )
-        var investorId: String? = null
-        if (schoolId != null) {
-            try {
-                val r = request("GET", bizHost + "/operation/getInvestorInfoByShoolidV2?schoolId=$schoolId",
-                    "schoolId=$schoolId", null)
-                val arr = org.json.JSONArray(
-                    JSONObject(r.body).opt("Data")?.toString() ?: "[]")
-                investorId = arr.optJSONObject(0)?.optJSONObject("investorInfo")
-                    ?.optString("investorId")
-            } catch (e: Exception) { }
-            paths += "walletPost" to "POST:/paymentV1/getUserWallet:{}"
-            paths += "walletPostSchool" to
-                "POST:/paymentV1/getUserWallet:{\"schoolId\":$schoolId}"
-            if (!investorId.isNullOrBlank()) {
-                paths += "walletPostInvestor" to
-                    "POST:/paymentV1/getUserWallet:{\"investorId\":\"$investorId\"}"
-            }
+    /**
+     * 只读查个人余额。先取 schoolId/investorId，再查钱包：
+     * payment/student/getWalletInfoByInvestorid（GET），失败回退 paymentV1/getUserWallet（POST）。
+     * 返回 {moneyCents, statusFlag, raw}，money 单位为分。
+     */
+    fun balance(): JSONObject {
+        val schoolResp = request("GET", bizHost + "/user/binding/getSchoolInfo", "", null)
+        val schoolJson = parse(schoolResp, "学校信息")
+        val schoolId = schoolJson.optJSONObject("Data")?.optJSONArray("schoolList")
+            ?.optString(0) ?: throw SourceException("乐校通未绑定学校")
+        val invQ = "schoolId=$schoolId"
+        val invResp = request("GET",
+            bizHost + "/operation/getInvestorInfoByShoolidV2?$invQ", invQ, null)
+        val invJson = parse(invResp, "运营商信息")
+        val investorId = org.json.JSONArray(invJson.opt("Data")?.toString() ?: "[]")
+            .optJSONObject(0)?.optJSONObject("investorInfo")?.optString("investorId")
+            ?: throw SourceException("乐校通未找到运营商")
+        // 主接口
+        val q = "schoolId=$schoolId&investorId=$investorId&walletType=1"
+        val resp = request("GET",
+            bizHost + "/payment/student/getWalletInfoByInvestorid?$q", q, null)
+        val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
+        if (json != null && json.optInt("Code", -999) == 0 && json.opt("Data") != null) {
+            return walletResult(json.opt("Data"))
         }
-        for ((name, path) in paths) {
-            try {
-                val resp = if (path.startsWith("POST:")) {
-                    val rest = path.removePrefix("POST:")
-                    val body = rest.substringAfter(":")
-                    request("POST", bizHost + rest.substringBefore(":"), body, body)
-                } else {
-                    val q = path.substringAfter("?", "")
-                    request("GET", bizHost + path, q, null)
-                }
-                val json = try { JSONObject(resp.body) } catch (e: Exception) { null }
-                out.put(name, JSONObject()
-                    .put("http", resp.code)
-                    .put("code", json?.optInt("Code", -999) ?: -999)
-                    .put("message", json?.optString("Message")?.take(60) ?: "")
-                    .put("data", json?.opt("Data")?.toString()?.take(1500) ?: resp.body.take(300)))
-            } catch (e: Exception) {
-                out.put(name, JSONObject().put("error", e.message?.take(80) ?: "网络错误"))
-            }
+        // 回退接口
+        val studentId = token?.substringBefore("#")?.substringBefore("?").orEmpty()
+        val body = "{\"studentId\":${JSONObject.quote(studentId)}," +
+            "\"investorId\":${JSONObject.quote(investorId)}," +
+            "\"schoolId\":$schoolId,\"walletType\":1}"
+        val resp2 = request("POST", bizHost + "/paymentV1/getUserWallet", body, body)
+        val json2 = parse(resp2, "余额")
+        return walletResult(json2.opt("Data"))
+    }
+
+    private fun walletResult(data: Any?): JSONObject {
+        val obj = data as? JSONObject
+            ?: throw SourceException("乐校通余额数据格式异常")
+        val money = when {
+            obj.has("money") -> obj.optLong("money")
+            obj.has("balance") -> obj.optLong("balance")
+            obj.has("amount") -> obj.optLong("amount")
+            else -> throw SourceException("乐校通余额字段未找到：" + obj.keys().asSequence().joinToString(","))
         }
-        return out
+        return JSONObject()
+            .put("moneyCents", money)
+            .put("statusFlag", obj.optInt("statusFlag", -1))
     }
 
     fun logout() { token = null }
