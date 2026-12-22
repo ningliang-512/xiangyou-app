@@ -301,7 +301,7 @@
       <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
         <input type="checkbox" id="set-auto-refresh"></div>
       <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
-        <button class="ghost" id="btn-cal-sync">同步校历</button></div>
+        <button class="ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
     </div>
     <h3 class="group">缓存与数据</h3>
     <div class="card">
@@ -1004,12 +1004,27 @@
   async function syncCalendar() {
     setBtnLoading('btn-cal-sync', true, '同步中…');
     try {
-      const res = await callNative('jwRenderFetch', '/admin//xsd/jcsj/xlgl/queryXlForXsd');
-      const html = res.html || res.data || '';
-      const cal = parseCalendar(html);
+      const kbSem = (jwCache('kb') || {}).semester || '';
+      const base = '/admin//xsd/jcsj/xlgl/queryXlForXsd';
+      const tries = kbSem ? [base + '?xnxq=' + encodeURIComponent(kbSem), base] : [base];
+      let cal = null, lastHtml = '';
+      for (const path of tries) {
+        const res = await callNative('jwRenderFetch', path);
+        if (res.loginPage) throw new Error('教务登录失效：去课表页重新登录');
+        lastHtml = res.html || res.data || '';
+        cal = parseCalendar(lastHtml);
+        if (cal) break;
+      }
       if (!cal) {
-        const text = parseDoc(html).body.textContent.replace(/\s+/g, ' ').trim();
-        throw new Error('校历结构未识别（页面前 160 字：' + text.slice(0, 160) + '）');
+        const doc = parseDoc(lastHtml);
+        const text = doc.body.textContent.replace(/\s+/g, ' ').trim();
+        const forms = [...doc.querySelectorAll('form')].map(f =>
+          (f.getAttribute('action') || '') + '[' +
+          [...f.querySelectorAll('input,select')].map(i => i.name || i.id).join(',') + ']'
+        ).join(' ');
+        throw new Error('校历结构未识别（学期=' + kbSem + ' 表格=' +
+          doc.querySelectorAll('tr').length + '行 表单=' + forms.slice(0, 120) +
+          ' 页面：' + text.slice(0, 160) + '）');
       }
       store.set('cache_calendar', cal);
       renderCalState();
