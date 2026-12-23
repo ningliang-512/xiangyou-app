@@ -259,10 +259,15 @@ class Bridge(
         var error: String? = null
         try {
             // 标记未确认落盘时不得声称跨重启保护已建立：仍尽力清凭证，
-            // 但最终按失败报告，JS 意图保留、门控保持关闭
-            val marked = store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
+            // 但最终按失败报告，JS 意图保留、门控保持关闭。
+            // 标记写入抛错也要继续清凭证，否则旧凭证完整残留且无标记拦截后台同步。
+            val marked = try {
+                store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
+            } catch (_: Exception) {
+                false
+            }
             val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies")
-                .map { store.clearSync(it) }
+                .map { try { store.clearSync(it) } catch (_: Exception) { false } }
             chaoxing.restore(null, null)
             try { clearJwCookies() } catch (_: Exception) { /* Cookie 清理 best-effort */ }
             error = when {

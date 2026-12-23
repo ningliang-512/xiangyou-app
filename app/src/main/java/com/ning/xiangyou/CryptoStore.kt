@@ -72,13 +72,19 @@ class CryptoStore(context: Context) {
      * user 始终写入新账号，避免 remember=false 时残留旧账号身份被恢复。
      */
     fun persistJwLogin(user: String, pass: String?, cookies: String?): Boolean {
-        val results = listOf(
-            putSync("jiaowu_user", user),
-            if (pass != null) putSync("jiaowu_pass", pass) else clearSync("jiaowu_pass"),
-            if (cookies != null) putSync("jiaowu_cookies", cookies) else clearSync("jiaowu_cookies")
-        )
-        if (!results.all { it }) return false
-        return clearSync(KEY_JW_LOGOUT_PENDING)
+        // 加密/Keystore 抛错与 commit 返回 false 同等处理：标记保持、返回失败，
+        // 调用方撤销内存会话并回复登录失败（网页登录在 UI 线程回调里不能抛）
+        return try {
+            val results = listOf(
+                putSync("jiaowu_user", user),
+                if (pass != null) putSync("jiaowu_pass", pass) else clearSync("jiaowu_pass"),
+                if (cookies != null) putSync("jiaowu_cookies", cookies) else clearSync("jiaowu_cookies")
+            )
+            if (!results.all { it }) false
+            else clearSync(KEY_JW_LOGOUT_PENDING)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun get(name: String): String? {
