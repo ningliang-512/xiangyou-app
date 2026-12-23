@@ -160,7 +160,8 @@ eq('S4 renderAcademic读门控', ra.includes('cacheVisible(rawAc, jwOwner)'), tr
 }
 // 启动顺序检查见下方 bootSeg 限定段
 const bootSeg = html.slice(html.indexOf('// ---------- 启动 ----------'));
-eq('S4 启动先owner后渲染water', bootSeg.indexOf('sdSess.owner = state.shuidianUser') >= 0 && bootSeg.indexOf('sdSess.owner = state.shuidianUser') < bootSeg.indexOf('cacheVisible(cache, sdSess.owner)'), true);
+const sdStartSeg = extract('applySdStartup');
+eq('S4 启动先owner后渲染water', sdStartSeg.indexOf('sdSess.owner = state.shuidianUser') >= 0 && sdStartSeg.indexOf('sdSess.owner = state.shuidianUser') < sdStartSeg.indexOf('cacheVisible(cache, sdSess.owner)'), true);
 eq('S4 启动先owner后渲染conduct2', bootSeg.indexOf('ywtbSess.owner = state.ywtbUser') < bootSeg.indexOf('cacheVisible(conductCache, ywtbSess.owner)'), true);
 
 // --- 阶段4 修订轮：实际执行路径场景 ---
@@ -304,10 +305,14 @@ eq('S4H 未阻断不抑制', displaySuppressed(false, 0, 1), false);
   global.setWaterStatus = () => {};
   global.renderWater = () => renders++;
   global.showError = () => {};
+  global.clearSdBanners = () => {};
   global.$ = () => ({ style:{} });
   global.sdSess = {owner:'A', epoch:1, switchOwner:'', switchEpoch:0, nextEpoch:1, switchRefs:0};
   global.reqSeq = {sd:5, conduct:0, hygiene:0, academic:0};
   global.sdDisplayBlocked = true; global.sdBlockEpoch = 1;
+  global.sdLoginOp = null; global.sdAuthPendingHold = false;
+  eval(extract('sdLoginOpActive'));
+  eval(extract('sdWaterWriteAllowed'));
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
   const capOld = {owner:'A', epoch:1, seq:5, blockEpoch:0};
   onWaterFresh([{meterBalance:50}], capOld);
@@ -333,9 +338,14 @@ eq('S4H 未阻断不抑制', displaySuppressed(false, 0, 1), false);
                    set: (k,v) => writes2.push(k), del: () => {} };
   global.setWaterStatus = () => status2++;
   global.renderWater = () => renders2++;
+  global.showError = () => {};
+  global.$ = () => ({ style:{} });
   global.sdSess = {owner:'A', epoch:1, switchOwner:'', switchEpoch:0, nextEpoch:1, switchRefs:0};
   global.reqSeq = {sd:5, conduct:0, hygiene:0, academic:0};
   global.sdDisplayBlocked = true; global.sdBlockEpoch = 1;
+  global.sdLoginOp = null; global.sdAuthPendingHold = false;
+  eval(extract('sdLoginOpActive'));
+  eval(extract('sdWaterWriteAllowed'));
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
   // 场景A/B：阻断期间新发起普通刷新（blockEpoch 相同）成功/失败均无副作用
   const capRefresh = {owner:'A', epoch:1, seq:5, blockEpoch:1, kind:'refresh'};
@@ -507,6 +517,11 @@ global.__asyncTests.push((async () => {
   global.hideYwtbDisplay = () => { global.$('conduct-result').style.display='none'; global.$('hygiene-body').innerHTML=''; };
   global.establishSd = (u,e) => { sessEstablish(global.sdSess, u, e); };
   global.establishYwtb = (u,e) => { sessEstablish(global.ywtbSess, u, e); };
+  eval(extract('showError'));
+  eval(extract('clearSdBanners'));
+  eval(extract('restoreSdLoginBtn'));
+  eval(extract('sdLoginOpActive'));
+  eval(extract('sdNotePending'));
   eval(extract('applySyncResult')); eval(extract('applySyncFailure'));
   const reset = () => {
     global.sdSess = {owner:'B', epoch:5, switchOwner:'', switchEpoch:0, nextEpoch:5, switchRefs:0};
@@ -515,6 +530,7 @@ global.__asyncTests.push((async () => {
     global.sdDisplayBlocked = false; global.ywtbDisplayBlocked = false;
     global.sdBlockEpoch = 0; global.ywtbBlockEpoch = 0;
     global.reqSeq = {sd:0, conduct:0, hygiene:0, academic:0};
+    global.sdLoginOp = null; global.sdLoginOpSeq = 0; global.sdAuthPendingHold = false;
     Object.keys(els).forEach(k => delete els[k]); homeRenders = 0; waterRenders = 0;
   };
   // A 水电 stale，B 会话不受影响；一网通办正常
@@ -691,10 +707,27 @@ global.__asyncTests.push((async () => {
     global.refreshing = false;
     global.lastRefreshAt = 0;
     global.sdRefreshSeq = 0;
+    global.sdLoginOp = null;
+    global.sdLoginOpSeq = 0;
+    global.sdAuthPendingHold = false;
   };
 
   eval(extract('setBtnLoading'));
   eval(extract('showError'));
+  eval(extract('clearSdBanners'));
+  eval(extract('sdLoginFailReason'));
+  eval(extract('restoreSdLoginBtn'));
+  eval(extract('sdLoginOpActive'));
+  eval(extract('sdLoginOpIs'));
+  eval(extract('beginSdLoginOp'));
+  eval(extract('markSdLoginNativeIssued'));
+  eval(extract('endSdLoginOp'));
+  eval(extract('restoreSdLoginBtnForOp'));
+  eval(extract('sdNotePending'));
+  eval(extract('sdRefreshBlockedByLogin'));
+  eval(extract('sdWaterWriteAllowed'));
+  eval('async ' + extract('sdConfirmNativeOwner'));
+  eval('async ' + extract('sdReconcilePendingAfterLogin'));
   eval(extract('hideYwtbDisplay'));
   eval(extract('releaseSdRefresh'));
   global.releaseSdRefresh = releaseSdRefresh;
@@ -716,7 +749,11 @@ global.__asyncTests.push((async () => {
   resetEnv();
   {
     const d = defer();
-    nativeHandler = (fn) => fn === 'shuidianBalance' ? d.p : Promise.resolve({});
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianBalance') return d.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', sdAuthPending: false, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
     const p = refreshWater(false);
     eq('P0-1A 刷新中refreshing为true', global.refreshing, true);
     eq('P0-1A 刷新中按钮禁用loading', els['sd-refresh'].disabled && els['sd-refresh'].classList.contains('loading'), true);
@@ -735,6 +772,7 @@ global.__asyncTests.push((async () => {
     nativeHandler = (fn) => {
       if (fn === 'shuidianBalance') return (++balCalls === 1 ? dRef1.p : dRef2.p);
       if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: global.sdSess.owner || 'A', sdAuthPending: false, shuidianLoggedIn: true });
       return Promise.resolve({});
     };
     const pRef1 = refreshWater(false);
@@ -789,7 +827,10 @@ global.__asyncTests.push((async () => {
   {
     const dRefA = defer(), dRefB = defer();
     let n = 0;
-    nativeHandler = () => (++n === 1 ? dRefA.p : dRefB.p);
+    nativeHandler = (fn) => {
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: global.sdSess.owner || 'B', sdAuthPending: false, shuidianLoggedIn: true });
+      return (++n === 1 ? dRefA.p : dRefB.p);
+    };
     const pRefA = refreshWater(false);
     eq('P0-1D A刷新中锁定', global.refreshing, true);
 
@@ -815,7 +856,9 @@ global.__asyncTests.push((async () => {
   resetEnv();
   {
     const dRef = defer();
-    nativeHandler = () => dRef.p;
+    nativeHandler = (fn) => fn === 'getState'
+      ? Promise.resolve({ shuidianUser: 'A', sdAuthPending: false, shuidianLoggedIn: true })
+      : dRef.p;
     const pRef = refreshWater(false);
     global.reqSeq.sd++; // 模拟仅推进序号未显式释放
     dRef.r({ rooms: [{ meterBalance: 10 }] });
@@ -931,6 +974,7 @@ global.__asyncTests.push((async () => {
     nativeHandler = (fn) => {
       if (fn === 'shuidianLogin') return Promise.reject(new Error('密码错误'));
       if (fn === 'shuidianBalance') return Promise.resolve({ rooms: [{ meterBalance: 86 }] });
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', sdAuthPending: false, shuidianLoggedIn: true });
       return Promise.resolve({});
     };
 
@@ -964,7 +1008,12 @@ global.__asyncTests.push((async () => {
 
   // ===== 定点验证：syncLoginStates 真实入口，同账号 getState 不得解除阻断 =====
   eval('async ' + extract('syncLoginStates'));
+  eval(extract('jwRecoverLogoutNeeded'));
+  eval(extract('rememberJwNativeState'));
+  eval(extract('updateJwRecoverUi'));
   global.jwRefreshBlocked = false;
+  global.jwLastNativeState = null;
+  global.jwRecoverCleaning = false;
   global.renderLxtBalance = () => {};
   resetEnv();
   {
@@ -1028,6 +1077,7 @@ global.__asyncTests.push((async () => {
     nativeHandler = (fn) => {
       if (fn === 'shuidianBalance') return (++bal === 1 ? dA.p : dB.p);
       if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: global.sdSess.owner || 'B', sdAuthPending: false, shuidianLoggedIn: true });
       return Promise.resolve({});
     };
     mem.cache_water = { rooms: [{ meterBalance: 88 }], updatedAt: 1000, owner: 'A' };
@@ -1083,7 +1133,9 @@ global.__asyncTests.push((async () => {
   resetEnv();
   {
     const dRef = defer();
-    nativeHandler = () => dRef.p;
+    nativeHandler = (fn) => fn === 'getState'
+      ? Promise.resolve({ shuidianUser: 'A', sdAuthPending: false, shuidianLoggedIn: true })
+      : dRef.p;
     const pRef = refreshWater(false);
     eq('定点 失效前刷新占用', global.refreshing, true);
     global.reqSeq.sd++;
@@ -1092,7 +1144,9 @@ global.__asyncTests.push((async () => {
     await pRef;
     eq('定点 失效旧请求结束后refreshing释放', global.refreshing, false);
     eq('定点 失效旧请求结束后按钮恢复', !els['sd-refresh'].disabled, true);
-    nativeHandler = () => Promise.resolve({ rooms: [{ meterBalance: 12 }] });
+    nativeHandler = (fn) => fn === 'getState'
+      ? Promise.resolve({ shuidianUser: 'A', sdAuthPending: false, shuidianLoggedIn: true })
+      : Promise.resolve({ rooms: [{ meterBalance: 12 }] });
     global.lastRefreshAt = 0;
     await refreshWater(false);
     eq('定点 释放后可以再次刷新', mem.cache_water && mem.cache_water.rooms[0].meterBalance, 12);
@@ -1160,9 +1214,16 @@ global.__asyncTests.push((async () => {
     global.reqSeq = { sd: 0, conduct: 0, hygiene: 0, academic: 0 };
     global.acctGen = { jw: 0 }; global.jwSeqByKind = { kb: 0, exam: 0, grades: 0 }; global.jwSyncing = {};
     global.refreshing = false; global.lastRefreshAt = 0; global.sdRefreshSeq = 0;
+    global.sdLoginOp = null; global.sdLoginOpSeq = 0; global.sdAuthPendingHold = false;
     global.jwOwner = 'A';
   };
-  eval(extract('setBtnLoading')); eval(extract('showError')); eval(extract('hideYwtbDisplay'));
+  eval(extract('setBtnLoading')); eval(extract('showError'));
+  eval(extract('clearSdBanners')); eval(extract('sdLoginFailReason')); eval(extract('restoreSdLoginBtn'));
+  eval(extract('sdLoginOpActive')); eval(extract('sdLoginOpIs')); eval(extract('beginSdLoginOp'));
+  eval(extract('markSdLoginNativeIssued')); eval(extract('endSdLoginOp')); eval(extract('restoreSdLoginBtnForOp'));
+  eval(extract('sdNotePending')); eval(extract('sdRefreshBlockedByLogin')); eval(extract('sdWaterWriteAllowed'));
+  eval('async ' + extract('sdConfirmNativeOwner')); eval('async ' + extract('sdReconcilePendingAfterLogin'));
+  eval(extract('hideYwtbDisplay'));
   eval(extract('releaseSdRefresh')); global.releaseSdRefresh = releaseSdRefresh;
   eval(extract('establishSd')); global.establishSd = establishSd;
   eval(extract('establishYwtb')); global.establishYwtb = establishYwtb;
@@ -1395,7 +1456,12 @@ global.__asyncTests.push((async () => {
     });
     eval(extract('renderAcademic'));
     const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
+    eval(extract('jwRecoverLogoutNeeded'));
+    eval(extract('rememberJwNativeState'));
+    eval(extract('updateJwRecoverUi'));
     global.jwRefreshBlocked = false;
+    global.jwLastNativeState = null;
+    global.jwRecoverCleaning = false;
     global.jwGateAfter = (ev, prev) => ev !== 'login-success';
     global.clearWidgetData = () => {};
     global.store.set('jw_logout_pending', null);
@@ -1482,8 +1548,15 @@ global.__asyncTests.push((async () => {
     global.sdSyncGen = 0; global.ywtbSyncGen = 0; global.sdSyncSeq = 0; global.ywtbSyncSeq = 0;
     global.reqSeq = { sd: 0, conduct: 0, hygiene: 0, academic: 0 };
     global.refreshing = false; global.lastRefreshAt = 0; global.sdRefreshSeq = 0;
+    global.sdLoginOp = null; global.sdLoginOpSeq = 0; global.sdAuthPendingHold = false;
   };
-  eval(extract('setBtnLoading')); eval(extract('showError')); eval(extract('hideYwtbDisplay'));
+  eval(extract('setBtnLoading')); eval(extract('showError'));
+  eval(extract('clearSdBanners')); eval(extract('sdLoginFailReason')); eval(extract('restoreSdLoginBtn'));
+  eval(extract('sdLoginOpActive')); eval(extract('sdLoginOpIs')); eval(extract('beginSdLoginOp'));
+  eval(extract('markSdLoginNativeIssued')); eval(extract('endSdLoginOp')); eval(extract('restoreSdLoginBtnForOp'));
+  eval(extract('sdNotePending')); eval(extract('sdRefreshBlockedByLogin')); eval(extract('sdWaterWriteAllowed'));
+  eval('async ' + extract('sdConfirmNativeOwner')); eval('async ' + extract('sdReconcilePendingAfterLogin'));
+  eval(extract('hideYwtbDisplay'));
   eval(extract('releaseSdRefresh')); global.releaseSdRefresh = releaseSdRefresh;
   eval(extract('establishSd')); global.establishSd = establishSd;
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
@@ -1564,6 +1637,1097 @@ global.__asyncTests.push((async () => {
     onWaterFail(new Error('refresh fail'), false, { owner: 'A', epoch: 1, seq: global.reqSeq.sd, blockEpoch: global.sdBlockEpoch, kind: 'refresh' });
     eq('补充E 阻断期间刷新失败仍不回显', waterRenders.length + ':' + els['water-result'].style.display, '0:none');
     eq('补充E 阻断期间刷新失败不解除阻断', global.sdDisplayBlocked, true);
+  }
+})());
+
+// --- 阶段4 P1：教务 pending 状态下恢复退出入口 ---
+{
+  eq('P1 恢复按钮在登录页', html.includes('id="jw-recover-logout"') && html.indexOf('id="jw-recover-logout"') < html.indexOf('id="jw-result"'), true);
+  eq('P1 恢复按钮不在结果区', html.slice(html.indexOf('id="jw-result"'), html.indexOf('id="page-water"')).includes('jw-recover-logout'), false);
+  eq('P1 恢复按钮文案', html.includes('退出并清理旧凭证'), true);
+  eval(extract('jwNativeCleanupConfirmed'));
+  eval(extract('jwRecoverLogoutNeeded'));
+  eq('P1 原生pending需要恢复', jwRecoverLogoutNeeded(null, { jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: false }), true);
+  eq('P1 持久化未确认需要恢复', jwRecoverLogoutNeeded(null, { jwLogoutPending: false, persistenceUnconfirmed: true, jwLocal: false }), true);
+  eq('P1 仅JS意图且原生已清理不需要恢复', jwRecoverLogoutNeeded({ at: 1 }, { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false }), false);
+  eq('P1 仅JS意图且原生凭证仍在需要恢复', jwRecoverLogoutNeeded({ at: 1 }, { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true }), true);
+  eq('P1 JS意图不把原生pending判成真', jwRecoverLogoutNeeded({ at: 1 }, { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false }), false);
+  eq('P1 原生状态未知且有JS意图才恢复', jwRecoverLogoutNeeded({ at: 1 }, null), true);
+  eq('P1 原生状态未知且无JS意图不误报pending', jwRecoverLogoutNeeded(null, null), false);
+  eq('P1 清理确认要求原生字段齐全', jwNativeCleanupConfirmed({ jwLogoutPending: false, persistenceUnconfirmed: false }), true);
+  eq('P1 pending仍在不能确认清理', jwNativeCleanupConfirmed({ jwLogoutPending: true, persistenceUnconfirmed: false }), false);
+  eq('P1 字段缺失不能确认清理', jwNativeCleanupConfirmed({ ok: true }), false);
+  const recoverSrc = extract('recoverJwLogout');
+  eq('P1 恢复入口不检查jwRefreshBlocked', recoverSrc.includes('jwRefreshBlocked) return') || recoverSrc.includes('if (jwRefreshBlocked)'), false);
+  eq('P1 恢复入口调用原生jwLogout', recoverSrc.includes("callNative('jwLogout')"), true);
+  eq('P1 恢复成功后复核getState', recoverSrc.includes("callNative('getState')") && recoverSrc.includes('jwNativeCleanupConfirmed'), true);
+  eq('P1 恢复使用独立清理中标记', recoverSrc.includes('jwRecoverCleaning'), true);
+  const normalLogout = html.slice(html.indexOf("$('jw-logout').addEventListener('click'"), html.indexOf("$('jw-recover-logout').addEventListener('click'"));
+  eq('P1 普通退出仍受jwRefreshBlocked防抖', normalLogout.includes('if (jwRefreshBlocked) return;'), true);
+}
+
+const __prevAsyncTestsP1 = (global.__asyncTests || []).slice();
+global.__asyncTests.push((async () => {
+  await Promise.all(__prevAsyncTestsP1);
+  const defer = () => { let r, j; const p = new Promise((res, rej) => { r = res; j = rej; }); return { p, r, j }; };
+  const mkEl = (text) => {
+    const classes = new Set();
+    const listeners = {};
+    return {
+      style: { display: 'block' }, innerHTML: '', textContent: text || '', value: '', checked: true,
+      disabled: false, dataset: {}, _listeners: listeners,
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+      addEventListener: (ev, fn) => { listeners[ev] = fn; },
+    };
+  };
+  function extractArrow(marker) {
+    const i = html.indexOf(marker);
+    if (i < 0) throw new Error('missing ' + marker);
+    const arrow = html.indexOf('=>', i);
+    const j = html.indexOf('{', arrow);
+    let depth = 0;
+    for (let k = j; k < html.length; k++) {
+      if (html[k] === '{') depth++;
+      if (html[k] === '}' && --depth === 0) return 'async () => ' + html.slice(j, k + 1);
+    }
+    throw new Error('unbalanced ' + marker);
+  }
+
+  let els = {}, mem = {}, nativeCalls = [], nativeHandler = async () => ({});
+  const resetEnv = () => {
+    els = {}; mem = {}; nativeCalls = [];
+    global.$ = id => els[id] || (els[id] = mkEl(''));
+    ['jw-login','jw-result','jw-user','jw-pass','jw-remember','jw-error','jw-login-btn','jw-web-login-btn',
+     'jw-recover-wrap','jw-recover-logout','jw-logout','jw-refresh','jw-body','jw-meta','jw-error2','jw-sync'].forEach(id => {
+      els[id] = mkEl('');
+    });
+    els['jw-login'].style.display = 'block';
+    els['jw-result'].style.display = 'none';
+    els['jw-recover-wrap'].style.display = 'none';
+    els['jw-recover-logout'].textContent = '退出并清理旧凭证';
+    els['jw-body'].innerHTML = 'OLD-TIMETABLE';
+    global.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; }, del: k => { delete mem[k]; } };
+    global.callNative = (...args) => { nativeCalls.push(args[0]); return nativeHandler(...args); };
+    global.Native = { requestNotifyPermission: () => {}, setWidgetData: () => {} };
+    global.renderHome = () => {};
+    global.clearWidgetData = () => {};
+    global.refreshJw = async () => {};
+    global.setJwOwner = (user) => { if (user) { global.jwOwner = user; mem.jw_owner = user; } };
+    global.jwOwner = '';
+    global.jwRefreshBlocked = false;
+    global.jwLastNativeState = null;
+    global.jwRecoverCleaning = false;
+    global.jwTab = 'kb';
+    global.JW_RENDER = { kb: () => { els['jw-body'].innerHTML = 'RENDERED-KB'; }, exam: () => {}, grades: () => {}, academic: () => {} };
+    global.acctGen = { jw: 0 };
+    global.reqSeq = { academic: 0 };
+    global.jwSeqByKind = { kb: 0, exam: 0, grades: 0 };
+    global.jwSyncing = {};
+  };
+
+  eval(extract('showError'));
+  eval(extract('jwLogoutPending'));
+  eval(extract('jwGateAfter'));
+  eval(extract('jwNativeCleanupConfirmed'));
+  eval(extract('jwRecoverLogoutNeeded'));
+  eval(extract('rememberJwNativeState'));
+  eval(extract('updateJwRecoverUi'));
+  eval(extract('hideJwResultKeepLogin'));
+  eval(extract('invalidateJwRequests'));
+  eval(extract('applyJwStartupAuth'));
+  eval('async ' + extract('recoverJwLogout'));
+  const loginJw = eval('(' + extractArrow("$('jw-login-btn').addEventListener('click'") + ')');
+  const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
+  const recoverClick = () => recoverJwLogout();
+
+  const pendingState = {
+    jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwUser: '2026001',
+    jwSessionReady: false, jwLoggedIn: true,
+  };
+  const cleanState = {
+    jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwUser: '',
+    jwSessionReady: false, jwLoggedIn: false,
+  };
+
+  // 1+2+10 启动/冷启动 pending：显示恢复入口，隐藏旧课表和结果区
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    mem.cache_jw_kb = { owner: '2026001', courses: [{ name: '高数' }] };
+    nativeHandler = (fn) => fn === 'getState' ? Promise.resolve(pendingState) : Promise.resolve({});
+    applyJwStartupAuth(pendingState);
+    eq('P1-1 pending启动显示恢复退出入口', els['jw-recover-wrap'].style.display, 'flex');
+    eq('P1-1 pending启动停留登录页', els['jw-login'].style.display + ':' + els['jw-result'].style.display, 'block:none');
+    eq('P1-2 pending时旧课表结果区不可见', els['jw-result'].style.display, 'none');
+    eq('P1-2 pending时清理旧课表缓存', mem.cache_jw_kb === undefined, true);
+    eq('P1-10 冷启动pending恢复入口仍可见', els['jw-recover-wrap'].style.display, 'flex');
+    applyJwStartupAuth(pendingState);
+    eq('P1-10 再次冷启动pending恢复入口仍可见', els['jw-recover-wrap'].style.display + ':' + els['jw-result'].style.display, 'flex:none');
+  }
+
+  // 3 jwRefreshBlocked 为 true 时点击恢复退出仍调用 jwLogout
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    global.jwRefreshBlocked = true;
+    global.jwLastNativeState = pendingState;
+    updateJwRecoverUi();
+    let logoutCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') { logoutCalls++; return Promise.resolve({ ok: true }); }
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      return Promise.resolve({});
+    };
+    await recoverClick();
+    eq('P1-3 门控关闭时恢复退出仍调用jwLogout', logoutCalls, 1);
+    eq('P1-3 恢复过程未靠解除jwRefreshBlocked', global.jwRefreshBlocked, true);
+  }
+
+  // 4 清理成功且 pending 消失：恢复正常登录
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    global.jwRefreshBlocked = true;
+    applyJwStartupAuth(pendingState);
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwLogin') return Promise.resolve({ ok: true });
+      return Promise.resolve({});
+    };
+    await recoverJwLogout();
+    eq('P1-4 清理成功后仍停在登录页', els['jw-login'].style.display + ':' + els['jw-result'].style.display, 'block:none');
+    eq('P1-4 清理成功后恢复入口隐藏', els['jw-recover-wrap'].style.display, 'none');
+    eq('P1-4 清理成功后不展示旧课表', els['jw-result'].style.display, 'none');
+    eq('P1-4 清理成功后错误清空', els['jw-error'].textContent, '');
+    els['jw-user'].value = '2026001'; els['jw-pass'].value = 'pw';
+    await loginJw();
+    eq('P1-4 清理成功后可正常登录', nativeCalls.includes('jwLogin') && els['jw-result'].style.display, 'block');
+  }
+
+  // 5 清理失败：不开放登录结果页，允许再次清理
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    applyJwStartupAuth(pendingState);
+    let logoutCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') { logoutCalls++; return Promise.reject(new Error('凭证清理未完成，重启后需重新登录')); }
+      if (fn === 'getState') return Promise.resolve(pendingState);
+      if (fn === 'jwLogin') return Promise.reject(new Error('旧凭证清理未确认，请先退出后重试'));
+      return Promise.resolve({});
+    };
+    await recoverJwLogout();
+    eq('P1-5 清理失败停留登录页', els['jw-login'].style.display + ':' + els['jw-result'].style.display, 'block:none');
+    eq('P1-5 清理失败显示明确原因', els['jw-error'].textContent.includes('退出清理失败') && els['jw-error'].textContent.includes('凭证清理未完成'), true);
+    eq('P1-5 清理失败恢复入口仍可重试', els['jw-recover-wrap'].style.display, 'flex');
+    els['jw-user'].value = '2026001'; els['jw-pass'].value = 'pw';
+    await loginJw();
+    eq('P1-5 清理失败不开放结果页', els['jw-result'].style.display, 'none');
+    eq('P1-5 清理失败登录仍被原生拒绝', els['jw-error'].textContent.includes('旧凭证清理未确认'), true);
+    await recoverJwLogout();
+    eq('P1-5 失败后允许再次清理', logoutCalls, 2);
+  }
+
+  // 5b jwLogout 成功但 pending 仍在：不得恢复登录
+  resetEnv();
+  {
+    applyJwStartupAuth(pendingState);
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
+      if (fn === 'getState') return Promise.resolve(pendingState);
+      return Promise.resolve({});
+    };
+    await recoverJwLogout();
+    eq('P1-5b 成功回报但pending仍在不开放结果页', els['jw-result'].style.display, 'none');
+    eq('P1-5b pending仍在显示明确原因', els['jw-error'].textContent.includes('原生 pending 仍在'), true);
+    eq('P1-5b pending仍在可再次清理', els['jw-recover-wrap'].style.display, 'flex');
+  }
+
+  // 6 清理期间重复点击只产生一次有效调用
+  resetEnv();
+  {
+    applyJwStartupAuth(pendingState);
+    const d = defer();
+    let logoutCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') { logoutCalls++; return d.p; }
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      return Promise.resolve({});
+    };
+    const p1 = recoverJwLogout();
+    const p2 = recoverJwLogout();
+    const p3 = recoverJwLogout();
+    eq('P1-6 清理中重复点击尚未完成首次调用', logoutCalls, 1);
+    d.r({ ok: true });
+    await Promise.all([p1, p2, p3]);
+    eq('P1-6 清理期间重复点击只一次jwLogout', logoutCalls, 1);
+  }
+
+  // 7 清理成功后重新登录：正常登录和退出可用
+  resetEnv();
+  {
+    applyJwStartupAuth(pendingState);
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwLogin') return Promise.resolve({ ok: true });
+      return Promise.resolve({});
+    };
+    await recoverJwLogout();
+    els['jw-user'].value = '2026001'; els['jw-pass'].value = 'pw';
+    await loginJw();
+    eq('P1-7 恢复后登录进入结果页', els['jw-result'].style.display + ':' + els['jw-login'].style.display, 'block:none');
+    eq('P1-7 登录成功解除刷新门控', global.jwRefreshBlocked, false);
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      return Promise.resolve({});
+    };
+    await logoutJw();
+    eq('P1-7 正常退出回到登录页', els['jw-login'].style.display + ':' + els['jw-result'].style.display, 'block:none');
+    eq('P1-7 正常退出后门控保持关闭', global.jwRefreshBlocked, true);
+  }
+
+  // 8 正常结果页重复点击退出：旧防抖仍有效
+  resetEnv();
+  {
+    els['jw-login'].style.display = 'none';
+    els['jw-result'].style.display = 'block';
+    global.jwRefreshBlocked = false;
+    global.jwLastNativeState = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true };
+    const d = defer();
+    let logoutCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') { logoutCalls++; return d.p; }
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      return Promise.resolve({});
+    };
+    const first = logoutJw();
+    const second = logoutJw();
+    eq('P1-8 普通退出首次已关门控', global.jwRefreshBlocked, true);
+    d.r({ ok: true });
+    await Promise.all([first, second]);
+    eq('P1-8 普通退出重复点击只一次jwLogout', logoutCalls, 1);
+  }
+
+  // 9 仅有 JS 意图、没有原生 pending：按真实业务状态处理
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    mem.cache_jw_kb = { owner: '2026001', courses: [{ name: '旧课表' }] };
+    const jsOnlyClean = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwUser: '', jwSessionReady: false };
+    applyJwStartupAuth(jsOnlyClean);
+    eq('P1-9 仅JS意图不把原生pending当成仍在', global.jwLastNativeState.jwLogoutPending, false);
+    eq('P1-9 仅JS意图且原生已清理不显示恢复入口', els['jw-recover-wrap'].style.display, 'none');
+    eq('P1-9 仅JS意图仍隐藏结果区避免旧课表', els['jw-result'].style.display, 'none');
+    let loginCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogin') { loginCalls++; return Promise.resolve({ ok: true }); }
+      return Promise.resolve(jsOnlyClean);
+    };
+    els['jw-user'].value = '2026001'; els['jw-pass'].value = 'pw';
+    await loginJw();
+    eq('P1-9 原生已清理时允许登录', els['jw-result'].style.display, 'block');
+    eq('P1-9 登录请求确实调用一次', loginCalls, 1);
+    eq('P1-9 登录成功后解除jwRefreshBlocked', global.jwRefreshBlocked, false);
+    eq('P1-9 登录成功后恢复按钮隐藏', els['jw-recover-wrap'].style.display, 'none');
+    eq('P1-9 登录成功后不重新显示旧课表缓存', mem.cache_jw_kb === undefined, true);
+  }
+  resetEnv();
+  {
+    mem.jw_logout_pending = { at: 1 };
+    const jsOnlyCredsRemain = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwUser: '2026001', jwSessionReady: false };
+    applyJwStartupAuth(jsOnlyCredsRemain);
+    eq('P1-9 仅JS意图但原生凭证仍在需要恢复清理', els['jw-recover-wrap'].style.display, 'flex');
+    eq('P1-9 凭证仍在时不展示结果区', els['jw-result'].style.display, 'none');
+    let logoutCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'jwLogout') { logoutCalls++; return Promise.resolve({ ok: true }); }
+      if (fn === 'getState') return Promise.resolve(cleanState);
+      return Promise.resolve({});
+    };
+    await recoverJwLogout();
+    eq('P1-9 凭证残留时恢复退出调用原生jwLogout', logoutCalls, 1);
+    eq('P1-9 恢复后以原生getState确认pending消失', global.jwLastNativeState.jwLogoutPending, false);
+    // 既定语义：JS 退出意图保留到下一次登录成功，恢复成功本身不删除它
+    eq('P1-9 恢复成功后JS退出意图仍保留到下次登录成功', !!mem.jw_logout_pending, true);
+    applyJwStartupAuth(cleanState);
+    eq('P1-9 残留JS意图在下次启动不重新显示恢复入口', els['jw-recover-wrap'].style.display, 'none');
+    eq('P1-9 残留JS意图在下次启动仍不展示旧课表', els['jw-result'].style.display, 'none');
+  }
+})());
+
+// --- 水电：错误横幅生命周期与登录失败反馈 ---
+const __prevAsyncTestsWater = (global.__asyncTests || []).slice();
+global.__asyncTests.push((async () => {
+  await Promise.all(__prevAsyncTestsWater);
+  const defer = () => { let r, j; const p = new Promise((res, rej) => { r = res; j = rej; }); return { p, r, j }; };
+  const mkEl = (text) => {
+    const classes = new Set();
+    return {
+      style: { display: 'block' }, innerHTML: '', textContent: text || '', value: '', checked: true,
+      disabled: false, dataset: {},
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+    };
+  };
+  let els = {}, mem = {}, waterRenders = [], nativeHandler = async () => ({});
+  const resetEnv = () => {
+    els = {}; mem = {}; waterRenders = [];
+    global.$ = id => els[id] || (els[id] = mkEl(''));
+    ['sd-refresh','sd-login-btn','sd-user','sd-pass','sd-remember','sd-error','sd-error2','water-result','water-login','history-card',
+     'rooms','water-meta'].forEach(id => { els[id] = mkEl(''); });
+    els['sd-error'].style.display = 'none';
+    els['sd-error2'].style.display = 'none';
+    els['water-login'].style.display = 'block';
+    els['water-result'].style.display = 'none';
+    els['sd-login-btn'].textContent = '登录并查余额';
+    global.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; }, del: k => { delete mem[k]; } };
+    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10 };
+    global.totalOf = rooms => (rooms || []).reduce((a, r) => a + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
+    global.notifyOnce = () => {};
+    global.setWaterStatus = (ok, msg) => { mem.status_water = { ok, msg, at: Date.now() }; };
+    global.renderWater = (rooms, fromCache) => {
+      waterRenders.push({ rooms, fromCache, owner: global.sdSess.owner });
+      els['water-result'].style.display = 'block';
+      els['water-login'].style.display = 'none';
+      els['rooms'].innerHTML = 'BAL:' + ((rooms[0] && rooms[0].meterBalance) || '');
+    };
+    global.renderHome = () => {};
+    global.renderHistory = () => { els['history-card'].style.display = 'block'; };
+    global.notifyCalls = [];
+    global.notifyOnce = (kind, id, title, body) => { global.notifyCalls.push({ kind, id, title, body }); };
+    global.Native = { requestNotifyPermission: () => {}, notify: (id, title, body) => { global.notifyCalls.push({ id, title, body }); } };
+    global.callNative = (...args) => nativeHandler(...args);
+    global.sdSess = { owner: 'A', epoch: 1, switchOwner: '', switchEpoch: 0, nextEpoch: 1, switchRefs: 0 };
+    global.ywtbSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    global.sdLogoutState = { pending: false, gen: 0 };
+    global.sdDisplayBlocked = false;
+    global.sdBlockEpoch = 0;
+    global.sdSyncGen = 0;
+    global.reqSeq = { sd: 0, conduct: 0, hygiene: 0, academic: 0 };
+    global.refreshing = false; global.lastRefreshAt = 0; global.sdRefreshSeq = 0;
+    global.sdLoginOp = null; global.sdLoginOpSeq = 0; global.sdAuthPendingHold = false;
+    global.bindSettings = () => {};
+    global.rememberJwNativeState = () => {};
+    global.applyJwStartupAuth = () => false;
+    global.renderConduct = () => {};
+    global.refreshJw = async () => {};
+    global.pushBgSync = () => {};
+    global.pushWidget = () => {};
+  };
+  eval(extract('setBtnLoading'));
+  eval(extract('showError'));
+  eval(extract('clearSdBanners'));
+  eval(extract('sdLoginFailReason'));
+  eval(extract('restoreSdLoginBtn'));
+  eval(extract('sdLoginOpActive'));
+  eval(extract('sdLoginOpIs'));
+  eval(extract('beginSdLoginOp'));
+  eval(extract('markSdLoginNativeIssued'));
+  eval(extract('endSdLoginOp'));
+  eval(extract('restoreSdLoginBtnForOp'));
+  eval(extract('sdNotePending'));
+  eval(extract('sdRefreshBlockedByLogin'));
+  eval(extract('sdWaterWriteAllowed'));
+  eval('async ' + extract('sdConfirmNativeOwner'));
+  eval('async ' + extract('sdReconcilePendingAfterLogin'));
+  eval(extract('applySdStartupBanners'));
+  eval(extract('captureSdStartup'));
+  eval(extract('sdStartupStale'));
+  eval(extract('applySdStartup'));
+  eval('async ' + extract('bootApp'));
+  eval(extract('releaseSdRefresh')); global.releaseSdRefresh = releaseSdRefresh;
+  eval(extract('establishSd')); global.establishSd = establishSd;
+  eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
+  eval('async ' + extract('refreshWater'));
+  eval('async ' + extract('loginShuidian'));
+  eval(extract('onNetworkOnline'));
+  eval('async ' + extract('logoutShuidian'));
+  eval('async ' + extract('runLogoutExclusive'));
+  eval(extract('displaySuppressed'));
+  eval(extract('cacheVisible'));
+  eval(extract('applySyncResult'));
+  eval(extract('applySyncFailure'));
+  eval('async ' + extract('coordinateSync'));
+  eval('async ' + extract('syncLoginStates'));
+  eval(extract('rememberJwNativeState'));
+  eval(extract('updateJwRecoverUi'));
+  eval(extract('jwLogoutPending'));
+  eval(extract('jwGateAfter'));
+  global.jwRefreshBlocked = false;
+  global.jwLastNativeState = null;
+  global.renderLxtBalance = () => {};
+  global.settings.autoRefresh = true;
+
+  const loginOk = (user, bal) => {
+    els['sd-user'].value = user; els['sd-pass'].value = 'ok';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.resolve({ rooms: [{ meterBalance: bal }] }) : Promise.resolve({});
+    return loginShuidian();
+  };
+
+  // 1 A 刷新失败后切到 B：A 的失败横幅消失
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    nativeHandler = () => Promise.reject(new Error('网络断开'));
+    global.lastRefreshAt = 0; global.refreshing = false;
+    await refreshWater(false);
+    eq('W1 输入:A刷新失败后sd-error2有A失败文案', els['sd-error2'].textContent.includes('网络断开'), true);
+    const dB = defer();
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'pwB';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? dB.p : Promise.resolve({});
+    const pB = loginShuidian();
+    eq('W1 预期:切到B开始后A失败横幅消失', els['sd-error2'].textContent + ':' + els['sd-error'].textContent, ':');
+    dB.j(new Error('B密码错误'));
+    await pB;
+    eq('W1 实际:切到B后A失败横幅不再保留', els['sd-error2'].textContent.includes('网络断开'), false);
+  }
+
+  // 2 A 刷新失败后退出：横幅清空
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    nativeHandler = () => Promise.reject(new Error('网络断开'));
+    global.lastRefreshAt = 0; global.refreshing = false;
+    await refreshWater(false);
+    eq('W2 输入:退出前sd-error2仍显示A刷新失败', els['sd-error2'].style.display + ':' + els['sd-error2'].textContent.includes('网络断开'), 'block:true');
+    nativeHandler = () => Promise.resolve({});
+    await logoutShuidian();
+    eq('W2 预期/实际:退出后sd-error与sd-error2均清空', els['sd-error'].textContent + ':' + els['sd-error2'].textContent + ':' + els['sd-error'].style.display + ':' + els['sd-error2'].style.display, '::none:none');
+  }
+
+  // 3 B 登录成功：A 的旧失败横幅不再显示
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    nativeHandler = () => Promise.reject(new Error('网络断开'));
+    global.lastRefreshAt = 0; global.refreshing = false;
+    await refreshWater(false);
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'okB';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.resolve({ rooms: [{ meterBalance: 30 }] }) : Promise.resolve({});
+    await loginShuidian();
+    eq('W3 预期/实际:B登录成功后A旧失败横幅不再显示', els['sd-error2'].textContent.includes('网络断开') + ':' + els['sd-error'].textContent + ':' + global.sdSess.owner, 'false::B');
+  }
+
+  // 4 登录成功经 onWaterFresh 清除 #sd-error2
+  resetEnv();
+  {
+    els['sd-error2'].textContent = '刷新失败，显示的是缓存：旧错误';
+    els['sd-error2'].style.display = 'block';
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    await loginOk('A', 66);
+    eq('W4 预期/实际:登录成功经onWaterFresh清除sd-error2', els['sd-error2'].textContent + ':' + els['sd-error2'].style.display, ':none');
+    const freshSrc = extract('onWaterFresh');
+    eq('W4 onWaterFresh成功路径清除sd-error2', freshSrc.includes("showError($('sd-error2'), '')"), true);
+  }
+
+  // 5 当前有效登录密码错误：#sd-error 显示真实原因（含退出后路径）
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    nativeHandler = () => Promise.resolve({});
+    await logoutShuidian();
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('水电登录失败：账号或密码不对')) : Promise.resolve({});
+    await loginShuidian();
+    eq('W5 预期/实际:退出后错误密码登录页显示真实原因', els['water-login'].style.display + ':' + els['sd-error'].style.display + ':' + els['sd-error'].textContent.includes('账号或密码不对'), 'block:block:true');
+    eq('W5 退出后错误密码不回显旧余额', els['water-result'].style.display + ':' + waterRenders.filter(x => x.fromCache).length, 'none:0');
+  }
+
+  // 5b 原生未返回错误原因
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('')) : Promise.resolve({});
+    await loginShuidian();
+    eq('W5b 预期/实际:无错误详情时显示固定文案', els['sd-error'].textContent, '登录失败，未收到有效错误详情');
+    eq('W5b 无错误详情时横幅可见', els['sd-error'].style.display, 'block');
+  }
+
+  // 6 登录失败且无缓存：不显示旧余额
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('密码错误')) : Promise.resolve({});
+    waterRenders = [];
+    await loginShuidian();
+    eq('W6 预期/实际:无缓存登录失败不显示旧余额', waterRenders.length + ':' + els['water-result'].style.display + ':' + (els['rooms'].innerHTML || ''), '0:none:');
+    eq('W6 无缓存登录失败仍显示真实原因', els['sd-error'].textContent.includes('密码错误'), true);
+  }
+
+  // 7 阻断期间有旧缓存的登录失败：不回显缓存
+  resetEnv();
+  {
+    mem.cache_water = { rooms: [{ meterBalance: 88 }], updatedAt: 1000, owner: 'A' };
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    global.sdDisplayBlocked = true; global.sdBlockEpoch = 1;
+    els['water-result'].style.display = 'none';
+    els['water-login'].style.display = 'block';
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrongA';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('密码错误')) : Promise.resolve({});
+    waterRenders = [];
+    await loginShuidian();
+    eq('W7 预期/实际:阻断且有旧缓存时登录失败不回显缓存', waterRenders.length + ':' + els['water-result'].style.display + ':' + global.sdDisplayBlocked, '0:none:true');
+    eq('W7 阻断登录失败显示真实原因', els['sd-error'].textContent.includes('密码错误') && els['water-login'].style.display === 'block', true);
+    eq('W7 阻断登录失败旧缓存仍保留但不展示', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:88');
+  }
+
+  // 8 账号已切换后旧登录请求失败：不得覆盖新账号错误
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    const dOld = defer();
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrongA';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? dOld.p : Promise.resolve({});
+    const pOld = loginShuidian();
+    const dB = defer();
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'wrongB';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? dB.p : Promise.resolve({});
+    const pB = loginShuidian();
+    dB.j(new Error('B真实失败原因'));
+    await pB;
+    eq('W8 输入:新账号B失败后显示B的错误', els['sd-error'].textContent.includes('B真实失败原因'), true);
+    dOld.j(new Error('A旧请求失败原因'));
+    await pOld;
+    eq('W8 预期/实际:旧登录失败不覆盖新账号错误', els['sd-error'].textContent.includes('B真实失败原因') && !els['sd-error'].textContent.includes('A旧请求失败原因'), true);
+  }
+
+  // 9 连续点击登录：旧请求 finally 不得清掉更新的按钮或错误状态
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    const d1 = defer(), d2 = defer();
+    let calls = 0;
+    nativeHandler = (fn) => {
+      if (fn !== 'shuidianLogin') return Promise.resolve({});
+      calls++;
+      return calls === 1 ? d1.p : d2.p;
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    const p1 = loginShuidian();
+    const p2 = loginShuidian();
+    const secondEpoch = global.sdSess.switchEpoch;
+    const secondSeq = global.reqSeq.sd;
+    const ownerAfterSecond = global.sdSess.owner;
+    const epochAfterSecond = global.sdSess.epoch;
+    eq('W9 第二次请求发出后记录epoch', secondEpoch > 0, true);
+    eq('W9 第二次请求发出后记录请求序号', secondSeq, 2);
+    eq('W9 输入:第二次登录进行中按钮保持loading', els['sd-login-btn'].disabled && els['sd-login-btn'].classList.contains('loading'), true);
+    d1.j(new Error('第一次失败'));
+    await p1;
+    eq('W9 第一次失败后第二次请求仍然有效', sessValid({ owner: 'A', epoch: secondEpoch, seq: secondSeq }, global.sdSess, global.reqSeq.sd), true);
+    eq('W9 预期:旧请求结束后新请求按钮仍loading', els['sd-login-btn'].disabled + ':' + els['sd-login-btn'].textContent, 'true:登录中…');
+    eq('W9 旧请求结束后不提前写出过期错误', els['sd-error'].textContent.includes('第一次失败'), false);
+    eq('W9 第一次请求没有写入错误', els['sd-error'].textContent, '');
+    eq('W9 旧请求不得修改新请求的会话owner', global.sdSess.owner, ownerAfterSecond);
+    eq('W9 旧请求不得修改新请求的会话epoch', global.sdSess.epoch, epochAfterSecond);
+    eq('W9 旧请求不得改掉第二次请求序号', global.reqSeq.sd, secondSeq);
+    d2.j(new Error('第二次真实失败'));
+    await p2;
+    eq('W9 实际:新请求失败显示新错误且按钮恢复', els['sd-error'].textContent.includes('第二次真实失败') + ':' + els['sd-login-btn'].disabled + ':' + els['sd-login-btn'].textContent, 'true:false:登录并查余额');
+    eq('W9 第二次失败后按钮loading class恢复', els['sd-login-btn'].classList.contains('loading'), false);
+    eq('W9 第二次失败后会话仍未被旧请求改写', global.sdSess.owner + ':' + global.sdSess.epoch, ownerAfterSecond + ':' + epochAfterSecond);
+  }
+
+  // 10 冷启动：必须跑生产 bootApp，检查真实展示与会话结果
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    els['sd-error'].textContent = '上一进程登录失败';
+    els['sd-error'].style.display = 'block';
+    els['sd-error2'].textContent = '刷新失败，显示的是缓存：上一进程';
+    els['sd-error2'].style.display = 'block';
+    mem.status_water = { ok: false, msg: '上一进程失败', at: 1 };
+    mem.cache_water = { rooms: [{ meterBalance: 88 }], updatedAt: 1000, owner: 'A' };
+    nativeHandler = (fn) => fn === 'getState'
+      ? Promise.resolve({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false, sdSessionReady: false, sdLocal: false, ywtbUser: '' })
+      : Promise.resolve({});
+    waterRenders = [];
+    await bootApp();
+    eq('W10 预期/实际:冷启动不恢复上一进程临时错误横幅', els['sd-error'].textContent + ':' + els['sd-error2'].textContent + ':' + els['sd-error'].style.display + ':' + els['sd-error2'].style.display, '::none:none');
+    eq('W10 普通冷启动确认owner后可展示同账号缓存', global.sdSess.owner + ':' + (waterRenders.length > 0) + ':' + els['water-result'].style.display, 'A:true:block');
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    mem.cache_water = { rooms: [{ meterBalance: 88 }], updatedAt: 1000, owner: 'A' };
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    nativeHandler = (fn) => fn === 'getState'
+      ? Promise.resolve({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: true, sdSessionReady: false, sdLocal: true, ywtbUser: '' })
+      : Promise.resolve({});
+    waterRenders = [];
+    await bootApp();
+    eq('W10 pending冷启动不得把旧owner写成有效owner', global.sdSess.owner, '');
+    eq('W10 pending冷启动不得仅凭shuidianLoggedIn展示缓存', waterRenders.length + ':' + els['water-result'].style.display + ':' + els['water-login'].style.display, '0:none:block');
+    eq('W10 pending冷启动旧缓存内容保持隔离保留', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:88');
+    eq('W10 pending冷启动登录态未建立', global.sdSess.owner + ':' + global.sdDisplayBlocked, ':true');
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    mem.cache_water = { rooms: [{ meterBalance: 77 }], updatedAt: 1000, owner: 'A' };
+    nativeHandler = (fn) => fn === 'getState' ? Promise.reject(new Error('native getState failed')) : Promise.resolve({});
+    waterRenders = [];
+    await bootApp();
+    eq('W10 原生状态读取失败不得写入owner', global.sdSess.owner, '');
+    eq('W10 原生状态读取失败不能误开放旧缓存', waterRenders.length + ':' + els['water-result'].style.display, '0:none');
+    eq('W10 原生状态读取失败旧缓存仍保留', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:77');
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    mem.cache_water = { rooms: [{ meterBalance: 10 }], updatedAt: 1000, owner: 'OLD' };
+    const dState = defer();
+    let bootStateCalls = 0;
+    nativeHandler = (fn, user) => {
+      if (fn === 'getState') {
+        bootStateCalls++;
+        if (bootStateCalls === 1) return dState.p;
+        return Promise.resolve({ shuidianUser: 'NEW', shuidianLoggedIn: true, sdAuthPending: false, sdSessionReady: true, sdLocal: true, ywtbUser: '' });
+      }
+      if (fn === 'shuidianLogin') return Promise.resolve({ rooms: [{ meterBalance: 55 }] });
+      return Promise.resolve({});
+    };
+    waterRenders = [];
+    const bootP = bootApp();
+    els['sd-user'].value = 'NEW'; els['sd-pass'].value = 'ok';
+    await loginShuidian();
+    const ownerAfterLogin = global.sdSess.owner;
+    const epochAfterLogin = global.sdSess.epoch;
+    const cacheAfterLogin = JSON.stringify(mem.cache_water);
+    eq('W10 交错输入:启动期间登录成功', ownerAfterLogin + ':' + els['water-result'].style.display + ':' + (mem.cache_water && mem.cache_water.owner), 'NEW:block:NEW');
+    dState.r({ shuidianUser: 'OLD', shuidianLoggedIn: true, sdAuthPending: true, sdSessionReady: false, sdLocal: true, ywtbUser: '' });
+    await bootP;
+    eq('W10 启动期间登录成功后晚到pending不得改owner', global.sdSess.owner, ownerAfterLogin);
+    eq('W10 启动期间登录成功后晚到pending不得改epoch', global.sdSess.epoch, epochAfterLogin);
+    eq('W10 启动期间登录成功后晚到pending不得改缓存内容', JSON.stringify(mem.cache_water), cacheAfterLogin);
+    eq('W10 启动期间登录成功后结果区保持新登录展示', els['water-result'].style.display + ':' + els['water-login'].style.display, 'block:none');
+    eq('W10 启动期间登录成功后登录状态保持有效', global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + (mem.cache_water.rooms[0].meterBalance), 'NEW:false:55');
+    eq('W10 晚到pending不得把旧owner缓存展示出来', waterRenders.every(x => x.owner === 'NEW' && x.rooms[0].meterBalance === 55), true);
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    const dState = defer();
+    let bootStateCalls2 = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'getState') {
+        bootStateCalls2++;
+        if (bootStateCalls2 === 1) return dState.p;
+        return Promise.resolve({ shuidianUser: 'NEW', shuidianLoggedIn: true, sdAuthPending: false, sdSessionReady: true, sdLocal: true, ywtbUser: '' });
+      }
+      if (fn === 'shuidianLogin') return Promise.resolve({ rooms: [{ meterBalance: 41 }] });
+      return Promise.resolve({});
+    };
+    const bootP = bootApp();
+    els['sd-user'].value = 'NEW'; els['sd-pass'].value = 'ok';
+    await loginShuidian();
+    const ownerAfterLogin = global.sdSess.owner;
+    const epochAfterLogin = global.sdSess.epoch;
+    dState.r({ shuidianUser: 'OLD', shuidianLoggedIn: true, sdAuthPending: false, sdSessionReady: true, sdLocal: true, ywtbUser: '' });
+    await bootP;
+    eq('W10 晚到非pending旧getState也不得覆盖新登录owner', global.sdSess.owner, ownerAfterLogin);
+    eq('W10 晚到非pending旧getState也不得覆盖新登录epoch', global.sdSess.epoch, epochAfterLogin);
+    eq('W10 晚到旧getState后缓存仍属新登录', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'NEW:41');
+  }
+
+  // 当前有效请求正在展示的错误，不得被无关清理抹掉；过期成功回调不得产生副作用
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    mem.cache_water = { rooms: [{ meterBalance: 88 }], updatedAt: 1000, owner: 'A' };
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    mem.status_water = { ok: true, msg: '', at: 1 };
+    const cacheBefore = JSON.stringify(mem.cache_water);
+    const histBefore = JSON.stringify(mem.history_water);
+    const statusBefore = JSON.stringify(mem.status_water);
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('当前请求密码错误')) : Promise.resolve({});
+    waterRenders = [];
+    global.notifyCalls = [];
+    await loginShuidian();
+    eq('W6b 当前有效登录失败后错误仍在', els['sd-error'].textContent.includes('当前请求密码错误'), true);
+    const resultDisplayBefore = els['water-result'].style.display;
+    const loginDisplayBefore = els['water-login'].style.display;
+    const roomsBefore = els['rooms'].innerHTML;
+    onWaterFresh([{ meterBalance: 1 }], { owner: 'Z', epoch: 99, seq: 0, blockEpoch: 0, kind: 'refresh' });
+    eq('W6b 过期成功回调不得清掉当前有效错误', els['sd-error'].textContent.includes('当前请求密码错误'), true);
+    eq('W6b 过期成功回调不得修改cache_water', JSON.stringify(mem.cache_water), cacheBefore);
+    eq('W6b 过期成功回调不得修改history_water', JSON.stringify(mem.history_water), histBefore);
+    eq('W6b 过期成功回调不得修改status_water', JSON.stringify(mem.status_water), statusBefore);
+    eq('W6b 过期成功回调不得触发通知', global.notifyCalls.length, 0);
+    eq('W6b 过期成功回调不得触发页面展示', waterRenders.length + ':' + els['water-result'].style.display + ':' + els['water-login'].style.display + ':' + els['rooms'].innerHTML, '0:' + resultDisplayBefore + ':' + loginDisplayBefore + ':' + roomsBefore);
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    mem.cache_water = { rooms: [{ meterBalance: 12 }], updatedAt: 1000, owner: 'A' };
+    mem.history_water = [{ t: 1000, total: 12, owner: 'A' }];
+    mem.status_water = { ok: false, msg: '旧状态', at: 2 };
+    const dOld = defer();
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'ok-old';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? dOld.p : Promise.resolve({});
+    const pOld = loginShuidian();
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'wrong';
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.reject(new Error('当前请求密码错误')) : Promise.resolve({});
+    await loginShuidian();
+    eq('W6b 新请求失败后错误已展示', els['sd-error'].textContent.includes('当前请求密码错误'), true);
+    const cacheBefore = JSON.stringify(mem.cache_water);
+    const histBefore = JSON.stringify(mem.history_water);
+    const statusBefore = JSON.stringify(mem.status_water);
+    const ownerBefore = global.sdSess.owner;
+    const epochBefore = global.sdSess.epoch;
+    waterRenders = [];
+    global.notifyCalls = [];
+    dOld.r({ rooms: [{ meterBalance: 99 }] });
+    await pOld;
+    eq('W6b 过期登录成功回调不得清掉当前有效错误', els['sd-error'].textContent.includes('当前请求密码错误'), true);
+    eq('W6b 过期登录成功回调不得修改cache_water', JSON.stringify(mem.cache_water), cacheBefore);
+    eq('W6b 过期登录成功回调不得修改history_water', JSON.stringify(mem.history_water), histBefore);
+    eq('W6b 过期登录成功回调不得修改status_water', JSON.stringify(mem.status_water), statusBefore);
+    eq('W6b 过期登录成功回调不得改会话', global.sdSess.owner + ':' + global.sdSess.epoch, ownerBefore + ':' + epochBefore);
+    eq('W6b 过期登录成功回调不得触发通知或展示', global.notifyCalls.length + ':' + waterRenders.length, '0:0');
+  }
+
+  const snapStore = () => JSON.stringify({
+    cache: mem.cache_water === undefined ? null : mem.cache_water,
+    history: mem.history_water === undefined ? null : mem.history_water,
+    status: mem.status_water === undefined ? null : mem.status_water,
+  });
+  const btnState = () => (!!els['sd-login-btn'].disabled) + ':' + els['sd-login-btn'].classList.contains('loading') + ':' + els['sd-login-btn'].textContent;
+
+  // ===== P0 登录事务：切页 pending / 失败 / 并发登录 / 网络恢复 / 按钮终态 =====
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    const dLogin = defer();
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: true, ywtbUser: '', jwLogoutPending: false });
+      if (fn === 'lxtState') return Promise.resolve({ loggedIn: false });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'ok';
+    const pLogin = loginShuidian();
+    eq('P0 登录在途按钮loading', btnState(), 'true:true:登录中…');
+    const seqDuringLogin = global.reqSeq.sd;
+    await syncLoginStates();
+    eq('P0 切页getState pending不得推进登录序号', global.reqSeq.sd, seqDuringLogin);
+    eq('P0 切页pending期间按钮仍由当前登录持有', btnState(), 'true:true:登录中…');
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false, ywtbUser: '' });
+      if (fn === 'lxtState') return Promise.resolve({ loggedIn: false });
+      return Promise.resolve({});
+    };
+    dLogin.r({ rooms: [{ meterBalance: 42 }] });
+    await pLogin;
+    eq('P0 切页pending后登录成功按钮恢复', btnState(), 'false:false:登录并查余额');
+    eq('P0 切页pending后登录成功owner为A', global.sdSess.owner, 'A');
+    eq('P0 切页pending后登录成功缓存归属A', mem.cache_water && mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:42');
+    nativeHandler = (fn) => fn === 'shuidianLogin' ? Promise.resolve({ rooms: [{ meterBalance: 43 }] }) : Promise.resolve({ shuidianUser: 'A', sdAuthPending: false });
+    await loginShuidian();
+    eq('P0 登录结束后按钮可再次登录', mem.cache_water.rooms[0].meterBalance, 43);
+    eq('P0 再次登录后按钮恢复可用', btnState(), 'false:false:登录并查余额');
+  }
+
+  resetEnv();
+  {
+    global.sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+    const dLogin = defer();
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: '', shuidianLoggedIn: false, sdAuthPending: true, ywtbUser: '' });
+      if (fn === 'lxtState') return Promise.resolve({ loggedIn: false });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'bad';
+    const pLogin = loginShuidian();
+    await syncLoginStates();
+    dLogin.j(new Error('密码错误'));
+    await pLogin;
+    eq('P0 切页pending后登录失败按钮恢复', btnState(), 'false:false:登录并查余额');
+    eq('P0 切页pending后登录失败仍显示原因', els['sd-error'].textContent.includes('密码错误') || els['sd-error'].textContent.includes('登录失败'), true);
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    const dA = defer(), dB = defer();
+    let loginN = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return (++loginN === 1 ? dA.p : dB.p);
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: global.sdSess.owner || 'A', sdAuthPending: false, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'okA';
+    const pA = loginShuidian();
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'okB';
+    const pB = loginShuidian();
+    eq('P0 A在途再发B后按钮由B持有', btnState(), 'true:true:登录中…');
+    dA.r({ rooms: [{ meterBalance: 11 }] });
+    await pA;
+    eq('P0 A finally不得恢复B的按钮', btnState(), 'true:true:登录中…');
+    eq('P0 A过期成功不得把缓存写成A', mem.cache_water.owner, 'A');
+    dB.r({ rooms: [{ meterBalance: 22 }] });
+    await pB;
+    eq('P0 B结束后按钮恢复', btnState(), 'false:false:登录并查余额');
+    eq('P0 B成功后缓存归属B', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'B:22');
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    const dLogin = defer();
+    let balCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'shuidianBalance') { balCalls++; return Promise.resolve({ rooms: [{ meterBalance: 1 }] }); }
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', sdAuthPending: true, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'ok';
+    const pLogin = loginShuidian();
+    const before = snapStore();
+    onNetworkOnline();
+    eq('P0 登录在途网络恢复不得发起余额刷新', balCalls, 0);
+    eq('P0 登录在途网络恢复不得改缓存JSON', snapStore(), before);
+    dLogin.r({ rooms: [{ meterBalance: 88 }] });
+    await pLogin;
+    eq('P0 网络恢复交错后登录按钮恢复', btnState(), 'false:false:登录并查余额');
+  }
+
+  // ===== P1 登录切换与刷新并发：禁止错配写入 =====
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    const before = snapStore();
+    const dLogin = defer();
+    let balCalls = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'shuidianBalance') { balCalls++; return Promise.resolve({ rooms: [{ meterBalance: 30, houseNo: 'B-room' }] }); }
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'B', sdAuthPending: true, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'pwB';
+    const pLogin = loginShuidian();
+    await refreshWater(true);
+    await refreshWater(false);
+    onNetworkOnline();
+    eq('P1 A切B期间自动/手动/网络刷新都不得发起', balCalls, 0);
+    eq('P1 A切B期间缓存历史状态JSON不变', snapStore(), before);
+    dLogin.r({ rooms: [{ meterBalance: 30, houseNo: 'B-room' }] });
+    nativeHandler = (fn) => {
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'B', sdAuthPending: false, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    await pLogin;
+    eq('P1 B登录成功后缓存归属B', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'B:30');
+    eq('P1 B登录成功后历史不得出现owner A写入B余额', (mem.history_water || []).some(h => h.owner === 'A' && h.total === 30), false);
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    mem.status_water = { ok: true, msg: '', at: 1 };
+    const dRef = defer(), dLogin = defer();
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianBalance') return dRef.p;
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: global.sdSess.owner || 'A', sdAuthPending: !!global.sdLoginOp, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    const cacheBefore = JSON.stringify(mem.cache_water);
+    const histBefore = JSON.stringify(mem.history_water);
+    const statusBefore = JSON.stringify(mem.status_water);
+    const pRef = refreshWater(false);
+    eq('P1 旧A刷新已发出', global.refreshing, true);
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'pwB';
+    const pLogin = loginShuidian();
+    dLogin.r({ rooms: [{ meterBalance: 30, houseNo: 'B-room' }] });
+    await pLogin;
+    eq('P1 旧刷新未返回前B登录成功缓存属B', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'B:30');
+    dRef.r({ rooms: [{ meterBalance: 99, houseNo: 'B-after-A-refresh' }] });
+    await pRef;
+    eq('P1 旧A刷新晚到不得把B余额写入A', mem.cache_water.owner, 'B');
+    eq('P1 旧A刷新晚到不得改B缓存内容为错配余额', mem.cache_water.rooms[0].meterBalance, 30);
+    eq('P1 旧A刷新晚到history不得写入A名下的B余额', (mem.history_water || []).some(h => h.owner === 'A' && h.total === 99), false);
+    eq('P1 旧刷新发出前A缓存JSON基线仍可核对', cacheBefore.includes('"owner":"A"') && histBefore.includes('"owner":"A"') && statusBefore.includes('"ok":true'), true);
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    const dLogin = defer(), dRef = defer();
+    let nativeOrder = [];
+    nativeHandler = (fn) => {
+      nativeOrder.push(fn);
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'shuidianBalance') return dRef.p;
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'B', sdAuthPending: false, shuidianLoggedIn: true });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'pwB';
+    const pLogin = loginShuidian();
+    const refreshP = refreshWater(false);
+    eq('P1 登录B后刷新请求不得进入原生队列', nativeOrder.includes('shuidianBalance'), false);
+    dLogin.r({ rooms: [{ meterBalance: 30 }] });
+    await pLogin;
+    await refreshP;
+    // 模拟：若旧实现让刷新排在登录后，原生会先执行B登录再执行余额查询。即便回调带回B房间，也不得写入A。
+    const cacheBeforeStale = JSON.stringify(mem.cache_water);
+    const histBeforeStale = JSON.stringify(mem.history_water);
+    const statusBeforeStale = JSON.stringify(mem.status_water);
+    onWaterFresh([{ meterBalance: 30, houseNo: 'B-room' }], { owner: 'A', epoch: 1, seq: 1, blockEpoch: 0, kind: 'refresh' });
+    onWaterFail(new Error('stale B balance'), false, { owner: 'A', epoch: 1, seq: 1, blockEpoch: 0, kind: 'refresh' });
+    eq('P1 过期成功回调不得改cache JSON', JSON.stringify(mem.cache_water), cacheBeforeStale);
+    eq('P1 过期成功回调不得改history JSON', JSON.stringify(mem.history_water), histBeforeStale);
+    eq('P1 过期失败回调不得改status JSON', JSON.stringify(mem.status_water), statusBeforeStale);
+    eq('P1 过期回调后owner仍为B', global.sdSess.owner + ':' + mem.cache_water.owner, 'B:B');
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    mem.status_water = { ok: true, msg: '', at: 1 };
+    const cacheBefore = JSON.stringify(mem.cache_water);
+    const histBefore = JSON.stringify(mem.history_water);
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return Promise.reject(new Error('B密码错误'));
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: true });
+      if (fn === 'shuidianBalance') return Promise.resolve({ rooms: [{ meterBalance: 30, houseNo: 'B-room' }] });
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'B'; els['sd-pass'].value = 'badB';
+    await loginShuidian();
+    eq('P1 登录B失败且pending仍在不得把缓存改成B', JSON.stringify(mem.cache_water), cacheBefore);
+    eq('P1 登录B失败且pending仍在历史仍属A且内容不变', JSON.stringify(mem.history_water), histBefore);
+    eq('P1 登录B失败后不得把未确认原生会话写成B', global.sdSess.owner, 'A');
+    eq('P1 登录B失败pending仍在不得展示旧缓存为已确认会话', global.sdDisplayBlocked + ':' + els['water-result'].style.display, 'true:none');
+    let balAfterFail = 0;
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianBalance') { balAfterFail++; return Promise.resolve({ rooms: [{ meterBalance: 30 }] }); }
+      if (fn === 'getState') return Promise.resolve({ shuidianUser: 'A', sdAuthPending: true });
+      return Promise.resolve({});
+    };
+    await refreshWater(false);
+    eq('P1 登录B失败pending仍在刷新不得发起', balAfterFail, 0);
+    eq('P1 登录B失败后缓存JSON仍为失败前A数据', JSON.stringify(mem.cache_water), cacheBefore);
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = [{ t: 1000, total: 88, owner: 'A' }];
+    mem.status_water = { ok: true, msg: '', at: 1 };
+    const cacheBefore = JSON.stringify(mem.cache_water);
+    const histBefore = JSON.stringify(mem.history_water);
+    const statusBefore = JSON.stringify(mem.status_water);
+    const ownerBefore = global.sdSess.owner;
+    onWaterFresh([{ meterBalance: 77, houseNo: 'B-room' }], { owner: 'A', epoch: 99, seq: 0, blockEpoch: 0, kind: 'refresh' });
+    onWaterFail(new Error('expired fail'), false, { owner: 'B', epoch: 99, seq: 0, blockEpoch: 0, kind: 'refresh' });
+    eq('P1 过期成功回调无cache副作用', JSON.stringify(mem.cache_water), cacheBefore);
+    eq('P1 过期成功回调无history副作用', JSON.stringify(mem.history_water), histBefore);
+    eq('P1 过期失败回调无status副作用', JSON.stringify(mem.status_water), statusBefore);
+    eq('P1 过期回调不得改会话owner', global.sdSess.owner, ownerBefore);
+  }
+
+  resetEnv();
+  {
+    applySyncResult({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: true, ywtbUser: '' }, { sd: false, yw: false });
+    eq('P1 无当前登录时pending必须fail-closed清owner', global.sdSess.owner, '');
+    eq('P1 无当前登录时pending阻断展示', global.sdDisplayBlocked, true);
+  }
+
+  const waitForReconcile = async (stateCallsRef) => {
+    for (let i = 0; i < 30 && stateCallsRef.n === 0; i++) await Promise.resolve();
+  };
+
+  // 登录成功后的 reconcile getState 窗口：同步不得把已确认会话永久藏住
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = mem.history_water || [{ t: 1, total: 88, owner: 'A' }];
+    const dLogin = defer(), dState = defer();
+    const stateCalls = { n: 0 };
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') { stateCalls.n++; return dState.p; }
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'ok';
+    const pLogin = loginShuidian();
+    dLogin.r({ rooms: [{ meterBalance: 90 }] });
+    await waitForReconcile(stateCalls);
+    eq('P0b 收尾窗口输入:登录操作仍在且结果已展示', (!!global.sdLoginOp) + ':' + global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + els['water-result'].style.display, 'true:A:false:block');
+    applySyncResult({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false, ywtbUser: '' }, { sd: false, yw: false });
+    eq('P0b 收尾窗口非pending同步会暂时隐藏结果区', global.sdDisplayBlocked + ':' + els['water-result'].style.display, 'true:none');
+    dState.r({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false });
+    await pLogin;
+    const cacheAfter = JSON.stringify(mem.cache_water);
+    const histAfter = JSON.stringify(mem.history_water);
+    const statusAfter = JSON.stringify(mem.status_water);
+    eq('P0b 非pending同步后登录确认不得永久阻断', global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + els['water-result'].style.display + ':' + els['water-login'].style.display, 'A:false:block:none');
+    eq('P0b 非pending同步后按钮恢复', btnState(), 'false:false:登录并查余额');
+    eq('P0b 非pending同步后缓存仍属A', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:90');
+    applySyncResult({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false, ywtbUser: '' }, { sd: false, yw: false });
+    eq('P0b 后续非pending同步保持已确认展示', global.sdDisplayBlocked + ':' + els['water-result'].style.display + ':' + global.sdSess.owner, 'false:block:A');
+    eq('P0b 后续同步不得改cache JSON', JSON.stringify(mem.cache_water), cacheAfter);
+    eq('P0b 后续同步不得改history JSON', JSON.stringify(mem.history_water), histAfter);
+    eq('P0b 后续同步不得改status JSON', JSON.stringify(mem.status_water), statusAfter);
+    onWaterFresh([{ meterBalance: 1 }], { owner: 'Z', epoch: 99, seq: 0, blockEpoch: 0, kind: 'refresh' });
+    eq('P0b 过期成功回调不得改cache JSON', JSON.stringify(mem.cache_water), cacheAfter);
+    eq('P0b 过期成功回调不得改history JSON', JSON.stringify(mem.history_water), histAfter);
+    eq('P0b 过期成功回调不得改status JSON', JSON.stringify(mem.status_water), statusAfter);
+  }
+
+  resetEnv();
+  {
+    await loginOk('A', 88);
+    mem.history_water = mem.history_water || [{ t: 1, total: 88, owner: 'A' }];
+    const dLogin = defer(), dState = defer();
+    const stateCalls = { n: 0 };
+    nativeHandler = (fn) => {
+      if (fn === 'shuidianLogin') return dLogin.p;
+      if (fn === 'getState') { stateCalls.n++; return dState.p; }
+      return Promise.resolve({});
+    };
+    els['sd-user'].value = 'A'; els['sd-pass'].value = 'ok';
+    const pLogin = loginShuidian();
+    dLogin.r({ rooms: [{ meterBalance: 91 }] });
+    await waitForReconcile(stateCalls);
+    eq('P0b pending交错输入:登录操作仍在且结果已展示', (!!global.sdLoginOp) + ':' + global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + els['water-result'].style.display, 'true:A:false:block');
+    applySyncResult({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: true, ywtbUser: '' }, { sd: false, yw: false });
+    eq('P0b 收尾窗口pending同步暂时隐藏且不清owner', global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + els['water-result'].style.display, 'A:true:none');
+    dState.r({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false });
+    await pLogin;
+    const cacheAfter = JSON.stringify(mem.cache_water);
+    const histAfter = JSON.stringify(mem.history_water);
+    const statusAfter = JSON.stringify(mem.status_water);
+    eq('P0b pending同步后reconcile确认不得永久阻断', global.sdSess.owner + ':' + global.sdDisplayBlocked + ':' + global.sdAuthPendingHold + ':' + els['water-result'].style.display + ':' + els['water-login'].style.display, 'A:false:false:block:none');
+    eq('P0b pending交错后按钮恢复', btnState(), 'false:false:登录并查余额');
+    eq('P0b pending交错后缓存仍属A', mem.cache_water.owner + ':' + mem.cache_water.rooms[0].meterBalance, 'A:91');
+    applySyncResult({ shuidianUser: 'A', shuidianLoggedIn: true, sdAuthPending: false, ywtbUser: '' }, { sd: false, yw: false });
+    eq('P0b pending交错后后续同步保持已确认展示', global.sdDisplayBlocked + ':' + els['water-result'].style.display + ':' + global.sdSess.owner, 'false:block:A');
+    eq('P0b pending交错后cache JSON保持', JSON.stringify(mem.cache_water), cacheAfter);
+    eq('P0b pending交错后history JSON保持', JSON.stringify(mem.history_water), histAfter);
+    eq('P0b pending交错后status JSON保持', JSON.stringify(mem.status_water), statusAfter);
+    onWaterFail(new Error('stale'), false, { owner: 'A', epoch: 99, seq: 0, blockEpoch: 0, kind: 'refresh' });
+    eq('P0b 过期失败回调不得改status JSON', JSON.stringify(mem.status_water), statusAfter);
+    eq('P0b 过期失败回调不得改cache JSON', JSON.stringify(mem.cache_water), cacheAfter);
   }
 })());
 

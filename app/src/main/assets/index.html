@@ -185,6 +185,9 @@
         <div class="error" id="jw-error"></div>
         <button class="primary" id="jw-login-btn">登录并同步课表</button>
         <div class="actions"><button class="ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
+        <div class="actions" id="jw-recover-wrap" style="display:none">
+          <button class="ghost" id="jw-recover-logout">退出并清理旧凭证</button>
+        </div>
       </div>
     </div>
     <div id="jw-result" style="display:none">
@@ -475,24 +478,43 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
     if (!stale.sd) {
       if (st.sdAuthPending) {
-        sessInvalidate(sdSess); reqSeq.sd++;
-        if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
-        sdDisplayBlocked = true; sdBlockEpoch++;
+        sdNotePending(true);
+        // 无当前登录时 pending 必须 fail-closed 并清会话。
+        // 当前登录在途时，JS 看不到 pending txId，不能证明它是否由本次操作产生；
+        // 不得 sessInvalidate / 推进 reqSeq，否则会误杀当前登录。展示仍 fail-closed。
+        if (!sdLoginOpActive()) {
+          sessInvalidate(sdSess); reqSeq.sd++;
+          if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+          sdBlockEpoch++;
+        }
+        sdDisplayBlocked = true;
+        $('water-result').style.display = 'none';
+        $('history-card').style.display = 'none';
+        renderHome();
+      } else if (sdLoginOpActive()) {
+        // 登录在途：旧/新同步结果都不得改写当前登录会话或推进请求序号。
+        // 也不推进 sdBlockEpoch，否则当前登录成功会被 displaySuppressed 误杀。
+        sdNotePending(false);
+        sdDisplayBlocked = true;
         $('water-result').style.display = 'none';
         $('history-card').style.display = 'none';
         renderHome();
       } else {
+        sdNotePending(false);
         const sAct = syncActionWithPending(sdLogoutState.pending, syncOwnerAction(sdSess.owner, 'shuidianUser' in st, st.shuidianUser));
         if (sAct === 'invalidate') {
           sessInvalidate(sdSess); reqSeq.sd++;
           if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
           store.del('cache_water'); store.del('status_water');
+          clearSdBanners();
+          restoreSdLoginBtn();
           $('water-result').style.display = 'none';
           $('water-login').style.display = 'block';
           renderHome();
         } else if (sAct === 'establish') {
           establishSd(st.shuidianUser, ++sdSess.nextEpoch); reqSeq.sd++;
           if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+          clearSdBanners();
           $('water-result').style.display = 'none';
         } else if (sAct === 'hide') {
           sdDisplayBlocked = true; sdBlockEpoch++;
@@ -547,11 +569,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     try {
       const st = await coordinateSync(() => callNative('getState'));
       if (!st) return;
+      rememberJwNativeState(st);
       const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), st.jwLogoutPending);
       if (jwPending) jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
       const jwIn = !jwPending && (st.jwSessionReady || st.jwLocal);
       $('jw-login').style.display = jwIn ? 'none' : 'block';
       $('jw-result').style.display = jwIn ? 'block' : 'none';
+      updateJwRecoverUi();
     } catch(e) { /* coordinateSync 已按通道 fail-closed */ }
     try {
       const lx = await callNative('lxtState');
@@ -682,6 +706,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   function onWaterFresh(rooms, cap) {
     if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+    if (!sdWaterWriteAllowed(cap)) return;
     if (sdDisplayBlocked && cap.kind !== 'login') return;
     if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
     const rawPrev = store.get('cache_water', null);
@@ -710,10 +735,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         `当前总余额 ${total.toFixed(2)} 元，低于 ${settings.lowThreshold} 元阈值，记得充值`);
     }
     renderWater(rooms, false);
+    showError($('sd-error2'), '');
   }
 
   function onWaterFail(err, silent, cap) {
     if (cap && !sessValid(cap, sdSess, reqSeq.sd)) return;
+    if (cap && !sdWaterWriteAllowed(cap)) return;
     // P0：阻断期间任何失败回调（含同账号登录失败）都不得回显旧缓存；阻断仅由明确登录验证成功解除
     if (cap && sdDisplayBlocked) return;
     if (cap && displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
@@ -751,6 +778,151 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     el.textContent = msg || '';
     el.style.display = msg ? 'block' : 'none';
   }
+  function clearSdBanners() {
+    const a = $('sd-error'), b = $('sd-error2');
+    if (a) showError(a, '');
+    if (b) showError(b, '');
+  }
+  function sdLoginFailReason(err) {
+    const msg = (err && err.message != null) ? String(err.message).trim() : '';
+    return msg || '登录失败，未收到有效错误详情';
+  }
+  function restoreSdLoginBtn() {
+    const btn = $('sd-login-btn');
+    if (!btn) return;
+    btn.disabled = false;
+    if (btn.classList) btn.classList.remove('loading');
+    btn.textContent = '登录并查余额';
+  }
+  function sdLoginOpActive() {
+    return typeof sdLoginOp !== 'undefined' && !!(sdLoginOp && sdLoginOp.id);
+  }
+  function sdLoginOpIs(id) {
+    return sdLoginOpActive() && sdLoginOp.id === id;
+  }
+  function beginSdLoginOp(user) {
+    if (typeof sdLoginOpSeq === 'undefined') sdLoginOpSeq = 0;
+    const id = ++sdLoginOpSeq;
+    sdLoginOp = { id: id, user: user || '', nativeIssued: false };
+    return id;
+  }
+  function markSdLoginNativeIssued(id) {
+    if (sdLoginOpIs(id)) sdLoginOp.nativeIssued = true;
+  }
+  function endSdLoginOp(id) {
+    if (!sdLoginOpIs(id)) return false;
+    sdLoginOp = null;
+    return true;
+  }
+  function restoreSdLoginBtnForOp(id) {
+    if (!sdLoginOpIs(id)) return;
+    restoreSdLoginBtn();
+  }
+  function sdNotePending(pending) {
+    sdAuthPendingHold = !!pending;
+  }
+  function sdRefreshBlockedByLogin() {
+    if (sdLoginOpActive()) return true;
+    if (typeof sdAuthPendingHold !== 'undefined' && sdAuthPendingHold) return true;
+    return false;
+  }
+  // 写入 cache/history/status 前证明 cap 仍对应当前账号。登录在途时刷新结果一律拒绝。
+  function sdWaterWriteAllowed(cap) {
+    if (!cap) return false;
+    if (cap.kind !== 'login' && sdLoginOpActive()) return false;
+    if (cap.kind !== 'login' && typeof sdAuthPendingHold !== 'undefined' && sdAuthPendingHold) return false;
+    if (cap.owner && sdSess.owner && cap.owner !== sdSess.owner) return false;
+    if (cap.kind === 'login' && sdSess.owner && cap.owner !== sdSess.owner) return false;
+    return true;
+  }
+  // 余额查询结果不带账号。用 getState 的原生 owner/pending 证明仍归属 expectedOwner。
+  async function sdConfirmNativeOwner(expectedOwner) {
+    let st;
+    try { st = await callNative('getState'); }
+    catch (e) { return false; }
+    if (!st) return false;
+    sdNotePending(!!st.sdAuthPending);
+    if (st.sdAuthPending) return false;
+    if (!('shuidianUser' in st)) return false;
+    const nativeUser = st.shuidianUser || '';
+    if (!expectedOwner || nativeUser !== expectedOwner) return false;
+    if (sdSess.owner && sdSess.owner !== expectedOwner) return false;
+    if (sdLoginOpActive()) return false;
+    return true;
+  }
+  async function sdReconcilePendingAfterLogin() {
+    let st;
+    try { st = await callNative('getState'); }
+    catch (e) {
+      sdNotePending(true);
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none';
+      $('history-card').style.display = 'none';
+      $('water-login').style.display = 'block';
+      renderHome();
+      return true;
+    }
+    if (st && st.sdAuthPending) {
+      sdNotePending(true);
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none';
+      $('history-card').style.display = 'none';
+      $('water-login').style.display = 'block';
+      renderHome();
+      return true;
+    }
+    sdNotePending(false);
+    return false;
+  }
+  // 冷启动：错误横幅是当次进程临时 UI，不从上一进程恢复；确认归属变化后再清一次旧横幅
+  function applySdStartupBanners(prevOwner, nextOwner) {
+    clearSdBanners();
+    if ((prevOwner || '') !== (nextOwner || '')) clearSdBanners();
+  }
+  // 启动 getState 发出前拍快照。等待期间若登录/退出/刷新改过会话或请求序号，晚到结果视为过期。
+  function captureSdStartup() {
+    return { seq: reqSeq.sd, owner: sdSess.owner, epoch: sdSess.epoch };
+  }
+  function sdStartupStale(cap) {
+    if (!cap) return true;
+    if (cap.seq !== reqSeq.sd) return true;
+    if (cap.owner !== sdSess.owner || cap.epoch !== sdSess.epoch) return true;
+    if (sdSess.switchOwner) return true;
+    if (sdLogoutState && sdLogoutState.pending) return true;
+    if (sdLoginOpActive()) return true;
+    return false;
+  }
+  // 仅处理仍对应当前启动快照的水电结果。过期结果不得覆盖新登录，也不得清掉当前请求刚写出的错误。
+  function applySdStartup(state, cap, stateKnown) {
+    if (sdStartupStale(cap)) return false;
+    if (!stateKnown) {
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none';
+      $('history-card').style.display = 'none';
+      $('water-login').style.display = 'block';
+      applySdStartupBanners('', '');
+      return false;
+    }
+    if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
+    const prevSdOwner = sdSess.owner || ((store.get('cache_water', null) || {}).owner || '');
+    if (state.sdAuthPending) {
+      // pending：未经确认的旧 owner 不得当作有效 owner；此处不清会话，避免误伤启动窗口内的新登录（过期路径已在上方返回）
+      sdNotePending(true);
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none';
+      $('history-card').style.display = 'none';
+      $('water-login').style.display = 'block';
+      applySdStartupBanners(prevSdOwner, '');
+      renderHome();
+      return false;
+    }
+    sdNotePending(false);
+    if (state.shuidianUser && !state.sdAuthPending) { sdSess.owner = state.shuidianUser; sdSess.epoch = ++sdSess.nextEpoch; }
+    applySdStartupBanners(prevSdOwner, sdSess.owner);
+    const cache = store.get('cache_water', null);
+    if (!state.sdAuthPending && !sdDisplayBlocked && cacheVisible(cache, sdSess.owner) && state.shuidianLoggedIn) renderWater(cache.rooms, true);
+    return true;
+  }
 
   let refreshing = false, lastRefreshAt = 0, sdRefreshSeq = 0;
   function releaseSdRefresh(seq) {
@@ -762,6 +934,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   async function refreshWater(silent) {
     if (sdLogoutState.pending) return;
+    if (sdRefreshBlockedByLogin()) return;
     if (refreshing) return;
     if (silent && Date.now() - lastRefreshAt < 60000) return;
     refreshing = true; lastRefreshAt = Date.now();
@@ -770,6 +943,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     sdRefreshSeq = cap.seq;
     try {
       const res = await callNative('shuidianBalance');
+      if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+      if (sdLoginOpActive() || sdRefreshBlockedByLogin()) return;
+      // JS 序号不能证明原生 FIFO 里这次查询用的是哪个账号，必须再核 getState
+      if (!(await sdConfirmNativeOwner(cap.owner))) return;
       if (!sessValid(cap, sdSess, reqSeq.sd)) return;
       showError($('sd-error2'), '');
       onWaterFresh(res.rooms, cap);
@@ -791,30 +968,83 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
     // 开始切换账号：旧账号结果立即隐藏（数据保留），验证失败不回显旧缓存冒充新账号
     const switching = !!(sdSess.owner && user !== sdSess.owner);
-    if (switching) { $('water-result').style.display = 'none'; }
+    if (switching) { $('water-result').style.display = 'none'; clearSdBanners(); }
     releaseSdRefresh();
+    const opId = beginSdLoginOp(user);
+    // 登录一开始就作废已发出的旧刷新；按钮生命周期只跟 opId，不跟 reqSeq.sd
     const cap = sessCapture(sdSess, user, ++reqSeq.sd); cap.blockEpoch = sdBlockEpoch; cap.kind = 'login';
     try {
+      markSdLoginNativeIssued(opId);
       const res = await callNative('shuidianLogin', user, pass, $('sd-remember').checked);
       try { Native.requestNotifyPermission(); } catch(e) {}
-      if (!sessValid(cap, sdSess, reqSeq.sd)) return;
-      if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
+      if (!sessValid(cap, sdSess, reqSeq.sd)) {
+        await sdReconcilePendingAfterLogin();
+        return;
+      }
+      if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) {
+        await sdReconcilePendingAfterLogin();
+        return;
+      }
       establishSd(user, cap.epoch); sdDisplayBlocked = false;
+      sdNotePending(false);
+      clearSdBanners();
       onWaterFresh(res.rooms, cap);
+      const pendingLeft = await sdReconcilePendingAfterLogin();
+      // 收尾窗口里的同步可能再次隐藏已确认会话。只有本登录操作自己的成功确认可以恢复展示。
+      if (sdLoginOpIs(opId) && sessValid(cap, sdSess, reqSeq.sd) && sdSess.owner === user) {
+        if (pendingLeft || sdAuthPendingHold) {
+          // 登录回调成功但原生 pending 仍在：不得把会话当成已确认
+          sdDisplayBlocked = true;
+          $('water-result').style.display = 'none';
+          $('history-card').style.display = 'none';
+          $('water-login').style.display = 'block';
+        } else {
+          sdDisplayBlocked = false;
+          const cache = store.get('cache_water', null);
+          if (cacheVisible(cache, sdSess.owner)) renderWater(cache.rooms, false);
+          else if (res && res.rooms) renderWater(res.rooms, false);
+        }
+      } else if (pendingLeft || sdAuthPendingHold) {
+        sdDisplayBlocked = true;
+      }
     } catch (e) {
       const wasValid = sessValid(cap, sdSess, reqSeq.sd);
+      // 先展示当前有效请求的失败原因，再 sessSwitchFailed。
+      // 退出后 owner 为空，登录走 switch 事务；sessSwitchFailed 会清掉 switchOwner，
+      // 若随后 onWaterFail 再跑 sessValid，当前有效登录会被误判 stale，登录页错误被吞掉。
+      // 不放宽 sessValid：过期请求仍不得覆盖新账号错误。
+      if (wasValid) {
+        const reason = sdLoginFailReason(e);
+        if (switching) {
+          $('water-result').style.display = 'none';
+          $('water-login').style.display = 'block';
+          showError($('sd-error'), '新账号登录失败：' + reason + '（旧账号数据已保留，未切换）');
+        } else if (sdDisplayBlocked) {
+          // 阻断期间同账号登录失败：不回显旧缓存、不解除阻断；登录面板可能仍被此前 renderWater 隐藏，先显示登录面板再给出失败原因
+          $('water-result').style.display = 'none';
+          $('water-login').style.display = 'block';
+          showError($('sd-error'), '登录失败：' + reason);
+        } else if (!sdSess.owner) {
+          // 退出后或尚未建立会话：登录页必须展示真实原因，且不回显旧余额/旧历史
+          $('water-result').style.display = 'none';
+          $('water-login').style.display = 'block';
+          showError($('sd-error'), reason);
+        } else onWaterFail({ message: reason }, false, cap);
+      }
       sessSwitchFailed(sdSess, cap);
-      if (!wasValid) return;
-      if (switching) showError($('sd-error'), '新账号登录失败：' + e.message + '（旧账号数据已保留，未切换）');
-      else if (sdDisplayBlocked) {
-        // 阻断期间同账号登录失败：不回显旧缓存、不解除阻断；登录面板可能仍被此前 renderWater 隐藏，先显示登录面板再给出失败原因
+      const pendingLeft = await sdReconcilePendingAfterLogin();
+      if (pendingLeft && wasValid) {
+        // 登录失败但 pending 仍在：不得把旧 owner/旧缓存恢复成已确认会话
         $('water-result').style.display = 'none';
         $('water-login').style.display = 'block';
-        showError($('sd-error'), '登录失败：' + e.message);
+        $('history-card').style.display = 'none';
       }
-      else onWaterFail(e, false, cap);
     }
-    finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并查余额'; }
+    finally {
+      // 只有对应登录操作结束才恢复它负责的按钮；旧 finally 不得恢复新登录的按钮
+      restoreSdLoginBtnForOp(opId);
+      endSdLoginOp(opId);
+    }
   });
   $('sd-refresh').addEventListener('click', () => refreshWater(false));
   $('sd-logout').addEventListener('click', async function logoutShuidian() {
@@ -822,8 +1052,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (sdLogoutState.pending) return;
     sdSyncGen++;
     sessInvalidate(sdSess); reqSeq.sd++;
+    sdLoginOp = null;
+    sdNotePending(false);
     releaseSdRefresh();
     store.del('cache_water'); store.del('status_water');
+    clearSdBanners();
+    restoreSdLoginBtn();
     $('water-result').style.display = 'none';
     $('water-login').style.display = 'block';
     $('sd-pass').value = '';
@@ -842,11 +1076,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (kb && Date.now() - kb.updatedAt > 30 * 60000) refreshJw(true, ['kb']);
   });
   // 网络恢复自动同步
-  window.__networkOnline = () => {
+  function onNetworkOnline() {
     if (!settings.autoRefresh) return;
     refreshWater(true);
     if (jwCache('kb') || store.get('status_jw', null)) refreshJw(true);
-  };
+  }
+  window.__networkOnline = onNetworkOnline;
 
   // 考试日期标准化：只认白名单格式，认不出返回 null（不猜）
   function parseExamDate(s) {
@@ -1177,6 +1412,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 不因重启、读到旧凭证或 getState 返回旧用户而解除；仅新登录成功清除两处意图。
   function jwCanRefresh(logoutBlocked) { return !logoutBlocked; }
   function jwLogoutPending(jsIntent, nativePending) { return !!(jsIntent || nativePending); }
+  // 原生 pending 是否已消失：只信 getState 的 jwLogoutPending / persistenceUnconfirmed，
+  // 字段缺失不当成已清理；JS 意图 biz_jw_logout_pending 不能证明原生事务状态。
+  function jwNativeCleanupConfirmed(st) {
+    return !!(st && ('jwLogoutPending' in st) && ('persistenceUnconfirmed' in st)
+      && st.jwLogoutPending === false && st.persistenceUnconfirmed === false);
+  }
+  // 恢复退出入口：原生 pending / 持久化未确认必须显示；
+  // 仅有 JS 退出意图时，按原生真实状态决定——凭证仍在或原生状态未知才需要恢复清理，
+  // 不得把 JS 键当成原生 pending，也不得在未读原生状态时宣称原生已清理。
+  function jwRecoverLogoutNeeded(jsIntent, nativeState) {
+    if (!nativeState || !('jwLogoutPending' in nativeState)) return !!jsIntent;
+    if (nativeState.jwLogoutPending === true || nativeState.persistenceUnconfirmed === true) return true;
+    if (jsIntent && nativeState.jwLocal === true) return true;
+    return false;
+  }
   function jwGateAfter(event, blocked) {
     switch (event) {
       case 'logout-start':
@@ -1264,12 +1514,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   const sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
   const ywtbSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+  let sdLoginOpSeq = 0;
+  let sdLoginOp = null;
+  let sdAuthPendingHold = false;
   const acctGen = { jw: 0 };
   const reqSeq = { sd: 0, conduct: 0, hygiene: 0, academic: 0 };
   function establishSd(user, epoch) {
     if (sessEstablish(sdSess, user, epoch)) {
       if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
       store.del('cache_water'); store.del('status_water');
+      clearSdBanners();
       // history_water 保留带 owner 条目，靠 historyFor 隔离，不删除
     }
   }
@@ -1283,6 +1537,26 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   let jwOwner = store.get('jw_owner', '') || '';
   let jwRefreshBlocked = jwGateAfter(
     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
+  let jwLastNativeState = null;
+  let jwRecoverCleaning = false;
+  function rememberJwNativeState(st) {
+    if (st && ('jwLogoutPending' in st)) jwLastNativeState = st;
+  }
+  function updateJwRecoverUi() {
+    const wrap = $('jw-recover-wrap');
+    const btn = $('jw-recover-logout');
+    if (!wrap || !btn) return;
+    const show = jwRecoverLogoutNeeded(store.get('jw_logout_pending', null), jwLastNativeState);
+    wrap.style.display = show ? 'flex' : 'none';
+    if (!jwRecoverCleaning) {
+      btn.disabled = false;
+      btn.textContent = '退出并清理旧凭证';
+    }
+  }
+  function hideJwResultKeepLogin() {
+    $('jw-result').style.display = 'none';
+    $('jw-login').style.display = 'block';
+  }
   const jwCache = kind => {
     const c = store.get('cache_jw_' + kind, null);
     return jwCacheVisible(c, jwOwner) ? c : null;
@@ -1300,6 +1574,30 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       clearWidgetData();
     }
     if (user) { jwOwner = user; store.set('jw_owner', user); }
+  }
+  function applyJwStartupAuth(state) {
+    rememberJwNativeState(state);
+    const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), state.jwLogoutPending);
+    if (state.jwUser) $('jw-user').value = state.jwUser;
+    if (jwPending) {
+      jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
+      ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('cache_academic');
+      store.del('status_jw'); store.del('jw_status');
+      jwOwner = ''; store.del('jw_owner');
+      clearWidgetData();
+    } else if (state.jwUser) {
+      setJwOwner(state.jwUser);
+    }
+    if (!jwPending && (state.jwSessionReady || state.jwLocal)) {  // A7
+      $('jw-login').style.display = 'none';
+      $('jw-result').style.display = 'block';
+      JW_RENDER[jwTab]();
+    } else {
+      hideJwResultKeepLogin();
+    }
+    updateJwRecoverUi();
+    return jwPending;
   }
   function jwMeta(kind) {
     const c = jwCache(kind), st = (store.get('jw_status', {}) || {})[kind] || store.get('status_jw', null);
@@ -1782,6 +2080,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
       store.del('jw_logout_pending');  // 新登录成功才清除退出意图
       jwRefreshBlocked = jwGateAfter('login-success', jwRefreshBlocked);
+      jwLastNativeState = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true };
+      updateJwRecoverUi();
       try { Native.requestNotifyPermission(); } catch(e) {}
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
@@ -1798,6 +2098,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       setJwOwner('web-unverified');  // 未验证身份不污染可信 owner
       store.del('jw_logout_pending');  // 新登录成功才清除退出意图
       jwRefreshBlocked = jwGateAfter('login-success', jwRefreshBlocked);
+      jwLastNativeState = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true };
+      updateJwRecoverUi();
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
@@ -1826,9 +2128,76 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       $('jw-login').style.display = 'block';
       $('jw-pass').value = '';
       if (logoutError) showError($('jw-error'), '退出未完全成功：' + logoutError);
+      try {
+        const st = await callNative('getState');
+        rememberJwNativeState(st);
+      } catch (e) { /* 原生状态未知时，若仍有退出意图则保留恢复入口 */ }
+      updateJwRecoverUi();
       renderHome();
     }
   });
+  async function recoverJwLogout() {
+    // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
+    if (jwRecoverCleaning) return;
+    jwRecoverCleaning = true;
+    const btn = $('jw-recover-logout');
+    if (btn) { btn.disabled = true; btn.textContent = '清理中…'; }
+    store.set('jw_logout_pending', { at: Date.now() });
+    jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
+    invalidateJwRequests();
+    hideJwResultKeepLogin();
+    ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+    store.del('cache_academic');
+    store.del('status_jw'); store.del('jw_status');
+    jwOwner = ''; store.del('jw_owner');
+    clearWidgetData();
+    showError($('jw-error'), '');
+    let logoutError = '';
+    try { await callNative('jwLogout'); }
+    catch (e) { logoutError = e.message || '退出清理失败'; }
+    try {
+      if (logoutError) {
+        hideJwResultKeepLogin();
+        showError($('jw-error'), '退出清理失败：' + logoutError);
+        try {
+          const stFail = await callNative('getState');
+          rememberJwNativeState(stFail);
+        } catch (e) { jwLastNativeState = null; }
+        updateJwRecoverUi();
+        return;
+      }
+      let st = null;
+      try { st = await callNative('getState'); }
+      catch (e) {
+        jwLastNativeState = null;
+        hideJwResultKeepLogin();
+        showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
+        updateJwRecoverUi();
+        return;
+      }
+      rememberJwNativeState(st);
+      if (!jwNativeCleanupConfirmed(st)) {
+        hideJwResultKeepLogin();
+        const reason = (st && st.jwLogoutPending)
+          ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理'
+          : (st && st.persistenceUnconfirmed)
+            ? '凭证持久化未确认，请再次退出并清理'
+            : '原生清理结果无法确认，请再次退出并清理';
+        showError($('jw-error'), reason);
+        updateJwRecoverUi();
+        return;
+      }
+      hideJwResultKeepLogin();
+      showError($('jw-error'), '');
+      updateJwRecoverUi();
+    } finally {
+      jwRecoverCleaning = false;
+      if (btn) { btn.disabled = false; btn.textContent = '退出并清理旧凭证'; }
+      updateJwRecoverUi();
+      renderHome();
+    }
+  }
+  $('jw-recover-logout').addEventListener('click', () => recoverJwLogout());
 
 
   // ---------- 乐校通个人余额（只读） ----------
@@ -2034,43 +2403,28 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
 
   // ---------- 启动 ----------
-  (async () => {
+  async function bootApp() {
+    const sdBootCap = captureSdStartup();
     let state = { shuidianLoggedIn:false, shuidianUser:'', notifyGranted:false, version:'?' };
-    try { state = await callNative('getState'); } catch(e) {}
+    let jwNativeStateKnown = false;
+    try { state = await callNative('getState'); jwNativeStateKnown = true; } catch(e) {}
+    if (jwNativeStateKnown) rememberJwNativeState(state);
     bindSettings(state);
-    if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
-    // 阶段4：先初始化 owner（pending 时 fail-closed），再渲染个人缓存
-    if (state.shuidianUser && !state.sdAuthPending) { sdSess.owner = state.shuidianUser; sdSess.epoch = ++sdSess.nextEpoch; }
+    // 阶段4：先按启动快照确认水电归属（pending / 读失败 fail-closed），再渲染个人缓存
+    const sdStartupApplied = applySdStartup(state, sdBootCap, jwNativeStateKnown);
     if (state.ywtbUser) { ywtbSess.owner = state.ywtbUser; ywtbSess.epoch = ++ywtbSess.nextEpoch; }
-    const cache = store.get('cache_water', null);
-    if (cacheVisible(cache, sdSess.owner) && state.shuidianLoggedIn) renderWater(cache.rooms, true);
     // 跨重启退出意图：JS 意图或原生标记任一存在，门控关闭并补完 JS 侧清理，
     // 不因 getState 返回旧用户/旧凭证而恢复归属或自动刷新；仅新登录成功解除
-    const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), state.jwLogoutPending);
-    if (state.jwUser) $('jw-user').value = state.jwUser;
-    if (jwPending) {
-      jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
-      ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-      store.del('cache_academic');
-      store.del('status_jw'); store.del('jw_status');
-      jwOwner = ''; store.del('jw_owner');
-      clearWidgetData();
-    } else if (state.jwUser) {
-      setJwOwner(state.jwUser);
-    }
+    const jwPending = applyJwStartupAuth(state);
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
     if (cacheVisible(conductCache, ywtbSess.owner)) renderConduct(conductCache.records, true);
-    if (!jwPending && (state.jwSessionReady || state.jwLocal)) {  // A7
-      $('jw-login').style.display = 'none';
-      $('jw-result').style.display = 'block';
-      JW_RENDER[jwTab]();
-    }
     renderHome();
-    if ((state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
+    if (sdStartupApplied && !sdRefreshBlockedByLogin() && (state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
     if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh) refreshJw(true);
     pushBgSync(); pushWidget();
-  })();
+  }
+  bootApp();
 </script>
 </body>
 </html>
