@@ -110,6 +110,13 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
                         close()
                         clearJwCookies()
+                        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+                        fun replyOnce(json: JSONObject) {
+                            if (done.compareAndSet(false, true) && cb != null) {
+                                try { reply(cb, json) } catch (_: Exception) {}
+                            }
+                        }
+                        try {
                         CryptoStore.jwAccept { _ ->
                           try {
                             chaoxing.restore(user, cookieJson)
@@ -117,20 +124,23 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                             if (!persisted) {
                                 CryptoStore.persistenceUnconfirmed = true
                                 try { chaoxing.restore(null, null) } catch (_: Exception) {}
-                                if (cb != null) reply(cb, JSONObject().put("ok", false)
-                                    .put("error", "登录状态保存失败，请重试"))
+                                replyOnce(JSONObject().put("ok", false).put("error", "登录状态保存失败，请重试"))
                             } else {
                                 // 未核验会话不设可信 owner：普通写回/自动重登/KbSync 均无授权
-                                if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
+                                replyOnce(JSONObject().put("ok", true).put("unverified", true))
                             }
                           } catch (e: Exception) {
                             CryptoStore.persistenceUnconfirmed = true
                             try { chaoxing.restore(null, null) } catch (_: Exception) {}
-                            if (cb != null) reply(cb, JSONObject().put("ok", false)
-                                .put("error", "网页登录处理失败，请重试"))
+replyOnce(JSONObject().put("ok", false).put("error", "网页登录处理失败，请重试"))
                           } finally {
                             store.endJwAuth()
                           }
+                        }
+                        } catch (e: Exception) {
+                            CryptoStore.persistenceUnconfirmed = true
+                            store.endJwAuth()
+                            replyOnce(JSONObject().put("ok", false).put("error", "网页登录启动失败，请重试"))
                         }
                     }
                 }

@@ -243,7 +243,15 @@ class CryptoStore(context: Context) {
         fun sdLogoutCommit(cleanup: () -> Unit, onSkip: () -> Unit = {}): AuthState = synchronized(guard) {
             sdGen++; sdOwner = null; stateVersion++; notifyObserversLocked()
             val boundGen = sdGen
-            io.execute { if (sdState().gen == boundGen) cleanup() else onSkip() }
+            try {
+                io.execute {
+                    try { if (sdState().gen == boundGen) cleanup() else onSkip() }
+                    catch (_: Exception) { try { onSkip() } catch (_: Exception) {} }
+                }
+            } catch (e: Exception) {
+                persistenceUnconfirmed = true
+                try { onSkip() } catch (_: Exception) {}
+            }
             AuthState(sdGen, null, stateVersion)
         }
 

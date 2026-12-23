@@ -113,7 +113,10 @@ class Bridge(
             if (!CryptoStore.sdSetOwner(tx.gen, user.trim())) {
                 reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
             } else {
-                reply(cbId, JSONObject().put("ok", true).put("rooms", shuidian.fetchRooms()))
+                val rooms = try { shuidian.fetchRooms() } catch (_: Exception) { null }
+                reply(cbId, JSONObject().put("ok", true)
+                    .put("rooms", rooms ?: org.json.JSONArray())
+                    .put("roomsError", rooms == null))
             }
           } catch (e: Exception) {
             reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "水电登录失败"))
