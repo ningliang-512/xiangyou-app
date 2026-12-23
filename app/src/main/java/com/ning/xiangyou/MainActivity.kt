@@ -35,7 +35,8 @@ class MainActivity : Activity() {
     private val shuidian = ShuidianClient()
     private val chaoxing = ChaoxingClient()
     private val lextong = LextongClient()
-    private val io = Executors.newSingleThreadExecutor()
+    private val io get() = CryptoStore.io  // 进程级 FIFO，不随 Activity 销毁
+    @Volatile private var destroyed = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -95,7 +96,7 @@ class MainActivity : Activity() {
             (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
                 .unregisterNetworkCallback(it)
         }
-        io.shutdownNow()
+        destroyed = true  // 只失效 UI 回调，不取消进程级认证任务
         super.onDestroy()
     }
 
@@ -119,7 +120,9 @@ class MainActivity : Activity() {
 
 
     private fun reply(cbId: String, json: JSONObject) {
+        if (destroyed) return
         runOnUiThread {
+            if (destroyed) return@runOnUiThread
             webView.evaluateJavascript(
                 "window.__nativeCb(${JSONObject.quote(cbId)}, $json)", null
             )

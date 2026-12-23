@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -26,8 +27,6 @@ class CryptoStore(context: Context) {
      * 故门控放这里。用状态门控而非线程锁：网页登录跨异步回调持有，
      * 不能阻塞 UI 线程。忙时新请求直接失败，不排队、不交错写凭证。
      */
-    private val jwAuthBusy = AtomicBoolean(false)
-
     fun tryBeginJwAuth(): Boolean = jwAuthBusy.compareAndSet(false, true)
 
     fun endJwAuth() {
@@ -129,5 +128,54 @@ class CryptoStore(context: Context) {
 
         /** 退出意图标记：退出开始时同步写入，凭证全部清完或新登录成功后才清除。 */
         const val KEY_JW_LOGOUT_PENDING = "jw_logout_pending"
+
+        // ---- A5 阶段1 地基：进程级 guard/gen/owner/FIFO（单进程，Manifest 无 android:process）----
+        /** 单一进程级单线程 FIFO：认证与持久化任务顺序域，不随 Activity 销毁关闭。 */
+        val io = Executors.newSingleThreadExecutor()
+
+        /** 教务认证互斥（进程级，前台与 KbSync 共用）。 */
+        val jwAuthBusy = AtomicBoolean(false)
+
+        private val guard = Any()
+        private var jwGen = 0L
+        private var jwOwner: String? = null
+        private var sdGen = 0L
+        private var sdOwner: String? = null
+        private var stateVersion = 0L
+
+        /** 持久化未确认：预写/清理失败或状态无法确认时置位，禁止恢复旧认证。 */
+        @Volatile var persistenceUnconfirmed = false
+
+        data class AuthState(val gen: Long, val owner: String?, val version: Long)
+
+        fun jwState(): AuthState = synchronized(guard) { AuthState(jwGen, jwOwner, stateVersion) }
+        fun sdState(): AuthState = synchronized(guard) { AuthState(sdGen, sdOwner, stateVersion) }
+
+        /** 提交点：锁内 bump gen 并更新 owner，零磁盘 I/O。返回新状态。 */
+        fun jwCommitPoint(newOwner: String?): AuthState = synchronized(guard) {
+            jwGen++; jwOwner = newOwner; stateVersion++
+            AuthState(jwGen, jwOwner, stateVersion)
+        }
+
+        fun sdCommitPoint(newOwner: String?): AuthState = synchronized(guard) {
+            sdGen++; sdOwner = newOwner; stateVersion++
+            AuthState(sdGen, sdOwner, stateVersion)
+        }
+
+        /** 写回授权：gen+owner 双校验与入队原子化；过期拒绝入队。 */
+        fun enqueueJwIfCurrent(gen0: Long, owner0: String?, task: () -> Unit): Boolean =
+            synchronized(guard) {
+                if (jwGen != gen0 || jwOwner != owner0) false
+                else { io.execute(task); true }
+            }
+
+        fun enqueueSdIfCurrent(gen0: Long, owner0: String?, task: () -> Unit): Boolean =
+            synchronized(guard) {
+                if (sdGen != gen0 || sdOwner != owner0) false
+                else { io.execute(task); true }
+            }
+
+        /** 无条件入队（清理任务等权威顺序任务）。 */
+        fun enqueue(task: () -> Unit) { io.execute(task) }
     }
 }
