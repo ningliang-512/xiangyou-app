@@ -3,6 +3,9 @@ package com.ning.xiangyou
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -38,6 +41,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
         }
         gateHeld = true
         loginCbId = cbId
+        try {
         val wv = WebView(activity)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
@@ -45,7 +49,26 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
         wv.settings.allowContentAccess = false
         CookieManager.getInstance().setAcceptCookie(true)
         wv.webViewClient = object : WebViewClient() {
+            // 主页面加载失败：关闭页面、释放门控、回调失败；子资源失败不误判整页
+            override fun onReceivedError(
+                view: WebView, request: WebResourceRequest, error: WebResourceError
+            ) {
+                if (request.isForMainFrame) {
+                    failCurrent(view, "网页登录加载失败：${error.description}")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView, request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                    failCurrent(view, "网页登录服务器异常 HTTP ${errorResponse.statusCode}")
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                if (view !== loginWebView) return  // 已关闭页面的迟到回调不影响后续登录
                 if (url.contains("/admin/login")) {
                     // 预填学号，密码让用户自己输
                     view.evaluateJavascript(
@@ -99,7 +122,25 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
             )
         )
         wv.loadUrl(ChaoxingClient.BASE + "/admin/login")
+        } catch (e: Exception) {
+            // 打开过程抛错同样收尾：释放门控并回调失败，不卡住后续登录/退出
+            val cbFail = loginCbId
+            close()
+            if (cbFail != null) reply(
+                cbFail,
+                JSONObject().put("ok", false)
+                    .put("error", "网页登录打开失败：${e.message ?: e.javaClass.simpleName}")
+            )
+        }
     }
+}
+
+/** 当前登录页面失败收尾：校验实例防迟到回调，关闭释放门控后回调失败。 */
+private fun failCurrent(view: WebView, message: String) {
+    if (view !== loginWebView) return
+    val cb = loginCbId
+    close()
+    if (cb != null) reply(cb, JSONObject().put("ok", false).put("error", message))
 }
 
 fun close() {

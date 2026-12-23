@@ -135,7 +135,8 @@ class Bridge(
             reply(cbId, JSONObject().put("ok", false).put("error", "教务登录或退出进行中，请稍后再试"))
             return
         }
-        runAsync(cbId) {
+        try {
+            runAsync(cbId) {
             try {
                 chaoxing.login(user.trim(), pass)
                 // 先同步持久化新凭证/清除旧残留，退出标记最后清除；
@@ -154,6 +155,11 @@ class Bridge(
             } finally {
                 store.endJwAuth()
             }
+            }
+        } catch (e: Exception) {
+            // 执行器拒绝任务等提交异常：任务内 finally 进不去，这里释放门控并回调失败
+            store.endJwAuth()
+            reply(cbId, JSONObject().put("ok", false).put("error", "教务登录启动失败，请重试"))
         }
     }
 
