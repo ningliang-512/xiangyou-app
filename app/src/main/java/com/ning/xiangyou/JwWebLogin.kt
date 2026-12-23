@@ -2,6 +2,8 @@ package com.ning.xiangyou
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -43,6 +45,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
         loginCbId = cbId
         try {
         val wv = WebView(activity)
+        loginWebView = wv  // 创建后立即登记，初始化抛错时 close() 能销毁它
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.allowFileAccess = false
@@ -55,6 +58,17 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
             ) {
                 if (request.isForMainFrame) {
                     failCurrent(view, "网页登录加载失败：${error.description}")
+                }
+            }
+
+            // SSL 错误：绝不绕过证书校验，一律取消该请求；教务域主页面失败则收尾释放门控，
+            // 其他域子资源证书错误只取消该资源，不误判整页登录失败
+            override fun onReceivedSslError(
+                view: WebView, handler: SslErrorHandler, error: SslError
+            ) {
+                handler.cancel()
+                if (error.url.startsWith(ChaoxingClient.BASE)) {
+                    failCurrent(view, "网页登录证书校验失败，已取消")
                 }
             }
 
@@ -114,7 +128,6 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                 }
             }
         }
-        loginWebView = wv
         container.addView(
             wv, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
