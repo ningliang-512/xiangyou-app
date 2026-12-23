@@ -147,6 +147,20 @@ class CryptoStore(context: Context) {
                     TxCommitResult.FAILED
                 }
             }
+
+        override fun writeAuthIfNoPending(entries: Map<String, String?>): Boolean =
+            persistLock.withLock {
+                if (readPendingTxId() != null) return false
+                try {
+                    val ed = prefs.edit()
+                    for ((k, v) in entries) {
+                        if (v == null) ed.remove(k) else ed.putString(k, encrypt(v))
+                    }
+                    ed.commit()
+                } catch (_: Exception) {
+                    false
+                }
+            }
     }
 
     private val jwPersistence = PrefsTxPersistence(KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING)
@@ -218,6 +232,14 @@ class CryptoStore(context: Context) {
             tx.txId,
             listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
         )
+
+    /** 已授权写回的教务认证键落盘（persistLock + pending 门控，禁止走 put/apply）。 */
+    fun putJwAuth(entries: Map<String, String?>): Boolean =
+        jwPersistence.writeAuthIfNoPending(entries)
+
+    /** 已授权写回的水电认证键落盘（同上）。 */
+    fun putSdAuth(entries: Map<String, String?>): Boolean =
+        sdPersistence.writeAuthIfNoPending(entries)
 
     enum class ReadStatus { FOUND, NOT_FOUND, ERROR }
     data class ReadResult(val status: ReadStatus, val value: String?)
@@ -327,6 +349,15 @@ interface TxPersistence {
 
     /** 条件清除凭证键并清除本事务 pending。 */
     fun commitClear(txId: String, keys: List<String>): TxCommitResult
+
+    /**
+     * 已授权普通写回的认证键写入（机制 B：入队前 gen+owner 授权，
+     * 任务体内不查 gen）。必须与事务提交同一持久化协调：pending 存在
+     * （新事务已接受）时不得写认证键，防止旧 Cookie 在新事务 commit
+     * 并清 pending 后盖回形成混合凭证。判断依据是 pending 归属，
+     * 不是执行时 gen 丢弃。返回是否已落盘。
+     */
+    fun writeAuthIfNoPending(entries: Map<String, String?>): Boolean
 }
 
 /** 冷启动恢复判定（纯函数，MainActivity 与测试共用同一口径）。 */
@@ -404,8 +435,10 @@ class AuthSession(private val io: ExecutorService) {
     /**
      * 接受一个退出事务，终态经 onResult 恰好交付一次：
      * success / superseded / cleanup_failed / submit_failed / failed。
-     * pending 落盘失败仍推进 gen 撤销旧授权并尝试清理，但终态为 failed
-     * （跨重启保护未建立）；队列提交失败 pending 保留、终态 submit_failed。
+     * pending 落盘失败则事务未被接受：直接终态 failed，不 bump gen、
+     * 不跑破坏性清理（规格 2.2/3.4；否则 cleanup 的条件清除必然
+     * SUPERSEDED 误报，且凭证残留、跨重启保护未建立）。
+     * 队列提交失败 pending 保留、终态 submit_failed。
      * cleanup 绑定本事务 gen 执行：执行时已被新事务取代则跳过清理返回
      * superseded，不碰新事务状态（退出专用规则，普通写回不适用）。
      */
@@ -416,12 +449,17 @@ class AuthSession(private val io: ExecutorService) {
     ): AuthTx = admissionLock.withLock {
         val txId = UUID.randomUUID().toString()
         val pendingOk = try { persistence.writePending(txId) } catch (_: Exception) { false }
-        if (!pendingOk) persistenceUnconfirmed = true
         val done = AtomicBoolean(false)
         fun terminal(result: String) {
             if (done.compareAndSet(false, true)) {
                 try { onResult(result) } catch (_: Exception) {}
             }
+        }
+        if (!pendingOk) {
+            persistenceUnconfirmed = true
+            terminal("failed")
+            val st = state()
+            return AuthTx(st.gen, txId, st.version)
         }
         synchronized(guard) {
             gen++; owner = null; stateVersion++; notifyObserversLocked()
@@ -434,11 +472,10 @@ class AuthSession(private val io: ExecutorService) {
                         val r = try { cleanup(tx) } catch (_: Exception) { TxCommitResult.FAILED }
                         when {
                             r == TxCommitResult.SUPERSEDED -> terminal("superseded")
-                            r == TxCommitResult.COMMITTED && pendingOk -> {
+                            r == TxCommitResult.COMMITTED -> {
                                 persistenceUnconfirmed = false
                                 terminal("success")
                             }
-                            r == TxCommitResult.COMMITTED -> terminal("failed")
                             else -> {
                                 persistenceUnconfirmed = true
                                 terminal("cleanup_failed")

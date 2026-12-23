@@ -51,6 +51,12 @@ class A5SessionGuardTest {
                 pending = null
                 TxCommitResult.COMMITTED
             }
+        override fun writeAuthIfNoPending(entries: Map<String, String?>): Boolean =
+            lock.withLock {
+                if (pending != null) return false
+                entries.forEach { (k, v) -> if (v == null) disk.remove(k) else disk[k] = v }
+                true
+            }
     }
 
     private fun newSession() = AuthSession(Executors.newSingleThreadExecutor())
@@ -297,6 +303,55 @@ class A5SessionGuardTest {
         assertEquals(TxCommitResult.COMMITTED, p2.commitLogin(login.txId, mapOf("cred" to "B")))
         assertEquals("B", p2.disk["cred"])
         assertTrue(result == "superseded" || result == "success")
+    }
+
+    // P0-1 退出 pending 写失败：终态 failed 恰好一次，不 bump gen、
+    // 不跑清理、凭证与 owner 原样，unconfirmed 置位（审查复现例）
+    @Test fun p01_logoutPendingWriteFailure() {
+        val s = newSession(); val p = FakePersistence()
+        p.disk["jiaowu_user"] = "A"; p.disk["jiaowu_cookies"] = "ca"
+        val login = s.accept(p) {}; awaitIo(s)
+        p.commitLogin(login.txId, mapOf("jiaowu_user" to "A"))
+        assertTrue(s.setOwner(login.gen, "A"))
+        val genBefore = s.state().gen
+        p.failPending = true
+        var cleanupRan = false; val results = mutableListOf<String>()
+        s.logout(p, { cleanupRan = true; TxCommitResult.COMMITTED }, { results.add(it) })
+        awaitIo(s)
+        assertEquals(listOf("failed"), results)
+        assertFalse(cleanupRan)
+        assertEquals(genBefore, s.state().gen)
+        assertEquals("A", s.state().owner)
+        assertEquals("A", p.disk["jiaowu_user"]); assertNull(p.pending)
+        assertTrue(s.persistenceUnconfirmed)
+    }
+
+    // P0-2 已授权写回不得盖新事务：旧写回已授权入队、新事务接受写 pending、
+    // 写回任务执行时 pending 存在 → 认证键拒写；新事务 commit 后磁盘只有新凭证。
+    // 无 pending 时写回正常落盘（机制 B 不查 gen，靠 pending 归属门控）
+    @Test fun p02_authorizedWritebackBlockedByPending() {
+        val s = newSession(); val p = FakePersistence()
+        val a = s.accept(p) {}; awaitIo(s)
+        p.commitLogin(a.txId, mapOf("jiaowu_cookies" to "ca"))
+        assertTrue(s.setOwner(a.gen, "A"))
+        // 无 pending：写回落盘
+        assertTrue(p.writeAuthIfNoPending(mapOf("jiaowu_cookies" to "ca2")))
+        assertEquals("ca2", p.disk["jiaowu_cookies"])
+
+        val st0 = s.state()
+        val block = CountDownLatch(1)
+        s.enqueue { block.await(5, TimeUnit.SECONDS) } // 占住 FIFO
+        var writeResult: Boolean? = null
+        assertTrue(s.enqueueIfCurrent(st0.gen, st0.owner) {
+            writeResult = p.writeAuthIfNoPending(mapOf("jiaowu_cookies" to "ca-old"))
+        })
+        val b = s.accept(p) {} // 新事务接受，pending=B，任务排在写回之后
+        block.countDown(); awaitIo(s)
+        assertEquals(false, writeResult) // pending 存在，旧 Cookie 拒写
+        assertEquals("ca2", p.disk["jiaowu_cookies"])
+        assertEquals(TxCommitResult.COMMITTED,
+            p.commitLogin(b.txId, mapOf("jiaowu_cookies" to "cb")))
+        assertEquals("cb", p.disk["jiaowu_cookies"]); assertNull(p.pending)
     }
 
     // 准入顺序：pending 先于 gen 推进可见——accept 返回时 pending 已是本 tx

@@ -164,7 +164,7 @@ class Bridge(
                 val oid = snap.openId; val cj = snap.cookieJson()
                 val published = CryptoStore.enqueueSdIfCurrent(sd0.gen, sd0.owner) {
                     shuidian.restore(oid, user, cj)
-                    store.put("shuidian_openid", oid); store.put("shuidian_cookies", cj)
+                    store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
                 }
                 if (!published) throw SourceException("水电会话已变更，请重试")
                 JSONObject().put("rooms", rooms)
@@ -254,7 +254,7 @@ class Bridge(
                 // 网络返回后重新校验：仍当前才发布内存会话并独立入队写回
                 val published = CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
                     chaoxing.restore(user, snap.cookieJson())
-                    if (store.jwRemember()) store.put("jiaowu_cookies", snap.cookieJson())
+                    if (store.jwRemember()) store.putJwAuth(mapOf("jiaowu_cookies" to snap.cookieJson()))
                 }
                 if (!published) throw SourceException("会话已变更，请重试")
                 res = snap.fetch(path, form)
@@ -264,7 +264,7 @@ class Bridge(
             } else if (store.jwRemember()) {
                 val cj = chaoxing.cookieJson()
                 CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
-                    store.put("jiaowu_cookies", cj)
+                    store.putJwAuth(mapOf("jiaowu_cookies" to cj))
                 }
             }
             res
@@ -376,8 +376,10 @@ class Bridge(
                 // 被新事务取代时 commitClear 返回 SUPERSEDED 且不碰共享客户端
                 val r = store.clearJwCredentials(tx)
                 if (r == TxCommitResult.COMMITTED) {
-                    CryptoStore.jwSession.runIfCurrent(tx.gen) { chaoxing.restore(null, null) }
-                    try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+                    CryptoStore.jwSession.runIfCurrent(tx.gen) {
+                        chaoxing.restore(null, null)
+                        try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+                    }
                 }
                 r
             }, { result -> finish(result) })
@@ -422,6 +424,8 @@ class Bridge(
                 reply(cbId, when (result) {
                     "success" -> JSONObject().put("ok", true)
                     "superseded" -> JSONObject().put("ok", false).put("error", "退出已被新登录取代")
+                    "failed" -> JSONObject().put("ok", false)
+                        .put("error", "退出标记保存失败，跨重启保护未建立，重启后需重新登录")
                     else -> JSONObject().put("ok", false).put("error", "水电凭证清理未完成")
                 })
             })

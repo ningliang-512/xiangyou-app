@@ -128,7 +128,7 @@ object KbSync {
         // 网络返回后重新校验，独立入队写回（cookies + 指纹多记录读改写串行）
         CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
             if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return@enqueueJwIfCurrent
-            store.put("jiaowu_cookies", cj)
+            store.putJwAuth(mapOf("jiaowu_cookies" to cj))
             if (semester.isBlank() || semester.length > 64) return@enqueueJwIfCurrent
             val read = store.getResult("kb_fp_records")
             if (read.status == CryptoStore.ReadStatus.ERROR) return@enqueueJwIfCurrent
