@@ -452,18 +452,107 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 教务页内的课表/考试/成绩是课表一级页下的二级分段，不占底部导航
   let primaryPage = 'home';
 
+  // 生产同步协调：stale 通道完全跳过副作用（不 invalidate/establish/阻断/DOM/缓存）
+  function applySyncResult(st, stale) {
+    if (!stale.yw) {
+      const yAct = syncActionWithPending(ywtbLogoutState.pending, syncOwnerAction(ywtbSess.owner, 'ywtbUser' in st, st.ywtbUser));
+      if (yAct === 'invalidate') {
+        sessInvalidate(ywtbSess); reqSeq.conduct++; reqSeq.hygiene++;
+        // loading 收尾：序号失效后旧请求 finally 不再恢复按钮，由失效入口主动恢复
+        setBtnLoading('btn-conduct', false); setBtnLoading('btn-hygiene', false);
+        store.del('cache_conduct'); store.del('cache_hygiene');
+        hideYwtbDisplay();
+        $('conduct-login').style.display = 'block';
+      } else if (yAct === 'establish') {
+        establishYwtb(st.ywtbUser, ++ywtbSess.nextEpoch);
+        $('conduct-result').style.display = 'none';
+      } else if (yAct === 'hide') {
+        ywtbDisplayBlocked = true; ywtbBlockEpoch++;
+        hideYwtbDisplay();
+      }
+      // P0-2：阻断仅能由明确授权的登录成功路径解除；普通 getState（含 yAct !== 'hide' && yAct !== 'pending'）不得解除
+      if (ywtbDisplayBlocked && yAct !== 'hide' && yAct !== 'pending') hideYwtbDisplay();
+    }
+    if (!stale.sd) {
+      if (st.sdAuthPending) {
+        sessInvalidate(sdSess); reqSeq.sd++;
+        if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+        sdDisplayBlocked = true; sdBlockEpoch++;
+        $('water-result').style.display = 'none';
+        $('history-card').style.display = 'none';
+        renderHome();
+      } else {
+        const sAct = syncActionWithPending(sdLogoutState.pending, syncOwnerAction(sdSess.owner, 'shuidianUser' in st, st.shuidianUser));
+        if (sAct === 'invalidate') {
+          sessInvalidate(sdSess); reqSeq.sd++;
+          if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+          store.del('cache_water'); store.del('status_water');
+          $('water-result').style.display = 'none';
+          $('water-login').style.display = 'block';
+          renderHome();
+        } else if (sAct === 'establish') {
+          establishSd(st.shuidianUser, ++sdSess.nextEpoch); reqSeq.sd++;
+          if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+          $('water-result').style.display = 'none';
+        } else if (sAct === 'hide') {
+          sdDisplayBlocked = true; sdBlockEpoch++;
+          $('water-result').style.display = 'none';
+          $('history-card').style.display = 'none';
+          renderHome();
+        }
+        // P0-2：阻断仅能由明确授权的登录成功路径解除；普通 getState（含 sAct !== 'hide' && sAct !== 'pending'）不得解除
+        if (sdDisplayBlocked && sAct !== 'hide' && sAct !== 'pending') {
+          $('water-result').style.display = 'none';
+          $('history-card').style.display = 'none';
+          renderHome();
+        }
+      }
+      if (!sdLogoutState.pending && !sdDisplayBlocked && !st.sdAuthPending && st.shuidianLoggedIn) {
+        const c = store.get('cache_water', null);
+        if (cacheVisible(c, sdSess.owner)) renderWater(c.rooms, true);
+      } else if (!sdLogoutState.pending) {
+        $('water-result').style.display = 'none'; $('water-login').style.display = 'block';
+      }
+    }
+  }
+  function applySyncFailure(stale) {
+    // getState 失败 != 主动退出：有效通道 fail-closed，stale 通道不触碰
+    if (!stale.sd) {
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none';
+      $('history-card').style.display = 'none';
+      renderHome();
+    }
+    if (!stale.yw) {
+      ywtbDisplayBlocked = true; ywtbBlockEpoch++;
+      hideYwtbDisplay();
+    }
+  }
+  // 生产同步协调：双通道独立序号+退出代次，逆序旧结果按通道失效
+  async function coordinateSync(getStateFn) {
+    const capSdGen = sdSyncGen, capYwGen = ywtbSyncGen;
+    const capSdSeq = ++sdSyncSeq, capYwSeq = ++ywtbSyncSeq;
+    const stale = () => ({ sd: capSdGen !== sdSyncGen || capSdSeq !== sdSyncSeq,
+                           yw: capYwGen !== ywtbSyncGen || capYwSeq !== ywtbSyncSeq });
+    try {
+      const st = await getStateFn();
+      applySyncResult(st, stale());
+      return st;
+    } catch (e) {
+      applySyncFailure(stale());
+      return null;
+    }
+  }
   async function syncLoginStates() {
     try {
-      const st = await callNative('getState');
-      if (st.shuidianLoggedIn) { const c = store.get('cache_water', null); if (c) renderWater(c.rooms, true); }
-      else { $('water-result').style.display = 'none'; $('water-login').style.display = 'block'; }
-      // 退出意图未完成时不因旧凭证残留恢复已登录界面，门控保持关闭
+      const st = await coordinateSync(() => callNative('getState'));
+      if (!st) return;
       const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), st.jwLogoutPending);
       if (jwPending) jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
-      const jwIn = !jwPending && (st.jwSessionReady || st.jwLocal);  // A7 双维度
+      const jwIn = !jwPending && (st.jwSessionReady || st.jwLocal);
       $('jw-login').style.display = jwIn ? 'none' : 'block';
       $('jw-result').style.display = jwIn ? 'block' : 'none';
-    } catch(e) {}
+    } catch(e) { /* coordinateSync 已按通道 fail-closed */ }
     try {
       const lx = await callNative('lxtState');
       $('lxt-login').style.display = lx.loggedIn ? 'none' : 'block';
@@ -546,7 +635,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           `<div class="bal"><div class="k">余额</div><div class="v">${esc(r.meterBalance || '-')} <small>元</small></div></div>`}
         </div></div>`;
     }).join('');
-    const cache = store.get('cache_water', null);
+    const rawMeta = store.get('cache_water', null);
+    const cache = cacheVisible(rawMeta, sdSess.owner) ? rawMeta : null;
     const st = waterStatus();
     let meta = '';
     if (cache) meta += (fromCache ? '<span class="stale">缓存数据</span> · ' : '') +
@@ -559,7 +649,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   function renderHistory() {
-    const hist = store.get('history_water', []);
+    const hist = sdDisplayBlocked ? [] : historyFor(store.get('history_water', []), sdSess.owner);
     $('history-card').style.display = hist.length > 1 ? 'block' : 'none';
     // 近 14 天每日消耗（余额下降累计，充值不计）
     const byDay = {};
@@ -590,8 +680,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }).join('');
   }
 
-  function onWaterFresh(rooms) {
-    const prevCache = store.get('cache_water', null);
+  function onWaterFresh(rooms, cap) {
+    if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+    if (sdDisplayBlocked && cap.kind !== 'login') return;
+    if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
+    const rawPrev = store.get('cache_water', null);
+    const prevCache = cacheVisible(rawPrev, sdSess.owner) ? rawPrev : null;
     const total = totalOf(rooms);
     // 异常检测：与上次相比单日波动 > 50 元
     if (prevCache && settings.notifyAnomaly) {
@@ -602,11 +696,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           `余额从 ${prevTotal.toFixed(2)} 元变为 ${total.toFixed(2)} 元，请核对是否异常扣费`);
       }
     }
-    store.set('cache_water', { rooms, updatedAt: Date.now() });
+    store.set('cache_water', { rooms, updatedAt: Date.now(), owner: sdSess.owner });
     const hist = store.get('history_water', []);
-    const last = hist[hist.length - 1];
+    const mine = historyFor(hist, sdSess.owner);
+    const last = mine[mine.length - 1];
     if (!last || Math.abs(last.total - total) >= 0.01 || Date.now() - last.t > 3600000) {
-      hist.push({ t: Date.now(), total });
+      hist.push({ t: Date.now(), total, owner: sdSess.owner });
       store.set('history_water', hist.slice(-180));
     }
     setWaterStatus(true, '');
@@ -617,9 +712,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     renderWater(rooms, false);
   }
 
-  function onWaterFail(err, silent) {
+  function onWaterFail(err, silent, cap) {
+    if (cap && !sessValid(cap, sdSess, reqSeq.sd)) return;
+    // P0：阻断期间任何失败回调（含同账号登录失败）都不得回显旧缓存；阻断仅由明确登录验证成功解除
+    if (cap && sdDisplayBlocked) return;
+    if (cap && displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
     setWaterStatus(false, err.message);
-    const cache = store.get('cache_water', null);
+    const rawCache = store.get('cache_water', null);
+    const cache = cacheVisible(rawCache, sdSess.owner) ? rawCache : null;
     if (cache) {
       renderWater(cache.rooms, true);   // 失败不覆盖最后一次有效数据
       showError($('sd-error2'), '刷新失败，显示的是缓存：' + err.message);
@@ -652,42 +752,87 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     el.style.display = msg ? 'block' : 'none';
   }
 
-  let refreshing = false, lastRefreshAt = 0;
+  let refreshing = false, lastRefreshAt = 0, sdRefreshSeq = 0;
+  function releaseSdRefresh(seq) {
+    if (!refreshing) return;
+    if (seq !== undefined && seq !== sdRefreshSeq) return;
+    refreshing = false;
+    sdRefreshSeq = 0;
+    setBtnLoading('sd-refresh', false);
+  }
   async function refreshWater(silent) {
+    if (sdLogoutState.pending) return;
     if (refreshing) return;
     if (silent && Date.now() - lastRefreshAt < 60000) return;
     refreshing = true; lastRefreshAt = Date.now();
     if (!silent) setBtnLoading('sd-refresh', true, '刷新余额中…');
+    const cap = { owner: sdSess.owner, epoch: sdSess.epoch, seq: ++reqSeq.sd, blockEpoch: sdBlockEpoch, kind: 'refresh' };
+    sdRefreshSeq = cap.seq;
     try {
       const res = await callNative('shuidianBalance');
+      if (!sessValid(cap, sdSess, reqSeq.sd)) return;
       showError($('sd-error2'), '');
-      onWaterFresh(res.rooms);
+      onWaterFresh(res.rooms, cap);
     } catch (e) {
-      onWaterFail(e, silent);
-    } finally { refreshing = false; setBtnLoading('sd-refresh', false); }
+      onWaterFail(e, silent, cap);
+    } finally {
+      // UI 状态释放绑定当前有效请求序号：旧请求 stale 后不提前清新请求状态
+      if (cap.seq === reqSeq.sd) releaseSdRefresh(cap.seq);
+      else if (cap.seq === sdRefreshSeq) releaseSdRefresh(cap.seq);
+    }
   }
 
-  $('sd-login-btn').addEventListener('click', async () => {
+  $('sd-login-btn').addEventListener('click', async function loginShuidian() {
+    if (sdLogoutState.pending) { showError($('sd-error'), '正在退出，请稍后再登录'); return; }
     const user = $('sd-user').value.trim(), pass = $('sd-pass').value;
     showError($('sd-error'), '');
     if (!user || !pass) { showError($('sd-error'), '账号和密码都要填'); return; }
     const btn = $('sd-login-btn');
     btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
+    // 开始切换账号：旧账号结果立即隐藏（数据保留），验证失败不回显旧缓存冒充新账号
+    const switching = !!(sdSess.owner && user !== sdSess.owner);
+    if (switching) { $('water-result').style.display = 'none'; }
+    releaseSdRefresh();
+    const cap = sessCapture(sdSess, user, ++reqSeq.sd); cap.blockEpoch = sdBlockEpoch; cap.kind = 'login';
     try {
       const res = await callNative('shuidianLogin', user, pass, $('sd-remember').checked);
       try { Native.requestNotifyPermission(); } catch(e) {}
-      onWaterFresh(res.rooms);
-    } catch (e) { onWaterFail(e, false); }
+      if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+      if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
+      establishSd(user, cap.epoch); sdDisplayBlocked = false;
+      onWaterFresh(res.rooms, cap);
+    } catch (e) {
+      const wasValid = sessValid(cap, sdSess, reqSeq.sd);
+      sessSwitchFailed(sdSess, cap);
+      if (!wasValid) return;
+      if (switching) showError($('sd-error'), '新账号登录失败：' + e.message + '（旧账号数据已保留，未切换）');
+      else if (sdDisplayBlocked) {
+        // 阻断期间同账号登录失败：不回显旧缓存、不解除阻断；登录面板可能仍被此前 renderWater 隐藏，先显示登录面板再给出失败原因
+        $('water-result').style.display = 'none';
+        $('water-login').style.display = 'block';
+        showError($('sd-error'), '登录失败：' + e.message);
+      }
+      else onWaterFail(e, false, cap);
+    }
     finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并查余额'; }
   });
   $('sd-refresh').addEventListener('click', () => refreshWater(false));
-  $('sd-logout').addEventListener('click', async () => {
-    await callNative('shuidianLogout');
+  $('sd-logout').addEventListener('click', async function logoutShuidian() {
+    // 退出开始即同步 fail-closed：先清 DOM/缓存再调原生，失败也不恢复旧展示
+    if (sdLogoutState.pending) return;
+    sdSyncGen++;
+    sessInvalidate(sdSess); reqSeq.sd++;
+    releaseSdRefresh();
     store.del('cache_water'); store.del('status_water');
     $('water-result').style.display = 'none';
     $('water-login').style.display = 'block';
     $('sd-pass').value = '';
     renderHome();
+    await runLogoutExclusive(sdLogoutState, () => callNative('shuidianLogout'), () => {
+      sdDisplayBlocked = true; sdBlockEpoch++;
+      $('water-result').style.display = 'none'; renderHome();
+    });
+    if (!sdLogoutState.pending) { $('water-result').style.display = 'none'; renderHome(); }
   });
 
   // 回到前台时课表缓存超过 30 分钟就静默同步（防调课漏看）
@@ -732,7 +877,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 今日概览 + 提醒中心 ----------
   function renderHome() {
-    const cache = store.get('cache_water', null);
+    const rawHome = store.get('cache_water', null);
+    const cache = (!sdDisplayBlocked && cacheVisible(rawHome, sdSess.owner)) ? rawHome : null;
     const st = waterStatus();
     const reminders = [];
     if (cache) {
@@ -830,7 +976,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       settings[key] = parse ? parse(e.target.value) : e.target.checked;
       saveSettings(); renderHome();
       const cache = store.get('cache_water', null);
-      if (cache) renderWater(cache.rooms, true);
+      if (cacheVisible(cache, sdSess.owner)) renderWater(cache.rooms, true);
     });
     on('set-auto-refresh', 'autoRefresh');
     on('set-notify-low', 'notifyLow');
@@ -1046,6 +1192,94 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         return blocked;
     }
   }
+  // 阶段4 C1-C3：缓存归属严格门控。无 owner 旧缓存一律隔离保留、不展示不计算。
+  function cacheVisible(c, owner) { return !!(c && owner && c.owner === owner); }
+  function historyFor(hist, owner) {
+    if (!owner || !Array.isArray(hist)) return [];
+    return hist.filter(h => h && h.owner === owner);
+  }
+  // 会话身份：epoch 唯一标识一次会话建立，owner 字符串相同不代表同一会话（防 ABA）。
+  // 切换事务：目标账号请求共享 switchEpoch，首次成功 establish 后同 epoch 跨通道请求仍有效。
+  function notifyPrevVisible(prev, owner) { return cacheVisible(prev, owner); }
+  // 原生账号状态转换决策：字段缺失/不确定 -> hide（fail-closed 不失效会话）；
+  // 明确空账号 -> invalidate；明确新账号 -> establish；同账号 -> none
+  function syncActionWithPending(logoutPending, action) { return logoutPending ? 'pending' : action; }
+  function syncOwnerAction(currentOwner, fieldPresent, value) {
+    if (!fieldPresent) return 'hide';
+    if (!value) return currentOwner ? 'invalidate' : 'none';
+    return value !== currentOwner ? 'establish' : 'none';
+  }
+  function sessCapture(sess, target, seq) {
+    if (target && target === sess.owner) return { owner: target, epoch: sess.epoch, seq };
+    if (sess.switchOwner !== target) { sess.switchOwner = target; sess.switchEpoch = ++sess.nextEpoch; sess.switchRefs = 0; }
+    sess.switchRefs++;
+    return { owner: target, epoch: sess.switchEpoch, seq };
+  }
+  function sessValid(cap, sess, seq) {
+    if (!cap || cap.seq !== seq) return false;
+    if (cap.owner && cap.owner === sess.owner && cap.epoch === sess.epoch) return true;
+    if (cap.owner && cap.owner === sess.switchOwner && cap.epoch === sess.switchEpoch) return true;
+    return false;
+  }
+  // 返回 true 表示发生账号切换（调用方清旧缓存/DOM）；同会话重复 establish 返回 false
+  function sessEstablish(sess, target, epoch) {
+    if (sess.owner === target && sess.epoch === epoch) { sess.switchOwner = ''; sess.switchRefs = 0; return false; }
+    sess.owner = target; sess.epoch = epoch; sess.switchOwner = ''; sess.switchRefs = 0;
+    return true;
+  }
+  function sessInvalidate(sess) {
+    sess.owner = ''; sess.epoch = ++sess.nextEpoch; sess.switchOwner = ''; sess.switchRefs = 0;
+  }
+  function sessSwitchFailed(sess, cap) {
+    if (sess.switchOwner === cap.owner && sess.switchEpoch === cap.epoch) {
+      sess.switchRefs = Math.max(0, (sess.switchRefs || 1) - 1);
+      if (sess.switchRefs === 0) sess.switchOwner = '';
+    }
+  }
+  let sdDisplayBlocked = false, ywtbDisplayBlocked = false;
+  const sdLogoutState = { pending: false, gen: 0 };
+  let sdSyncGen = 0, ywtbSyncGen = 0;
+  let sdSyncSeq = 0, ywtbSyncSeq = 0;
+  const ywtbLogoutState = { pending: false, gen: 0 };
+  // 退出互斥协调：同通道已有 logout 在途时拒绝重复退出，原生调用串行；
+  // 旧操作 catch/finally 代次不匹配时不触碰新操作状态
+  async function runLogoutExclusive(state, nativeFn, onFailure) {
+    if (state.pending) return 'rejected';
+    const gen = ++state.gen;
+    state.pending = true;
+    try { await nativeFn(); return 'done'; }
+    catch (e) { if (gen === state.gen && onFailure) onFailure(e); return 'failed'; }
+    finally { if (gen === state.gen) state.pending = false; }
+  }
+  let sdBlockEpoch = 0, ywtbBlockEpoch = 0;
+  // 请求发出后才进入阻断 -> 返回时抑制全部副作用；阻断期间新发起的登录验证成功才可解除
+  function displaySuppressed(blocked, capBlockEpoch, curBlockEpoch) {
+    return !!(blocked && capBlockEpoch !== curBlockEpoch);
+  }
+  function hideYwtbDisplay() {
+    $('conduct-result').style.display = 'none';
+    $('conduct-list').innerHTML = ''; $('conduct-meta').innerHTML = '';
+    $('hygiene-body').innerHTML = ''; $('hygiene-meta').textContent = '';
+    $('hygiene-error').style.display = 'none';
+  }
+  const sdSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+  const ywtbSess = { owner: '', epoch: 0, switchOwner: '', switchEpoch: 0, nextEpoch: 0, switchRefs: 0 };
+  const acctGen = { jw: 0 };
+  const reqSeq = { sd: 0, conduct: 0, hygiene: 0, academic: 0 };
+  function establishSd(user, epoch) {
+    if (sessEstablish(sdSess, user, epoch)) {
+      if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+      store.del('cache_water'); store.del('status_water');
+      // history_water 保留带 owner 条目，靠 historyFor 隔离，不删除
+    }
+  }
+  function establishYwtb(user, epoch) {
+    if (sessEstablish(ywtbSess, user, epoch)) {
+      store.del('cache_conduct'); store.del('cache_hygiene');
+      $('conduct-list').innerHTML = ''; $('hygiene-body').innerHTML = '';
+      $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
+    }
+  }
   let jwOwner = store.get('jw_owner', '') || '';
   let jwRefreshBlocked = jwGateAfter(
     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
@@ -1061,6 +1295,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (user && jwOwner && user !== jwOwner) {
       invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('cache_academic');
       store.del('jw_status'); store.del('status_jw');
       clearWidgetData();
     }
@@ -1083,6 +1318,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   const jwSyncing = {};
   // N3：换号/退出时递增全部分区序号并释放同步标记，在途旧请求返回后一律丢弃
   function invalidateJwRequests() {
+    acctGen.jw++; reqSeq.academic++;
     ['kb','exam','grades'].forEach(k => { jwSeqByKind[k]++; jwSyncing[k] = false; });
   }
   function renderSyncPanel() {
@@ -1371,7 +1607,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   function renderAcademic() {
-    const c = store.get('cache_academic', null);
+    const rawAc = store.get('cache_academic', null);
+    const c = cacheVisible(rawAc, jwOwner) ? rawAc : null;
     $('jw-body').innerHTML =
       (c ? `<div class="card"><div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(c.text)}</div></div>`
          : '<div class="empty">暂无学业进程数据，点下面刷新获取（毕业学分完成度）。</div>') +
@@ -1379,16 +1616,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('jw-meta').textContent = c ? '更新于 ' + fmtTime(c.updatedAt) + ' · 来源：教务系统' : '';
     $('btn-academic').addEventListener('click', async () => {
       setBtnLoading('btn-academic', true, '获取中…');
+      const cap = { owner: jwOwner, epoch: acctGen.jw, seq: ++reqSeq.academic };
       try {
         const res = await callNative('jwRenderFetch', '/fe-hnydzyjsxy/#/studentEnd/academicProgress');
+        if (cap.owner !== jwOwner || cap.epoch !== acctGen.jw || cap.seq !== reqSeq.academic) return;
         if (res.loginPage) throw new Error('教务登录失效：重新登录后再试');
         const text = parseDoc(res.html).body.textContent.replace(/[ \t]+/g, ' ')
           .split('\n').map(x => x.trim()).filter(Boolean).join('\n');
         if (text.length < 30) throw new Error('学业进程页面未渲染出数据（前 120 字：' + text.slice(0,120) + '）');
-        store.set('cache_academic', { text: text.slice(0, 4000), updatedAt: Date.now() });
+        store.set('cache_academic', { text: text.slice(0, 4000), updatedAt: Date.now(), owner: cap.owner });
         renderAcademic();
-      } catch (e) { showError($('jw-error2'), e.message); }
-      finally { setBtnLoading('btn-academic', false); }
+      } catch (e) {
+        if (cap.owner === jwOwner && cap.epoch === acctGen.jw && cap.seq === reqSeq.academic)
+          showError($('jw-error2'), e.message);
+      }
+      finally { if (cap.seq === reqSeq.academic) setBtnLoading('btn-academic', false); }
     });
   }
   const JW_RENDER = { kb: renderKb, exam: renderExam, grades: renderGrades, academic: renderAcademic };
@@ -1576,6 +1818,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       jwRefreshBlocked = jwGateAfter(logoutError ? 'logout-failure' : 'logout-success', jwRefreshBlocked);
       invalidateJwRequests();  // 二次失效：退出期间万一启动的请求也无法回写
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('cache_academic');
       store.del('status_jw'); store.del('jw_status');
       jwOwner = ''; store.del('jw_owner');  // 清归属，残留带 owner 缓存按严格门控隐藏
       clearWidgetData();
@@ -1662,6 +1905,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 操行分 ----------
   function renderConduct(records, fromCache) {
+    if (ywtbDisplayBlocked) { hideYwtbDisplay(); return; }
     $('conduct-login').style.display = 'none';
     $('conduct-result').style.display = 'block';
     if (!records.length) {
@@ -1706,55 +1950,87 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return arr;
   }
   async function refreshConduct() {
+    if (ywtbLogoutState.pending) { showError($('conduct-error'), '正在退出，请稍后再查询'); return; }
     const user = $('ywtb-user').value.trim();
     const pass = $('ywtb-pass').value;
     showError($('conduct-error'), '');
     if (!user || !pass) { showError($('conduct-error'), '学号和一网通办密码都要填'); return; }
     setBtnLoading('btn-conduct', true, '登录取数中…（约 10 秒）');
+    const switching = !!(ywtbSess.owner && user !== ywtbSess.owner);
+    if (switching) { hideYwtbDisplay(); }  // 操行分/卫生共用 ywtbSess：切换开始即同时隐藏两个视图
+    const cap = sessCapture(ywtbSess, user, ++reqSeq.conduct); cap.blockEpoch = ywtbBlockEpoch;
     try {
       const res = await callNative('conductFetch', user, pass, $('ywtb-remember').checked);
+      if (!sessValid(cap, ywtbSess, reqSeq.conduct)) return;
+      if (displaySuppressed(ywtbDisplayBlocked, cap.blockEpoch, ywtbBlockEpoch)) return;
       const records = res.rawText
         ? [{ xnxqmc: '学工系统页面', score: undefined, _raw: res.data }]
         : parseConduct(res.data);
       const prev = store.get('cache_conduct', null);
-      store.set('cache_conduct', { records, updatedAt: Date.now() });
+      establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
+      store.set('cache_conduct', { records, updatedAt: Date.now(), owner: user });
       renderConduct(records, false);
-      if (prev && JSON.stringify(prev.records) !== JSON.stringify(records) && settings.notifyGrade) {
+      if (notifyPrevVisible(prev, user) && JSON.stringify(prev.records) !== JSON.stringify(records) && settings.notifyGrade) {
         callNative('notify', 3001, '操行分有变化', '德育操行分数据已更新，点开查看').catch(() => {});
       }
     } catch (e) {
+      const wasValid = sessValid(cap, ywtbSess, reqSeq.conduct);
+      sessSwitchFailed(ywtbSess, cap);
+      if (!wasValid) return;
       showError($('conduct-error'), e.message);
-      const cache = store.get('cache_conduct', null);
+      const rawCache = store.get('cache_conduct', null);
+      const cache = (!switching && cacheVisible(rawCache, ywtbSess.owner)) ? rawCache : null;
       if (cache) renderConduct(cache.records, true);
-    } finally { setBtnLoading('btn-conduct', false); }
+    } finally { if (cap.seq === reqSeq.conduct) setBtnLoading('btn-conduct', false); }
   }
   $('btn-conduct').addEventListener('click', refreshConduct);
   $('btn-hygiene').addEventListener('click', async () => {
+    if (ywtbLogoutState.pending) { showError($('hygiene-error'), '正在退出，请稍后再查询'); return; }
     const user = $('ywtb-user').value.trim();
     const pass = $('ywtb-pass').value;
     showError($('hygiene-error'), '');
     if (!user || !pass) { showError($('hygiene-error'), '先在上方填学号和一网通办密码'); return; }
     setBtnLoading('btn-hygiene', true, '查询中…（约 10 秒）');
+    const switching = !!(ywtbSess.owner && user !== ywtbSess.owner);
+    if (switching) { hideYwtbDisplay(); }  // 操行分/卫生共用 ywtbSess：切换开始即同时隐藏两个视图
+    const cap = sessCapture(ywtbSess, user, ++reqSeq.hygiene); cap.blockEpoch = ywtbBlockEpoch;
     try {
       const res = await callNative('hygieneFetch', user, pass, $('ywtb-remember').checked);
+      if (!sessValid(cap, ywtbSess, reqSeq.hygiene)) return;
+      if (displaySuppressed(ywtbDisplayBlocked, cap.blockEpoch, ywtbBlockEpoch)) return;
       const text = res.rawText ? res.data : JSON.stringify(JSON.parse(res.data), null, 1);
-      store.set('cache_hygiene', { text, updatedAt: Date.now() });
+      establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
+      store.set('cache_hygiene', { text, updatedAt: Date.now(), owner: user });
       $('hygiene-body').innerHTML =
         `<div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(text)}</div>`;
       $('hygiene-meta').textContent = '更新于 ' + fmtTime(Date.now()) + ' · 来源：学工系统';
-    } catch (e) { showError($('hygiene-error'), e.message); }
-    finally { setBtnLoading('btn-hygiene', false); }
+    } catch (e) {
+      const wasValid = sessValid(cap, ywtbSess, reqSeq.hygiene);
+      sessSwitchFailed(ywtbSess, cap);
+      if (wasValid) showError($('hygiene-error'), e.message);
+    }
+    finally { if (cap.seq === reqSeq.hygiene) setBtnLoading('btn-hygiene', false); }
   });
   $('btn-conduct-refresh').addEventListener('click', () => {
     $('conduct-result').style.display = 'none';
     $('conduct-login').style.display = 'block';
   });
   $('btn-conduct-logout').addEventListener('click', async () => {
-    await callNative('conductLogout');
-    store.del('cache_conduct');
+    if (ywtbLogoutState.pending) return;
+    ywtbSyncGen++;
+    sessInvalidate(ywtbSess); reqSeq.conduct++; reqSeq.hygiene++;
+    // loading 收尾：序号失效后旧请求 finally 不再恢复按钮，由退出入口主动恢复
+    setBtnLoading('btn-conduct', false); setBtnLoading('btn-hygiene', false);
+    store.del('cache_conduct'); store.del('cache_hygiene');
+    $('conduct-list').innerHTML = ''; $('hygiene-body').innerHTML = '';
+    $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
     $('conduct-result').style.display = 'none';
     $('conduct-login').style.display = 'block';
     $('ywtb-pass').value = '';
+    await runLogoutExclusive(ywtbLogoutState, () => callNative('conductLogout'), () => {
+      ywtbDisplayBlocked = true; ywtbBlockEpoch++; hideYwtbDisplay();
+    });
+    if (!ywtbLogoutState.pending) $('conduct-result').style.display = 'none';
   });
 
   // ---------- 启动 ----------
@@ -1763,8 +2039,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     try { state = await callNative('getState'); } catch(e) {}
     bindSettings(state);
     if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
+    // 阶段4：先初始化 owner（pending 时 fail-closed），再渲染个人缓存
+    if (state.shuidianUser && !state.sdAuthPending) { sdSess.owner = state.shuidianUser; sdSess.epoch = ++sdSess.nextEpoch; }
+    if (state.ywtbUser) { ywtbSess.owner = state.ywtbUser; ywtbSess.epoch = ++ywtbSess.nextEpoch; }
     const cache = store.get('cache_water', null);
-    if (cache && state.shuidianLoggedIn) renderWater(cache.rooms, true);
+    if (cacheVisible(cache, sdSess.owner) && state.shuidianLoggedIn) renderWater(cache.rooms, true);
     // 跨重启退出意图：JS 意图或原生标记任一存在，门控关闭并补完 JS 侧清理，
     // 不因 getState 返回旧用户/旧凭证而恢复归属或自动刷新；仅新登录成功解除
     const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), state.jwLogoutPending);
@@ -1772,6 +2051,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (jwPending) {
       jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('cache_academic');
       store.del('status_jw'); store.del('jw_status');
       jwOwner = ''; store.del('jw_owner');
       clearWidgetData();
@@ -1780,7 +2060,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
-    if (conductCache) renderConduct(conductCache.records, true);
+    if (cacheVisible(conductCache, ywtbSess.owner)) renderConduct(conductCache.records, true);
     if (!jwPending && (state.jwSessionReady || state.jwLocal)) {  // A7
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
