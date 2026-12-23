@@ -1010,20 +1010,32 @@
   }
 
   // N3 账号归属：缓存带 owner，换号后旧账号缓存不可见
-  // 无 owner 的旧缓存视为迁移期数据：同账号启动时可见，换号时由 setJwOwner 清除
+  // 无 owner 的旧缓存视为迁移期数据：同账号启动时可见，换号时由 setJwOwner 清除；
+  // 带 owner 的新缓存必须与当前账号一致，当前账号为空时一律隐藏，不绕过校验
   function jwCacheVisible(c, owner) {
-    return !!c && !(c.owner && owner && c.owner !== owner);
+    if (!c) return false;
+    if (!c.owner) return true;
+    return !!owner && c.owner === owner;
+  }
+  // 在途请求失效判定：序号被递增（新刷新/换号/退出）或账号已变，旧结果一律丢弃
+  function jwRequestStale(mySeq, curSeq, ownerAtStart, ownerNow) {
+    return mySeq !== curSeq || ownerAtStart !== ownerNow;
   }
   let jwOwner = store.get('jw_owner', '') || '';
   const jwCache = kind => {
     const c = store.get('cache_jw_' + kind, null);
     return jwCacheVisible(c, jwOwner) ? c : null;
   };
+  function clearWidgetData() {
+    // 同步直调原生（setWidgetData 无回调，不能走 callNative），保证清空先于新账号写入
+    try { Native.setWidgetData(''); } catch (e) {}
+  }
   function setJwOwner(user) {
     if (user && jwOwner && user !== jwOwner) {
+      invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
       store.del('jw_status'); store.del('status_jw');
-      callNative('setWidgetData', '').catch(() => {});
+      clearWidgetData();
     }
     if (user) { jwOwner = user; store.set('jw_owner', user); }
   }
@@ -1042,6 +1054,10 @@
 
   // 分区同步面板：课表/考试/成绩各自状态、更新时间、独立刷新
   const jwSyncing = {};
+  // N3：换号/退出时递增全部分区序号并释放同步标记，在途旧请求返回后一律丢弃
+  function invalidateJwRequests() {
+    ['kb','exam','grades'].forEach(k => { jwSeqByKind[k]++; jwSyncing[k] = false; });
+  }
   function renderSyncPanel() {
     const panel = $('jw-sync');
     if (!panel) return;
@@ -1398,17 +1414,20 @@
     kinds = kinds || ['kb','exam','grades'];
     if (kinds.some(k => jwSyncing[k])) return;
     const mySeq = {}; kinds.forEach(k => { mySeq[k] = ++jwSeqByKind[k]; });  // A8 分区序号
+    const ownerAtStart = jwOwner;  // N3：捕获发起账号，返回时归属已变则整批丢弃
+    const stale = k => jwRequestStale(mySeq[k], jwSeqByKind[k], ownerAtStart, jwOwner);
     const errors = []; const kindErrors = {}; kinds.forEach(k => { kindErrors[k] = []; });
-    kinds.forEach(k => { jwSyncing[k] = true; });
+    kinds.forEach(k => { jwSyncing[k] = mySeq[k]; });  // 标记带序号，旧请求不误清新请求的同步标记
     if (!silent) {
       renderSyncPanel();
       kinds.forEach(k => setBtnLoading('jw-sync-' + k, true, '同步中…'));
       if (kinds.length > 1) setBtnLoading('jw-refresh', true, '全部同步中…');
     }
     for (const kind of kinds) {
+      if (ownerAtStart !== jwOwner) break;  // 已换号，后续分区不再以旧账号名义发起
       try {
         const data = await jwFetchParsed(kind);
-        if (mySeq[kind] !== jwSeqByKind[kind]) continue;  // 本分区已有更新的刷新，丢弃旧结果
+        if (stale(kind)) continue;  // 已有更新的刷新或已换号，丢弃旧结果
         if (!data) throw new Error(JW_LABEL[kind] + '页面结构无法解析（可能改版了）');
         const count = kind === 'kb' ? data.courses.length : data.rows.length;
         const prev = jwCache(kind);
@@ -1441,20 +1460,23 @@
               '课表有变化（可能调课）', '打开 App 课表页核对最新安排');
         }
         store.set('cache_jw_' + kind, {
-          data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh', owner: jwOwner
+          data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh', owner: ownerAtStart
         });
         if (kind === 'kb') { pushBgSync(); pushWidget(); }
       } catch (e) {
+        if (stale(kind)) continue;  // 旧账号请求的失败不污染新账号状态
         errors.push(e.message); kindErrors[kind].push(e.message);
         const prev = jwCache(kind);
         if (prev) store.set('cache_jw_' + kind, { ...prev, quality: 'cache' });
       }
     }
-    kinds.forEach(k => { jwSyncing[k] = false; });
+    kinds.forEach(k => { if (jwSyncing[k] === mySeq[k]) jwSyncing[k] = false; });
     setBtnLoading('jw-refresh', false);
     renderSyncPanel();
+    const activeKinds = kinds.filter(k => !stale(k));  // 已失效分区不写状态
+    if (!activeKinds.length) { JW_RENDER[jwTab](); renderHome(); return; }
     { const st = store.get('jw_status', {}) || {};
-      kinds.forEach(k => { st[k] = kindErrors[k].length
+      activeKinds.forEach(k => { st[k] = kindErrors[k].length
         ? { ok:false, msg: kindErrors[k].join('；'), at: Date.now() }
         : { ok:true, msg:'', at: Date.now() }; });
       store.set('jw_status', st); }
@@ -1508,10 +1530,11 @@
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
   $('jw-logout').addEventListener('click', async () => {
+    invalidateJwRequests();  // 先失效在途请求，退出后旧结果不得回写
     await callNative('jwLogout');
     ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
     store.del('status_jw'); store.del('jw_status');
-    callNative('setWidgetData', '').catch(() => {});
+    clearWidgetData();
     $('jw-result').style.display = 'none';
     $('jw-login').style.display = 'block';
     $('jw-pass').value = '';
