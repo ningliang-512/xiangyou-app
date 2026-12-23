@@ -13,4 +13,5 @@ function sim(order) {
 console.log('A logout-then-login cred =', sim('AB'), '(expect B)');
 console.log('B login-then-logout cred =', sim('BA'), '(expect null, user logged out after)');
 if (sim('AB') !== 'B') process.exit(1);
+if (sim('BA') !== null) process.exit(1);
 console.log('race test pass');

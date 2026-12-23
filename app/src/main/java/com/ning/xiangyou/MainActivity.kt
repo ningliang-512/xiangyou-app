@@ -53,14 +53,18 @@ class MainActivity : Activity() {
         try {
             val userRead = store.getResult(KEY_JW_USER)
             val cookieRead = store.getResult(KEY_JW_COOKIES)
-            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember() ||
-                userRead.status == CryptoStore.ReadStatus.ERROR ||
-                cookieRead.status == CryptoStore.ReadStatus.ERROR) {
+            val comboOk = userRead.status == CryptoStore.ReadStatus.FOUND &&
+                cookieRead.status == CryptoStore.ReadStatus.FOUND &&
+                !userRead.value.isNullOrBlank() && !cookieRead.value.isNullOrBlank()
+            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember() || !comboOk) {
+                CryptoStore.jwRollbackOwner()
                 chaoxing.restore(null, null)
             } else {
                 CryptoStore.jwInitFromDisk(userRead.value)
                 chaoxing.restore(userRead.value, cookieRead.value)
-                if (userRead.value.isNullOrBlank()) CryptoStore.jwRollbackOwner()
+                if (chaoxing.cookieJson() == "{}") {
+                    CryptoStore.jwRollbackOwner(); chaoxing.restore(null, null)
+                }
             }
         } catch (_: Exception) {
             CryptoStore.jwRollbackOwner()
@@ -91,13 +95,16 @@ class MainActivity : Activity() {
         fun deliver(st: AuthState) {
             val ownerJson = if (st.owner == null) "null" else org.json.JSONObject.quote(st.owner)
             runOnUiThread {
-                if (!destroyed) webView.evaluateJavascript(
+                // UI 交付前再校验版本，旧版本不覆盖新版本
+                if (!destroyed && st.version >= seenVersion.get()) webView.evaluateJavascript(
                     "window.__onAuthState&&window.__onAuthState(${st.gen},$ownerJson,${st.version})", null)
             }
         }
         authObserver = { st ->
-            if (!destroyed && st.version > seenVersion.get()) {
-                seenVersion.set(st.version); deliver(st)
+            var cur = seenVersion.get()
+            while (!destroyed && st.version > cur) {
+                if (seenVersion.compareAndSet(cur, st.version)) { deliver(st); break }
+                cur = seenVersion.get()
             }
         }
         CryptoStore.addObserver(authObserver!!)
