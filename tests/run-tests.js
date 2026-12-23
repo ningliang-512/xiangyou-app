@@ -46,5 +46,12 @@ const totalOf = rooms => rooms.reduce((s, r) =>
 eq('水电合计', totalOf([{ meterBalance: '10.5', walletBalance: '54.16' }]), 64.66);
 eq('水电null防护', totalOf([{ meterBalance: null, walletBalance: 'null' }]), 0);
 eq('水电空数组', totalOf([]), 0);
+// --- 追加：N3 账号归属门控 ---
+eval(extract('jwCacheVisible'));
+eq('N3同账号可见', jwCacheVisible({ owner: '2026001' }, '2026001'), true);
+eq('N3换号不可见', jwCacheVisible({ owner: '2026001' }, '2026002'), false);
+eq('N3旧缓存迁移可见', jwCacheVisible({ data: [] }, '2026001'), true);
+eq('N3无当前账号不误杀', jwCacheVisible({ owner: '2026001' }, ''), true);
+eq('N3空缓存', jwCacheVisible(null, '2026001'), false);
 console.log(`tests2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

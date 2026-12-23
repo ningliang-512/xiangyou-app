@@ -1009,7 +1009,24 @@
       (sample ? ' 首表:' + sample : '') + ' 页面' + Math.round(html.length / 1024) + 'KB';
   }
 
-  const jwCache = kind => store.get('cache_jw_' + kind, null);
+  // N3 账号归属：缓存带 owner，换号后旧账号缓存不可见
+  // 无 owner 的旧缓存视为迁移期数据：同账号启动时可见，换号时由 setJwOwner 清除
+  function jwCacheVisible(c, owner) {
+    return !!c && !(c.owner && owner && c.owner !== owner);
+  }
+  let jwOwner = store.get('jw_owner', '') || '';
+  const jwCache = kind => {
+    const c = store.get('cache_jw_' + kind, null);
+    return jwCacheVisible(c, jwOwner) ? c : null;
+  };
+  function setJwOwner(user) {
+    if (user && jwOwner && user !== jwOwner) {
+      ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('jw_status'); store.del('status_jw');
+      callNative('setWidgetData', '').catch(() => {});
+    }
+    if (user) { jwOwner = user; store.set('jw_owner', user); }
+  }
   function jwMeta(kind) {
     const c = jwCache(kind), st = (store.get('jw_status', {}) || {})[kind] || store.get('status_jw', null);
     let meta = '';
@@ -1424,7 +1441,7 @@
               '课表有变化（可能调课）', '打开 App 课表页核对最新安排');
         }
         store.set('cache_jw_' + kind, {
-          data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh'
+          data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh', owner: jwOwner
         });
         if (kind === 'kb') { pushBgSync(); pushWidget(); }
       } catch (e) {
@@ -1469,6 +1486,7 @@
     btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
     try {
       await callNative('jwLogin', user, pass, $('jw-remember').checked);
+      setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
       try { Native.requestNotifyPermission(); } catch(e) {}
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
@@ -1482,6 +1500,7 @@
     if (!user) { showError($('jw-error'), '先填学号'); return; }
     try {
       await callNative('jwWebLogin', user, $('jw-pass').value, $('jw-remember').checked);
+      setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
@@ -1491,7 +1510,8 @@
   $('jw-logout').addEventListener('click', async () => {
     await callNative('jwLogout');
     ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-    store.del('status_jw');
+    store.del('status_jw'); store.del('jw_status');
+    callNative('setWidgetData', '').catch(() => {});
     $('jw-result').style.display = 'none';
     $('jw-login').style.display = 'block';
     $('jw-pass').value = '';
@@ -1676,7 +1696,7 @@
     if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
     const cache = store.get('cache_water', null);
     if (cache && state.shuidianLoggedIn) renderWater(cache.rooms, true);
-    if (state.jwUser) $('jw-user').value = state.jwUser;
+    if (state.jwUser) { $('jw-user').value = state.jwUser; setJwOwner(state.jwUser); }
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
     if (conductCache) renderConduct(conductCache.records, true);
