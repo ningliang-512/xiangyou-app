@@ -66,15 +66,19 @@ class CryptoStore(context: Context) {
 
     /**
      * 教务登录成功后的持久化顺序（原生/网页登录共用）：
-     * 先同步落盘新账号凭证（pass/cookies 为 null 表示同步清除旧残留），
-     * 全部成功后最后清除退出意图标记。任一步失败或进程中断，标记保持存在，
-     * 重启后不得恢复旧账号；网络认证成功本身不解除持久化门控。
+     * 先同步建立 pending 标记（正常登录/换号时原本可能没有标记，
+     * 不先建立则凭证 commit 之间被杀会留下新旧混合凭证且重启无从识别），
+     * 标记落盘失败立即终止、不修改任何凭证；再同步落盘新账号凭证
+     * （pass/cookies 为 null 表示同步清除旧残留），全部成功后最后清除标记。
+     * 任一步失败或进程中断，标记保持存在，重启后不得恢复混合/旧账号；
+     * 网络认证成功本身不解除持久化门控。
      * user 始终写入新账号，避免 remember=false 时残留旧账号身份被恢复。
      */
     fun persistJwLogin(user: String, pass: String?, cookies: String?): Boolean {
         // 加密/Keystore 抛错与 commit 返回 false 同等处理：标记保持、返回失败，
         // 调用方撤销内存会话并回复登录失败（网页登录在 UI 线程回调里不能抛）
         return try {
+            if (!putSync(KEY_JW_LOGOUT_PENDING, "1")) return false
             val results = listOf(
                 putSync("jiaowu_user", user),
                 if (pass != null) putSync("jiaowu_pass", pass) else clearSync("jiaowu_pass"),
