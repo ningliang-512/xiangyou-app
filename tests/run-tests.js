@@ -58,5 +58,8 @@ eq('N3同账号同序号有效', jwRequestStale(3, 3, '2026001', '2026001'), fal
 eq('N3换号后旧请求失效', jwRequestStale(3, 3, '2026001', '2026002'), true);
 eq('N3序号递增后旧请求失效', jwRequestStale(3, 4, '2026001', '2026001'), true);
 eq('N3换号且序号递增失效', jwRequestStale(3, 4, '2026001', '2026002'), true);
+eval(extract('jwCanRefresh'));
+eq('N3正常状态可刷新', jwCanRefresh(false), true);
+eq('N3退出门控禁止刷新', jwCanRefresh(true), false);
 console.log(`tests2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

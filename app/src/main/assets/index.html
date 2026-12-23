@@ -1021,7 +1021,10 @@
   function jwRequestStale(mySeq, curSeq, ownerAtStart, ownerNow) {
     return mySeq !== curSeq || ownerAtStart !== ownerNow;
   }
+  // 退出门控：退出开始即关闭刷新，登录成功才解除；登录失败不恢复旧账号刷新权限
+  function jwCanRefresh(logoutBlocked) { return !logoutBlocked; }
   let jwOwner = store.get('jw_owner', '') || '';
+  let jwRefreshBlocked = false;
   const jwCache = kind => {
     const c = store.get('cache_jw_' + kind, null);
     return jwCacheVisible(c, jwOwner) ? c : null;
@@ -1411,6 +1414,7 @@
   }
 
   async function refreshJw(silent, kinds) {
+    if (!jwCanRefresh(jwRefreshBlocked)) return;  // 退出期间/退出后禁止以旧账号启动新请求
     kinds = kinds || ['kb','exam','grades'];
     if (kinds.some(k => jwSyncing[k])) return;
     const mySeq = {}; kinds.forEach(k => { mySeq[k] = ++jwSeqByKind[k]; });  // A8 分区序号
@@ -1509,6 +1513,7 @@
     try {
       await callNative('jwLogin', user, pass, $('jw-remember').checked);
       setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
+      jwRefreshBlocked = false;  // 登录成功才解除退出门控
       try { Native.requestNotifyPermission(); } catch(e) {}
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
@@ -1523,6 +1528,7 @@
     try {
       await callNative('jwWebLogin', user, $('jw-pass').value, $('jw-remember').checked);
       setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
+      jwRefreshBlocked = false;  // 登录成功才解除退出门控
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
@@ -1530,15 +1536,24 @@
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
   $('jw-logout').addEventListener('click', async () => {
-    invalidateJwRequests();  // 先失效在途请求，退出后旧结果不得回写
-    await callNative('jwLogout');
-    ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-    store.del('status_jw'); store.del('jw_status');
-    clearWidgetData();
-    $('jw-result').style.display = 'none';
-    $('jw-login').style.display = 'block';
-    $('jw-pass').value = '';
-    renderHome();
+    if (jwRefreshBlocked) return;  // 防重复点退出
+    jwRefreshBlocked = true;  // 先关门控，退出期间任何入口都不得以旧账号启动新请求
+    invalidateJwRequests();
+    let logoutError = '';
+    try { await callNative('jwLogout'); }
+    catch (e) { logoutError = e.message; }
+    finally {
+      invalidateJwRequests();  // 二次失效：退出期间万一启动的请求也无法回写
+      ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+      store.del('status_jw'); store.del('jw_status');
+      jwOwner = ''; store.del('jw_owner');  // 清归属，残留带 owner 缓存按严格门控隐藏
+      clearWidgetData();
+      $('jw-result').style.display = 'none';
+      $('jw-login').style.display = 'block';
+      $('jw-pass').value = '';
+      if (logoutError) showError($('jw-error'), '退出未完全成功：' + logoutError);
+      renderHome();
+    }
   });
 
 
