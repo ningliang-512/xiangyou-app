@@ -111,17 +111,26 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         close()
                         clearJwCookies()
                         CryptoStore.jwAccept {
+                          try {
                             chaoxing.restore(user, cookieJson)
                             val persisted = store.persistJwLogin("web-unverified", null, null, false)
                             if (!persisted) {
+                                CryptoStore.persistenceUnconfirmed = true
                                 chaoxing.restore(null, null)
                                 if (cb != null) reply(cb, JSONObject().put("ok", false)
                                     .put("error", "登录状态保存失败，请重试"))
                             } else {
-                                CryptoStore.jwSetOwner("web-unverified")
+                                // 未核验会话不设可信 owner：普通写回/自动重登/KbSync 均无授权
                                 if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
                             }
+                          } catch (e: Exception) {
+                            CryptoStore.persistenceUnconfirmed = true
+                            chaoxing.restore(null, null)
+                            if (cb != null) reply(cb, JSONObject().put("ok", false)
+                                .put("error", "网页登录处理失败，请重试"))
+                          } finally {
                             store.endJwAuth()
+                          }
                         }
                     }
                 }

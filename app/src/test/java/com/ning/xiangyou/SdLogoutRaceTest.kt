@@ -40,7 +40,7 @@ class SdLogoutRaceTest {
     }
 
     @Test fun oldWritebackRejectedAfterAccept() {
-        CryptoStore.jwAccept { }; CryptoStore.jwSetOwner("A")
+        val tx = CryptoStore.jwAccept { }; CryptoStore.jwSetOwner(tx.gen, "A")
         val old = CryptoStore.jwState()
         CryptoStore.jwAccept { }  // 新登录接受，旧授权失效
         var ran = false

@@ -218,14 +218,25 @@ class CryptoStore(context: Context) {
         /** sd 退出原子提交+清理入队：清理绑定本次 gen，执行时 gen 已变（新登录）则跳过。 */
         fun jwAccept(task: () -> Unit): AuthState = synchronized(guard) {
             jwGen++; jwOwner = null; stateVersion++; notifyObserversLocked()
-            io.execute(task); AuthState(jwGen, null, stateVersion)
+            try { io.execute(task) } catch (e: Exception) {
+                persistenceUnconfirmed = true; throw e
+            }
+            AuthState(jwGen, null, stateVersion)
         }
         fun sdAccept(task: () -> Unit): AuthState = synchronized(guard) {
-            sdGen++; sdOwner = null; stateVersion++
-            io.execute(task); AuthState(sdGen, null, stateVersion)
+            sdGen++; sdOwner = null; stateVersion++; notifyObserversLocked()
+            try { io.execute(task) } catch (e: Exception) {
+                persistenceUnconfirmed = true; throw e
+            }
+            AuthState(sdGen, null, stateVersion)
         }
-        fun jwSetOwner(owner: String) = synchronized(guard) { jwOwner = owner; stateVersion++; notifyObserversLocked() }
-        fun sdSetOwner(owner: String) = synchronized(guard) { sdOwner = owner; stateVersion++ }
+        /** 绑定事务 gen 设置 owner，过期事务不得设置。 */
+        fun jwSetOwner(gen: Long, owner: String): Boolean = synchronized(guard) {
+            if (jwGen != gen) false else { jwOwner = owner; stateVersion++; notifyObserversLocked(); true }
+        }
+        fun sdSetOwner(gen: Long, owner: String): Boolean = synchronized(guard) {
+            if (sdGen != gen) false else { sdOwner = owner; stateVersion++; notifyObserversLocked(); true }
+        }
 
         fun sdLogoutCommit(cleanup: () -> Unit, onSkip: () -> Unit = {}): AuthState = synchronized(guard) {
             sdGen++; sdOwner = null; stateVersion++
