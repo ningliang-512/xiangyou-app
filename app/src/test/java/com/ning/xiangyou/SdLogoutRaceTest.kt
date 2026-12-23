@@ -58,6 +58,15 @@ class SdLogoutRaceTest {
         assertEquals(false, CryptoStore.jwSetOwner(tx.gen, "A"))
     }
 
+    @Test fun cleanupFalseAndThrowResults() {
+        var r1 = ""; CryptoStore.sdLogoutCommit({ false }, { r1 = it }); awaitIo()
+        assertEquals("cleanup_failed", r1)
+        var r2 = ""; CryptoStore.sdLogoutCommit({ throw RuntimeException() }, { r2 = it }); awaitIo()
+        assertEquals("cleanup_failed", r2)
+        var r3 = ""; CryptoStore.sdLogoutCommit({ true }, { r3 = it }); awaitIo()
+        assertEquals("success", r3)
+    }
+
     @Test fun staleCleanupSkippedAfterNewLogin() {
         var cred: String? = "A"
         // 旧退出清理入队后、新登录提交（gen bump），清理执行时应跳过

@@ -256,12 +256,12 @@ class CryptoStore(context: Context) {
                     else {
                         val ok = try { cleanup() } catch (_: Exception) { false }
                         if (ok) terminal("success")
-                        else { persistenceUnconfirmed = true; terminal("failed") }
+                        else { persistenceUnconfirmed = true; terminal("cleanup_failed") }
                     }
                 }
             } catch (e: Exception) {
                 persistenceUnconfirmed = true
-                terminal("failed")
+                terminal("submit_failed")
             }
             AuthState(sdGen, null, stateVersion)
         }
