@@ -117,28 +117,33 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
                         close()
                         clearJwCookies()
-                        CryptoStore.jwAccept { _ ->
+                        store.jwAcceptTx { tx ->
                           try {
-                            chaoxing.restore(user, cookieJson)
-                            val persisted = store.persistJwLogin("web-unverified", null, null, false)
-                            if (!persisted) {
-                                CryptoStore.persistenceUnconfirmed = true
-                                try { chaoxing.restore(null, null) } catch (_: Exception) {}
-                                replyOnce(JSONObject().put("ok", false).put("error", "登录状态保存失败，请重试"))
-                            } else {
-                                // 未核验会话不设可信 owner：普通写回/自动重登/KbSync 均无授权
-                                replyOnce(JSONObject().put("ok", true).put("unverified", true))
+                            // 先条件落盘、后发布内存会话；被取代/失败不碰共享客户端，
+                            // 不靠无条件 restore 补救（A5 阶段3 §三）
+                            when (store.persistJwLogin(tx, "web-unverified", null, null, false)) {
+                                TxCommitResult.COMMITTED -> {
+                                    // 未核验会话不设可信 owner：普通写回/自动重登/KbSync 均无授权
+                                    val published = CryptoStore.jwSession.runIfCurrent(tx.gen) {
+                                        chaoxing.restore(user, cookieJson)
+                                    }
+                                    if (published) replyOnce(JSONObject().put("ok", true).put("unverified", true))
+                                    else replyOnce(JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                                }
+                                TxCommitResult.SUPERSEDED ->
+                                    replyOnce(JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                                TxCommitResult.FAILED ->
+                                    replyOnce(JSONObject().put("ok", false).put("error", "登录状态保存失败，请重试"))
                             }
                           } catch (e: Exception) {
-                            CryptoStore.persistenceUnconfirmed = true
-                            try { chaoxing.restore(null, null) } catch (_: Exception) {}
-replyOnce(JSONObject().put("ok", false).put("error", "网页登录处理失败，请重试"))
+                            CryptoStore.jwSession.markPersistenceUnconfirmed()
+                            replyOnce(JSONObject().put("ok", false).put("error", "网页登录处理失败，请重试"))
                           } finally {
                             store.endJwAuth()
                           }
                         }
                         } catch (e: Exception) {
-                            CryptoStore.persistenceUnconfirmed = true
+                            CryptoStore.jwSession.markPersistenceUnconfirmed()
                             store.endJwAuth()
                             replyOnce(JSONObject().put("ok", false).put("error", "网页登录启动失败，请重试"))
                         }

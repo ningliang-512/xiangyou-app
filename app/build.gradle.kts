@@ -51,4 +51,5 @@ android {
 dependencies {
     // 刻意零三方运行时依赖；JUnit 仅测试
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // 仅测试：JVM 上跑 ShuidianClient 快照状态
 }

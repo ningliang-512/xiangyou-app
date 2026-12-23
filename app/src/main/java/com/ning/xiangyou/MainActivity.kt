@@ -44,11 +44,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = CryptoStore(this)
-        shuidian.restore(
-            store.get(KEY_SD_OPENID),
-            store.get(KEY_SD_USER),
-            store.get(KEY_SD_COOKIES)
-        )
+        // 水电事务未完成（pending/未确认）：不恢复旧会话，fail-closed（A5 阶段3 §三）
+        if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
+            val sdUser = store.get(KEY_SD_USER)
+            shuidian.restore(store.get(KEY_SD_OPENID), sdUser, store.get(KEY_SD_COOKIES))
+            if (store.get(KEY_SD_OPENID) != null) CryptoStore.sdInitFromDisk(sdUser)
+        }
         // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功
         try {
             val userRead = store.getResult(KEY_JW_USER)
@@ -56,7 +57,14 @@ class MainActivity : Activity() {
             val comboOk = userRead.status == CryptoStore.ReadStatus.FOUND &&
                 cookieRead.status == CryptoStore.ReadStatus.FOUND &&
                 !userRead.value.isNullOrBlank() && !cookieRead.value.isNullOrBlank()
-            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember() || !comboOk) {
+            val restoreOk = comboOk && coldRestoreAllowed(
+                pendingPresent = store.hasPending(),
+                persistenceUnconfirmed = CryptoStore.persistenceUnconfirmed,
+                remember = store.jwRemember(),
+                user = userRead.value,
+                cookies = cookieRead.value
+            )
+            if (!restoreOk) {
                 CryptoStore.jwRollbackOwner()
                 chaoxing.restore(null, null)
             } else {

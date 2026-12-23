@@ -62,6 +62,8 @@ class Bridge(
                 .put("jwOwner", CryptoStore.jwState().owner ?: JSONObject.NULL)
                 .put("authVersion", CryptoStore.jwState().version)
                 .put("persistenceUnconfirmed", CryptoStore.persistenceUnconfirmed)
+                .put("sdAuthPending", store.hasSdPending())
+                .put("sdPersistenceUnconfirmed", CryptoStore.sdPersistenceUnconfirmed)
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
@@ -97,30 +99,48 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-        CryptoStore.sdAccept { tx ->
-          try {
-            shuidian.login(user.trim(), pass)
-            if (remember) {
-                store.put("shuidian_user", user.trim())
-                store.put("shuidian_pass", pass)
-                store.put("shuidian_openid", shuidian.openId)
-                store.put("shuidian_cookies", shuidian.cookieJson())
-            } else {
-                store.clear("shuidian_pass")
-                store.clear("shuidian_openid")
-                store.clear("shuidian_cookies")
+        // 快照客户端登录：commit+setOwner 成功前不碰共享客户端/共享凭证，
+        // 被新事务取代时旧 Cookie/openId 无处泄漏（A5 阶段3 §四）
+        try {
+            store.sdAcceptTx { tx ->
+                try {
+                    val snap = ShuidianClient()
+                    snap.login(user.trim(), pass)
+                    val rooms = try { snap.fetchRooms() } catch (_: Exception) { null }
+                    val entries: Map<String, String?> = if (remember) mapOf(
+                        "shuidian_user" to user.trim(),
+                        "shuidian_pass" to pass,
+                        "shuidian_openid" to snap.openId,
+                        "shuidian_cookies" to snap.cookieJson()
+                    ) else mapOf(
+                        "shuidian_user" to user.trim(),
+                        "shuidian_pass" to null,
+                        "shuidian_openid" to null,
+                        "shuidian_cookies" to null
+                    )
+                    when (store.persistSdLogin(tx, entries)) {
+                        TxCommitResult.SUPERSEDED ->
+                            reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                        TxCommitResult.FAILED -> {
+                            CryptoStore.sdRollbackOwner(tx.gen)
+                            reply(cbId, JSONObject().put("ok", false).put("error", "登录状态保存失败，请重试"))
+                        }
+                        TxCommitResult.COMMITTED ->
+                            if (!CryptoStore.sdSetOwner(tx.gen, user.trim())) {
+                                reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                            } else {
+                                shuidian.restore(snap.openId, user.trim(), snap.cookieJson())
+                                reply(cbId, JSONObject().put("ok", true)
+                                    .put("rooms", rooms ?: org.json.JSONArray())
+                                    .put("roomsError", rooms == null))
+                            }
+                    }
+                } catch (e: Exception) {
+                    reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "水电登录失败"))
+                }
             }
-            if (!CryptoStore.sdSetOwner(tx.gen, user.trim())) {
-                reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
-            } else {
-                val rooms = try { shuidian.fetchRooms() } catch (_: Exception) { null }
-                reply(cbId, JSONObject().put("ok", true)
-                    .put("rooms", rooms ?: org.json.JSONArray())
-                    .put("roomsError", rooms == null))
-            }
-          } catch (e: Exception) {
-            reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "水电登录失败"))
-          }
+        } catch (e: Exception) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "水电登录启动失败，请重试"))
         }
     }
 
@@ -134,13 +154,20 @@ class Bridge(
                 val user = store.get("shuidian_user")
                 val pass = store.get("shuidian_pass")
                 if (user.isNullOrBlank() || pass.isNullOrBlank()) throw e
+                // 自动重登隔离共享客户端（A5 阶段3 §四）：快照登录+取数，
+                // 网络返回后重新校验 gen+owner，授权后才在 FIFO 发布共享状态；
+                // 被新登录/退出取代则旧 Cookie/openId 不进共享存储
                 val sd0 = CryptoStore.sdState()
-                shuidian.login(user, pass)
-                val oid = shuidian.openId; val cj = shuidian.cookieJson()
-                CryptoStore.enqueueSdIfCurrent(sd0.gen, sd0.owner) {
+                val snap = ShuidianClient()
+                snap.login(user, pass)
+                val rooms = snap.fetchRooms()
+                val oid = snap.openId; val cj = snap.cookieJson()
+                val published = CryptoStore.enqueueSdIfCurrent(sd0.gen, sd0.owner) {
+                    shuidian.restore(oid, user, cj)
                     store.put("shuidian_openid", oid); store.put("shuidian_cookies", cj)
                 }
-                JSONObject().put("rooms", shuidian.fetchRooms())
+                if (!published) throw SourceException("水电会话已变更，请重试")
+                JSONObject().put("rooms", rooms)
             }
         }
     }
@@ -157,24 +184,33 @@ class Bridge(
             return
         }
         try {
-            CryptoStore.jwAccept { tx ->
+            store.jwAcceptTx { tx ->
             try {
-                chaoxing.login(user.trim(), pass)
-                val persisted = if (remember) {
-                    store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson(), true)
+                // 快照客户端登录：persist+setOwner 成功前不碰共享客户端，
+                // 被取代/保存失败时不靠无条件 restore 补救（A5 阶段3 §三）
+                val snap = ChaoxingClient()
+                snap.login(user.trim(), pass)
+                val result = if (remember) {
+                    store.persistJwLogin(tx, user.trim(), pass, snap.cookieJson(), true)
                 } else {
-                    store.persistJwLogin(user.trim(), null, null, false)
+                    store.persistJwLogin(tx, user.trim(), null, null, false)
                 }
-                if (!persisted) {
-                    CryptoStore.jwRollbackOwner()
-                    chaoxing.restore(null, null)
-                    throw SourceException("登录状态保存失败，请重试")
-                }
-                if (!CryptoStore.jwSetOwner(tx.gen, user.trim())) {
-                    reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
-                } else {
-                    if (!remember) activity.runOnUiThread { clearJwCookies() }
-                    reply(cbId, JSONObject().put("ok", true))
+                when (result) {
+                    TxCommitResult.SUPERSEDED ->
+                        reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                    TxCommitResult.FAILED -> {
+                        CryptoStore.jwRollbackOwner(tx.gen)
+                        reply(cbId, JSONObject().put("ok", false).put("error", "登录状态保存失败，请重试"))
+                    }
+                    TxCommitResult.COMMITTED ->
+                        if (!CryptoStore.jwSetOwner(tx.gen, user.trim())) {
+                            // 凭证已落盘但新事务 pending 已建立：冷启动被 pending 挡住，A 不复活
+                            reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                        } else {
+                            chaoxing.restore(user.trim(), snap.cookieJson())
+                            if (!remember) activity.runOnUiThread { clearJwCookies() }
+                            reply(cbId, JSONObject().put("ok", true))
+                        }
                 }
             } catch (e: Exception) {
                 reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "教务登录失败"))
@@ -183,7 +219,8 @@ class Bridge(
             }
             }
         } catch (e: Exception) {
-            // 执行器拒绝任务等提交异常：任务内 finally 进不去，这里释放门控并回调失败
+            // pending 落盘失败/执行器拒绝等准入异常：任务内 finally 进不去，
+            // 这里释放门控并回调失败（pending 已写入时保留，冷启动 fail-closed）
             store.endJwAuth()
             reply(cbId, JSONObject().put("ok", false).put("error", "教务登录启动失败，请重试"))
         }
@@ -311,29 +348,41 @@ class Bridge(
             reply(cbId, JSONObject().put("ok", false).put("error", "教务登录进行中，稍后再退出"))
             return
         }
-        // pending 同步预写（队列外，N3 原则）；随后 gen bump 撤销旧授权，
-        // 清理进 FIFO 顺序域，回调驱动释放门控（禁同步等待）
-        val marked = store.putPendingSync()
-        CryptoStore.jwAccept {
-            chaoxing.restore(null, null)
-            var error: String? = null
-            try {
-                val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies", "jw_remember")
-                    .map { try { store.clearSync(it) } catch (_: Exception) { false } }
-                try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
-                error = when {
-                    !marked -> "退出标记保存失败，跨重启保护未建立，重启后需重新登录"
-                    !cleared.all { it } -> "凭证清理未完成，重启后需重新登录"
-                    !store.clearPendingSync() -> "退出状态保存失败，重启后需重新登录"
-                    else -> null
+        // 退出事务（A5 阶段3 §二/§六）：准入串行写 pending→gen 推进→FIFO 清理；
+        // 所有路径经 finish 统一收尾，门控恰好释放一次、callback 恰好一次；
+        // 提交失败 pending 保留不伪报成功，冷启动 fail-closed
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish(result: String) {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    reply(cbId, when (result) {
+                        "success" -> JSONObject().put("ok", true)
+                        "superseded" -> JSONObject().put("ok", false).put("error", "退出已被新登录取代")
+                        "submit_failed" -> JSONObject().put("ok", false)
+                            .put("error", "退出启动失败，重启后需重新登录")
+                        "failed" -> JSONObject().put("ok", false)
+                            .put("error", "退出标记保存失败，跨重启保护未建立，重启后需重新登录")
+                        else -> JSONObject().put("ok", false)
+                            .put("error", "凭证清理未完成，重启后需重新登录")
+                    })
+                } finally {
+                    store.endJwAuth()
                 }
-            } catch (e: Exception) {
-                error = e.message ?: e.javaClass.simpleName
             }
-            CryptoStore.persistenceUnconfirmed = error != null
-            store.endJwAuth()
-            reply(cbId, if (error == null) JSONObject().put("ok", true)
-                else JSONObject().put("ok", false).put("error", error))
+        }
+        try {
+            store.jwLogoutTx({ tx ->
+                // 清理绑定本事务：磁盘条件清除成功后才清内存会话，
+                // 被新事务取代时 commitClear 返回 SUPERSEDED 且不碰共享客户端
+                val r = store.clearJwCredentials(tx)
+                if (r == TxCommitResult.COMMITTED) {
+                    CryptoStore.jwSession.runIfCurrent(tx.gen) { chaoxing.restore(null, null) }
+                    try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+                }
+                r
+            }, { result -> finish(result) })
+        } catch (e: Exception) {
+            finish("submit_failed")
         }
     }
 
@@ -361,16 +410,23 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogout(cbId: String) {
-        CryptoStore.sdLogoutCommit({
-            shuidian.restore(null, null, null)
-            listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
-                .map { try { store.clearSync(it) } catch (_: Exception) { false } }.all { it }
-        }, { result ->
-            reply(cbId, when (result) {
-                "success" -> JSONObject().put("ok", true)
-                "superseded" -> JSONObject().put("ok", false).put("error", "退出已被新登录取代")
-                else -> JSONObject().put("ok", false).put("error", "水电凭证清理未完成")
+        // 与教务同一退出终态模型：success/superseded/cleanup_failed/submit_failed/failed
+        try {
+            store.sdLogoutTx({ tx ->
+                val r = store.clearSdCredentials(tx)
+                if (r == TxCommitResult.COMMITTED) {
+                    CryptoStore.sdSession.runIfCurrent(tx.gen) { shuidian.restore(null, null, null) }
+                }
+                r
+            }, { result ->
+                reply(cbId, when (result) {
+                    "success" -> JSONObject().put("ok", true)
+                    "superseded" -> JSONObject().put("ok", false).put("error", "退出已被新登录取代")
+                    else -> JSONObject().put("ok", false).put("error", "水电凭证清理未完成")
+                })
             })
-        })
+        } catch (e: Exception) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "水电退出启动失败，请重试"))
+        }
     }
 }
