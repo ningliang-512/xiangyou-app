@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,6 +18,21 @@ import javax.crypto.spec.GCMParameterSpec
 class CryptoStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
+
+    /**
+     * 教务认证互斥门控：原生登录（后台线程）、网页登录（UI 线程回调）、退出
+     * 共享 ChaoxingClient 与本存储，任一时刻只允许一个完整认证过程进行。
+     * Bridge 与 JwWebLogin 共用 MainActivity 传入的同一 CryptoStore 实例，
+     * 故门控放这里。用状态门控而非线程锁：网页登录跨异步回调持有，
+     * 不能阻塞 UI 线程。忙时新请求直接失败，不排队、不交错写凭证。
+     */
+    private val jwAuthBusy = AtomicBoolean(false)
+
+    fun tryBeginJwAuth(): Boolean = jwAuthBusy.compareAndSet(false, true)
+
+    fun endJwAuth() {
+        jwAuthBusy.set(false)
+    }
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

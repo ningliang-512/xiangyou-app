@@ -130,21 +130,30 @@ class Bridge(
     /** 教务登录（学号+新系统密码），记住时加密存本机。 */
     @JavascriptInterface
     fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+        // 认证互斥：与网页登录/退出共享门控，覆盖完整登录过程（含网络与持久化）
+        if (!store.tryBeginJwAuth()) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "教务登录或退出进行中，请稍后再试"))
+            return
+        }
         runAsync(cbId) {
-            chaoxing.login(user.trim(), pass)
-            // 先同步持久化新凭证/清除旧残留，退出标记最后清除；
-            // 任一步落盘失败保持标记并按登录失败处理，内存会话一并撤销
-            val persisted = if (remember) {
-                store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson())
-            } else {
-                store.persistJwLogin(user.trim(), null, null)
+            try {
+                chaoxing.login(user.trim(), pass)
+                // 先同步持久化新凭证/清除旧残留，退出标记最后清除；
+                // 任一步落盘失败保持标记并按登录失败处理，内存会话一并撤销
+                val persisted = if (remember) {
+                    store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson())
+                } else {
+                    store.persistJwLogin(user.trim(), null, null)
+                }
+                if (!persisted) {
+                    chaoxing.restore(null, null)
+                    throw SourceException("登录状态保存失败，请重试")
+                }
+                if (!remember) activity.runOnUiThread { clearJwCookies() }
+                JSONObject()
+            } finally {
+                store.endJwAuth()
             }
-            if (!persisted) {
-                chaoxing.restore(null, null)
-                throw SourceException("登录状态保存失败，请重试")
-            }
-            if (!remember) activity.runOnUiThread { clearJwCookies() }
-            JSONObject()
         }
     }
 
@@ -256,6 +265,11 @@ class Bridge(
         // 任一步失败/进程被杀，标记残留 -> 冷启动不恢复旧会话、JS 门控保持关闭，
         // 直到新登录成功。JS 清理成功不等于原生凭证清理成功，故以标记为准。
         // 本方法同步执行且必须 reply，否则 JS Promise 永不落定。
+        // 认证互斥：登录进行中不执行退出，避免与登录持久化交错
+        if (!store.tryBeginJwAuth()) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "教务登录进行中，稍后再退出"))
+            return
+        }
         var error: String? = null
         try {
             // 标记未确认落盘时不得声称跨重启保护已建立：仍尽力清凭证，
@@ -279,6 +293,8 @@ class Bridge(
             }
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
+        } finally {
+            store.endJwAuth()
         }
         reply(
             cbId,

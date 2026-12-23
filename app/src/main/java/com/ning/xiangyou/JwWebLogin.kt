@@ -18,6 +18,7 @@ class JwWebLogin(
 ) {
     private var loginWebView: WebView? = null
     private var loginCbId: String? = null
+    private var gateHeld = false  // 本实例是否持有教务认证互斥门控
     val isOpen: Boolean get() = loginWebView != null
     fun cancelCbId(): String? = loginCbId
 
@@ -29,7 +30,13 @@ class JwWebLogin(
 @SuppressLint("SetJavaScriptEnabled")
 fun open(cbId: String, user: String, pass: String, remember: Boolean) {
     activity.runOnUiThread {
-        close()
+        close()  // 若上一个网页登录未结束，先取消并释放其门控
+        // 认证互斥：原生登录/退出进行中不打开网页登录，覆盖到成功/失败/取消为止
+        if (!store.tryBeginJwAuth()) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "教务登录或退出进行中，请稍后再试"))
+            return@runOnUiThread
+        }
+        gateHeld = true
         loginCbId = cbId
         val wv = WebView(activity)
         wv.settings.javaScriptEnabled = true
@@ -102,6 +109,11 @@ fun close() {
     }
     loginWebView = null
     loginCbId = null
+    // 只释放自己持有的门控，不误放原生登录/退出正在持有的
+    if (gateHeld) {
+        gateHeld = false
+        store.endJwAuth()
+    }
 }
 
 
