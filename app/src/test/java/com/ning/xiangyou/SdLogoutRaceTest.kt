@@ -15,7 +15,7 @@ class SdLogoutRaceTest {
 
     @Test fun logoutThenLoginKeepsNewCred() {
         var cred: String? = "A"
-        CryptoStore.sdLogoutCommit({ cred = null })
+        CryptoStore.sdLogoutCommit({ cred = null; true }, {})
         CryptoStore.sdCommitPoint("B")
         CryptoStore.enqueue { cred = "B" }
         awaitIo()
@@ -26,7 +26,7 @@ class SdLogoutRaceTest {
         var cred: String? = null
         CryptoStore.sdCommitPoint("B")
         CryptoStore.enqueue { cred = "B" }
-        CryptoStore.sdLogoutCommit({ cred = null })
+        CryptoStore.sdLogoutCommit({ cred = null; true }, {})
         awaitIo()
         assertNull(cred)
     }
@@ -61,7 +61,7 @@ class SdLogoutRaceTest {
     @Test fun staleCleanupSkippedAfterNewLogin() {
         var cred: String? = "A"
         // 旧退出清理入队后、新登录提交（gen bump），清理执行时应跳过
-        CryptoStore.sdLogoutCommit({ cred = null })
+        CryptoStore.sdLogoutCommit({ cred = null; true }, {})
         CryptoStore.sdCommitPoint("B")
         awaitIo()
         assertEquals("A", cred) // 清理被取消，未误删（新凭证写回随后覆盖）

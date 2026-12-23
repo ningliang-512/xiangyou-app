@@ -363,12 +363,14 @@ class Bridge(
     fun shuidianLogout(cbId: String) {
         CryptoStore.sdLogoutCommit({
             shuidian.restore(null, null, null)
-            val ok = listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
+            listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
                 .map { try { store.clearSync(it) } catch (_: Exception) { false } }.all { it }
-            reply(cbId, if (ok) JSONObject().put("ok", true)
-                else JSONObject().put("ok", false).put("error", "水电凭证清理未完成"))
-        }, {
-            reply(cbId, JSONObject().put("ok", false).put("error", "退出已被新登录取代"))
+        }, { result ->
+            reply(cbId, when (result) {
+                "success" -> JSONObject().put("ok", true)
+                "superseded" -> JSONObject().put("ok", false).put("error", "退出已被新登录取代")
+                else -> JSONObject().put("ok", false).put("error", "水电凭证清理未完成")
+            })
         })
     }
 }

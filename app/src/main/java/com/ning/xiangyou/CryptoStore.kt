@@ -240,28 +240,28 @@ class CryptoStore(context: Context) {
             if (sdGen != gen) false else { sdOwner = owner; stateVersion++; notifyObserversLocked(); true }
         }
 
-        fun sdLogoutCommit(cleanup: () -> Unit, onSkip: () -> Unit = {}): AuthState = synchronized(guard) {
+        /** 终态分离：cleanup 只做清理返回成败，onResult 只交付结果（success/superseded/failed），最多一次。 */
+        fun sdLogoutCommit(cleanup: () -> Boolean, onResult: (String) -> Unit): AuthState = synchronized(guard) {
             sdGen++; sdOwner = null; stateVersion++; notifyObserversLocked()
             val boundGen = sdGen
             val done = java.util.concurrent.atomic.AtomicBoolean(false)
-            fun terminal(block: () -> Unit) {
+            fun terminal(result: String) {
                 if (done.compareAndSet(false, true)) {
-                    try { block() } catch (_: Exception) {}
+                    try { onResult(result) } catch (_: Exception) {}
                 }
             }
             try {
                 io.execute {
-                    if (sdState().gen == boundGen) {
-                        try { cleanup(); done.set(true) }
-                        catch (_: Exception) {
-                            persistenceUnconfirmed = true
-                            terminal { onSkip() }
-                        }
-                    } else terminal { onSkip() }
+                    if (sdState().gen != boundGen) terminal("superseded")
+                    else {
+                        val ok = try { cleanup() } catch (_: Exception) { false }
+                        if (ok) terminal("success")
+                        else { persistenceUnconfirmed = true; terminal("failed") }
+                    }
                 }
             } catch (e: Exception) {
                 persistenceUnconfirmed = true
-                terminal { onSkip() }
+                terminal("failed")
             }
             AuthState(sdGen, null, stateVersion)
         }
