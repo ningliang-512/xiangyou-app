@@ -64,6 +64,23 @@ class CryptoStore(context: Context) {
     fun clearSync(name: String): Boolean =
         prefs.edit().remove(name).commit()
 
+    /**
+     * 教务登录成功后的持久化顺序（原生/网页登录共用）：
+     * 先同步落盘新账号凭证（pass/cookies 为 null 表示同步清除旧残留），
+     * 全部成功后最后清除退出意图标记。任一步失败或进程中断，标记保持存在，
+     * 重启后不得恢复旧账号；网络认证成功本身不解除持久化门控。
+     * user 始终写入新账号，避免 remember=false 时残留旧账号身份被恢复。
+     */
+    fun persistJwLogin(user: String, pass: String?, cookies: String?): Boolean {
+        val results = listOf(
+            putSync("jiaowu_user", user),
+            if (pass != null) putSync("jiaowu_pass", pass) else clearSync("jiaowu_pass"),
+            if (cookies != null) putSync("jiaowu_cookies", cookies) else clearSync("jiaowu_cookies")
+        )
+        if (!results.all { it }) return false
+        return clearSync(KEY_JW_LOGOUT_PENDING)
+    }
+
     fun get(name: String): String? {
         val raw = prefs.getString(name, null) ?: return null
         return try {

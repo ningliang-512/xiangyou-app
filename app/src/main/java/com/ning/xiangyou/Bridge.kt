@@ -132,19 +132,18 @@ class Bridge(
     fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
         runAsync(cbId) {
             chaoxing.login(user.trim(), pass)
-            // 新登录成功才解除退出意图；清除落盘失败则按登录失败处理，保持门控关闭
-            if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
+            // 先同步持久化新凭证/清除旧残留，退出标记最后清除；
+            // 任一步落盘失败保持标记并按登录失败处理，内存会话一并撤销
+            val persisted = if (remember) {
+                store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson())
+            } else {
+                store.persistJwLogin(user.trim(), null, null)
+            }
+            if (!persisted) {
+                chaoxing.restore(null, null)
                 throw SourceException("登录状态保存失败，请重试")
             }
-            if (remember) {
-                store.put("jiaowu_user", user.trim())
-                store.put("jiaowu_pass", pass)
-                store.put("jiaowu_cookies", chaoxing.cookieJson())
-            } else {
-                store.clear("jiaowu_pass")
-                store.clear("jiaowu_cookies")
-                activity.runOnUiThread { clearJwCookies() }
-            }
+            if (!remember) activity.runOnUiThread { clearJwCookies() }
             JSONObject()
         }
     }
@@ -259,17 +258,19 @@ class Bridge(
         // 本方法同步执行且必须 reply，否则 JS Promise 永不落定。
         var error: String? = null
         try {
-            store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
+            // 标记未确认落盘时不得声称跨重启保护已建立：仍尽力清凭证，
+            // 但最终按失败报告，JS 意图保留、门控保持关闭
+            val marked = store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
             val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies")
                 .map { store.clearSync(it) }
             chaoxing.restore(null, null)
             try { clearJwCookies() } catch (_: Exception) { /* Cookie 清理 best-effort */ }
-            if (cleared.all { it }) {
-                if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
-                    error = "退出状态保存失败，重启后需重新登录"
-                }
-            } else {
-                error = "凭证清理未完成，重启后需重新登录"
+            error = when {
+                !marked -> "退出标记保存失败，跨重启保护未建立，重启后需重新登录"
+                !cleared.all { it } -> "凭证清理未完成，重启后需重新登录"
+                !store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING) ->
+                    "退出状态保存失败，重启后需重新登录"
+                else -> null
             }
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName

@@ -56,8 +56,17 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         val json = JSONObject()
                         map.forEach { (k, v) -> json.put(k, v) }
                         chaoxing.restore(user, json.toString())
-                        // 新登录成功才解除退出意图；清除落盘失败按登录失败处理，保持门控
-                        if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
+                        // 与原生登录同顺序：先同步持久化新凭证/清除旧残留，退出标记最后清除。
+                        // remember 但密码为空时同步清除旧密码，不让上次残留继续存在。
+                        val persisted = if (remember) {
+                            store.persistJwLogin(
+                                user, pass.ifBlank { null }, json.toString()
+                            )
+                        } else {
+                            store.persistJwLogin(user, null, null)
+                        }
+                        if (!persisted) {
+                            chaoxing.restore(null, null)
                             val cbFail = loginCbId
                             close()
                             if (cbFail != null) reply(
@@ -66,11 +75,6 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                                     .put("error", "登录状态保存失败，请重试")
                             )
                             return
-                        }
-                        if (remember) {
-                            store.put("jiaowu_user", user)
-                            if (pass.isNotBlank()) store.put("jiaowu_pass", pass)
-                            store.put("jiaowu_cookies", json.toString())
                         }
                         val cb = loginCbId
                         close()
