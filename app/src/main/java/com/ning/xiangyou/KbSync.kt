@@ -91,6 +91,8 @@ object KbSync {
     fun runOnce(context: Context) {
         val store = CryptoStore(context)
         if (store.get(KEY_ENABLED) == "0") return
+        // 退出意图未完成：后台不得用残留旧凭证同步/自动重登
+        if (store.get(CryptoStore.KEY_JW_LOGOUT_PENDING) != null) return
         val user = store.get("jiaowu_user")
         if (user.isNullOrBlank()) return
         val semester = store.get(KEY_SEMESTER).orEmpty()

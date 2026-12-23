@@ -35,19 +35,34 @@ class CryptoStore(context: Context) {
         return gen.generateKey()
     }
 
-    fun put(name: String, value: String?) {
-        if (value == null) {
-            prefs.edit().remove(name).apply()
-            return
-        }
+    private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
         val ct = Base64.encodeToString(
             cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP
         )
-        prefs.edit().putString(name, "$iv:$ct").apply()
+        return "$iv:$ct"
     }
+
+    fun put(name: String, value: String?) {
+        if (value == null) {
+            prefs.edit().remove(name).apply()
+            return
+        }
+        prefs.edit().putString(name, encrypt(value)).apply()
+    }
+
+    /**
+     * 同步落盘版（commit）：退出意图标记与凭证清除用。
+     * apply() 只保证内存更新、磁盘异步，进程被杀可能丢失删除；
+     * 退出路径是低频操作，同步写盘的代价可接受。返回是否落盘成功。
+     */
+    fun putSync(name: String, value: String): Boolean =
+        prefs.edit().putString(name, encrypt(value)).commit()
+
+    fun clearSync(name: String): Boolean =
+        prefs.edit().remove(name).commit()
 
     fun get(name: String): String? {
         val raw = prefs.getString(name, null) ?: return null
@@ -68,5 +83,8 @@ class CryptoStore(context: Context) {
 
     companion object {
         private const val ALIAS = "xiangyou_store_key"
+
+        /** 退出意图标记：退出开始时同步写入，凭证全部清完或新登录成功后才清除。 */
+        const val KEY_JW_LOGOUT_PENDING = "jw_logout_pending"
     }
 }

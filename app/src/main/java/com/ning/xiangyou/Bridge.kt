@@ -56,6 +56,8 @@ class Bridge(
                 .put("jwSessionReady", chaoxing.userName != null)
                 .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
+                // 退出意图未完成（退出失败/进程被杀）：JS 据此保持刷新门控，不得自动恢复旧账号
+                .put("jwLogoutPending", store.get(CryptoStore.KEY_JW_LOGOUT_PENDING) != null)
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
@@ -130,6 +132,10 @@ class Bridge(
     fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
         runAsync(cbId) {
             chaoxing.login(user.trim(), pass)
+            // 新登录成功才解除退出意图；清除落盘失败则按登录失败处理，保持门控关闭
+            if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
+                throw SourceException("登录状态保存失败，请重试")
+            }
             if (remember) {
                 store.put("jiaowu_user", user.trim())
                 store.put("jiaowu_pass", pass)
@@ -247,12 +253,32 @@ class Bridge(
 
     @JavascriptInterface
     fun jwLogout(cbId: String) {
-        store.clear("jiaowu_user")
-        store.clear("jiaowu_pass")
-        store.clear("jiaowu_cookies")
-        chaoxing.restore(null, null)
-        clearJwCookies()
-        reply(cbId, JSONObject().put("ok", true))
+        // 跨重启退出意图：先同步写标记，再同步清凭证，全部清完才清标记。
+        // 任一步失败/进程被杀，标记残留 -> 冷启动不恢复旧会话、JS 门控保持关闭，
+        // 直到新登录成功。JS 清理成功不等于原生凭证清理成功，故以标记为准。
+        // 本方法同步执行且必须 reply，否则 JS Promise 永不落定。
+        var error: String? = null
+        try {
+            store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
+            val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies")
+                .map { store.clearSync(it) }
+            chaoxing.restore(null, null)
+            try { clearJwCookies() } catch (_: Exception) { /* Cookie 清理 best-effort */ }
+            if (cleared.all { it }) {
+                if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
+                    error = "退出状态保存失败，重启后需重新登录"
+                }
+            } else {
+                error = "凭证清理未完成，重启后需重新登录"
+            }
+        } catch (e: Exception) {
+            error = e.message ?: e.javaClass.simpleName
+        }
+        reply(
+            cbId,
+            if (error == null) JSONObject().put("ok", true)
+            else JSONObject().put("ok", false).put("error", error)
+        )
     }
 
     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */

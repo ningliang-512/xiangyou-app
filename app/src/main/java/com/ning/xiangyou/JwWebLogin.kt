@@ -56,6 +56,17 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         val json = JSONObject()
                         map.forEach { (k, v) -> json.put(k, v) }
                         chaoxing.restore(user, json.toString())
+                        // 新登录成功才解除退出意图；清除落盘失败按登录失败处理，保持门控
+                        if (!store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING)) {
+                            val cbFail = loginCbId
+                            close()
+                            if (cbFail != null) reply(
+                                cbFail,
+                                JSONObject().put("ok", false)
+                                    .put("error", "登录状态保存失败，请重试")
+                            )
+                            return
+                        }
                         if (remember) {
                             store.put("jiaowu_user", user)
                             if (pass.isNotBlank()) store.put("jiaowu_pass", pass)

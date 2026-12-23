@@ -47,7 +47,12 @@ class MainActivity : Activity() {
             store.get(KEY_SD_USER),
             store.get(KEY_SD_COOKIES)
         )
-        chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
+        // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功
+        if (store.get(CryptoStore.KEY_JW_LOGOUT_PENDING) != null) {
+            chaoxing.restore(null, null)
+        } else {
+            chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
+        }
         lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
         NotifyHelper.createChannel(this)
 

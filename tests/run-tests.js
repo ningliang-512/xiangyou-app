@@ -61,5 +61,27 @@ eq('N3换号且序号递增失效', jwRequestStale(3, 4, '2026001', '2026002'), 
 eval(extract('jwCanRefresh'));
 eq('N3正常状态可刷新', jwCanRefresh(false), true);
 eq('N3退出门控禁止刷新', jwCanRefresh(true), false);
+// --- 追加：跨重启退出意图状态转换 ---
+eval(extract('jwLogoutPending'));
+eval(extract('jwGateAfter'));
+eq('N3无意图重启不门控', jwLogoutPending(null, false), false);
+eq('N3仅JS意图重启门控', jwLogoutPending({ at: 1 }, false), true);
+eq('N3仅原生标记重启门控', jwLogoutPending(null, true), true);
+eq('N3退出开始关门控', jwGateAfter('logout-start', false), true);
+eq('N3退出成功仍关门控', jwGateAfter('logout-success', true), true);
+eq('N3退出失败仍关门控', jwGateAfter('logout-failure', true), true);
+eq('N3带意图重启关门控', jwGateAfter('restart-pending', false), true);
+eq('N3干净重启开门控', jwGateAfter('restart-clean', false), false);
+eq('N3登录成功解除门控', jwGateAfter('login-success', true), false);
+eq('N3登录失败保持门控', jwGateAfter('login-failure', true), true);
+eq('N3登录失败不误关正常门控', jwGateAfter('login-failure', false), false);
+// 完整链：退出失败 -> 重启(带意图) -> 登录失败 -> 登录成功
+let gate = jwGateAfter('logout-start', false);
+gate = jwGateAfter('logout-failure', gate);
+gate = jwGateAfter('restart-pending', false);
+gate = jwGateAfter('login-failure', gate);
+eq('N3退出失败链重启后仍门控', gate, true);
+gate = jwGateAfter('login-success', gate);
+eq('N3退出失败链登录成功解除', gate, false);
 console.log(`tests2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
