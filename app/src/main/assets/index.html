@@ -1552,7 +1552,7 @@
     if (!user) { showError($('jw-error'), '先填学号'); return; }
     try {
       await callNative('jwWebLogin', user, $('jw-pass').value, $('jw-remember').checked);
-      setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
+      setJwOwner('web-unverified');  // 未验证身份不污染可信 owner
       store.del('jw_logout_pending');  // 新登录成功才清除退出意图
       jwRefreshBlocked = jwGateAfter('login-success', jwRefreshBlocked);
       $('jw-login').style.display = 'none';

@@ -91,7 +91,7 @@ object KbSync {
     fun runOnce(context: Context) {
         val store = CryptoStore(context)
         if (store.get(KEY_ENABLED) == "0") return
-        if (store.hasPending() || !store.jwRemember()) return
+        if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return
         val user = store.get("jiaowu_user")
         if (user.isNullOrBlank()) return
         CryptoStore.jwInitFromDisk(user)
@@ -127,11 +127,13 @@ object KbSync {
         val cj = client.cookieJson()
         // 网络返回后重新校验，独立入队写回（cookies + 指纹多记录读改写串行）
         CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
-            if (store.hasPending() || !store.jwRemember()) return@enqueueJwIfCurrent
+            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return@enqueueJwIfCurrent
             store.put("jiaowu_cookies", cj)
             if (semester.isBlank() || semester.length > 64) return@enqueueJwIfCurrent
+            val read = store.getResult("kb_fp_records")
+            if (read.status == CryptoStore.ReadStatus.ERROR) return@enqueueJwIfCurrent
             val records = try {
-                org.json.JSONObject(store.get("kb_fp_records") ?: "{}")
+                org.json.JSONObject(read.value ?: "{}")
             } catch (_: Exception) { return@enqueueJwIfCurrent }
             if (records.optInt("schema", 1) != 1) return@enqueueJwIfCurrent
             val key = user.length.toString() + ":" + user + "|" + semester

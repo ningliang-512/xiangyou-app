@@ -58,6 +58,10 @@ class Bridge(
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
                 // 退出意图未完成（退出失败/进程被杀）：JS 据此保持刷新门控，不得自动恢复旧账号
                 .put("jwLogoutPending", store.hasPending())
+                .put("jwGen", CryptoStore.jwState().gen)
+                .put("jwOwner", CryptoStore.jwState().owner ?: JSONObject.NULL)
+                .put("authVersion", CryptoStore.jwState().version)
+                .put("persistenceUnconfirmed", CryptoStore.persistenceUnconfirmed)
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
@@ -134,7 +138,10 @@ class Bridge(
     /** 教务登录（学号+新系统密码），记住时加密存本机。 */
     @JavascriptInterface
     fun jwLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-        // 认证互斥：与网页登录/退出共享门控，覆盖完整登录过程（含网络与持久化）
+        if (CryptoStore.persistenceUnconfirmed || store.hasPending()) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "旧凭证清理未确认，请先退出后重试"))
+            return
+        }
         if (!store.tryBeginJwAuth()) {
             reply(cbId, JSONObject().put("ok", false).put("error", "教务登录或退出进行中，请稍后再试"))
             return
@@ -338,11 +345,11 @@ class Bridge(
     @JavascriptInterface
     fun shuidianLogout(cbId: String) {
         CryptoStore.sdCommitPoint(null)
-        store.clear("shuidian_user")
-        store.clear("shuidian_pass")
-        store.clear("shuidian_openid")
-        store.clear("shuidian_cookies")
         shuidian.restore(null, null, null)
-        reply(cbId, JSONObject().put("ok", true))
+        CryptoStore.enqueue {
+            listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
+                .forEach { store.clearSync(it) }
+            reply(cbId, JSONObject().put("ok", true))
+        }
     }
 }

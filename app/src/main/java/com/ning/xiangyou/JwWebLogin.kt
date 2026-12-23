@@ -102,9 +102,9 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         map.forEach { (k, v) -> json.put(k, v) }
                         // 身份未核验降级：不存密码、不持久化 cookie、不进后台同步
                         // （remember=false 语义），真实学号取证前不标记安全通过
-                        CryptoStore.jwCommitPoint(user)
+                        CryptoStore.jwCommitPoint("web-unverified")
                         chaoxing.restore(user, json.toString())
-                        val persisted = store.persistJwLogin(user, null, null, false)
+                        val persisted = store.persistJwLogin("web-unverified", null, null, false)
                         if (!persisted) {
                             CryptoStore.jwRollbackOwner()
                             chaoxing.restore(null, null)
@@ -119,7 +119,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         }
                         val cb = loginCbId
                         close()
-                        if (!remember) clearJwCookies()
+                        clearJwCookies()  // 提取后清 CookieManager 残留，未验证 cookie 不持久化
                         if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
                     }
                 }

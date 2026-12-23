@@ -123,6 +123,14 @@ class CryptoStore(context: Context) {
         }
     }
 
+    enum class ReadStatus { FOUND, NOT_FOUND, ERROR }
+    data class ReadResult(val status: ReadStatus, val value: String?)
+    fun getResult(name: String): ReadResult {
+        if (!prefs.contains(name)) return ReadResult(ReadStatus.NOT_FOUND, null)
+        val v = get(name)
+        return if (v == null) ReadResult(ReadStatus.ERROR, null) else ReadResult(ReadStatus.FOUND, v)
+    }
+
     fun get(name: String): String? {
         val raw = prefs.getString(name, null) ?: return null
         return try {
@@ -154,6 +162,14 @@ class CryptoStore(context: Context) {
         val jwAuthBusy = AtomicBoolean(false)
 
         private val guard = Any()
+        private val observers = mutableListOf<(AuthState) -> Unit>()
+        fun addObserver(o: (AuthState) -> Unit) = synchronized(guard) { observers.add(o) }
+        fun removeObserver(o: (AuthState) -> Unit) = synchronized(guard) { observers.remove(o) }
+        private fun notifyObserversLocked() {
+            val st = AuthState(jwGen, jwOwner, stateVersion)
+            val copy = observers.toList()
+            io.execute { copy.forEach { try { it(st) } catch (_: Exception) {} } }
+        }
         private var jwGen = 0L
         private var jwOwner: String? = null
         private var sdGen = 0L
@@ -168,7 +184,7 @@ class CryptoStore(context: Context) {
 
         /** 提交点：锁内 bump gen 并更新 owner，零磁盘 I/O。返回新状态。 */
         fun jwCommitPoint(newOwner: String?): AuthState = synchronized(guard) {
-            jwGen++; jwOwner = newOwner; stateVersion++
+            jwGen++; jwOwner = newOwner; stateVersion++; notifyObserversLocked()
             AuthState(jwGen, jwOwner, stateVersion)
         }
 
@@ -179,7 +195,7 @@ class CryptoStore(context: Context) {
 
         /** 冷启动 guard 初始化：owner 为空时从持久化账号恢复（pending/remember 已由调用方校验）。 */
         fun jwInitFromDisk(user: String?) = synchronized(guard) {
-            if (jwOwner == null && !user.isNullOrBlank()) { jwOwner = user; stateVersion++ }
+            if (jwOwner == null && !user.isNullOrBlank()) { jwOwner = user; stateVersion++; notifyObserversLocked() }
         }
 
         /** 登录 commit 失败回滚：owner 置 null，gen 不回退。 */

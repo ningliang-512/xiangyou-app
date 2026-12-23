@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private val lextong = LextongClient()
     private val io get() = CryptoStore.io  // 进程级 FIFO，不随 Activity 销毁
     @Volatile private var destroyed = false
+    private var authObserver: ((AuthState) -> Unit)? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -49,10 +50,12 @@ class MainActivity : Activity() {
             store.get(KEY_SD_COOKIES)
         )
         // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功
-        if (store.hasPending() || !store.jwRemember()) {
+        if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) {
             chaoxing.restore(null, null)
         } else {
-            chaoxing.restore(store.get(KEY_JW_USER), store.get(KEY_JW_COOKIES))
+            val jwUser = store.get(KEY_JW_USER)
+            CryptoStore.jwInitFromDisk(jwUser)  // 先建 guard 再开放请求
+            chaoxing.restore(jwUser, store.get(KEY_JW_COOKIES))
         }
         lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
         NotifyHelper.createChannel(this)
@@ -74,6 +77,19 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }), "Native")
         setContentView(FrameLayout(this).apply { addView(webView) })
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
+        // F7: 读状态->注册观察->再读比较版本防漏
+        var seenVersion = CryptoStore.jwState().version
+        authObserver = { st ->
+            if (!destroyed && st.version > seenVersion) {
+                seenVersion = st.version
+                runOnUiThread {
+                    if (!destroyed) webView.evaluateJavascript(
+                        "window.__onAuthState&&window.__onAuthState(${st.gen},${st.version})", null)
+                }
+            }
+        }
+        CryptoStore.addObserver(authObserver!!)
+        seenVersion = CryptoStore.jwState().version
         webView.loadUrl("file:///android_asset/index.html")
         registerNetworkCallback()
     }
@@ -96,7 +112,8 @@ class MainActivity : Activity() {
             (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
                 .unregisterNetworkCallback(it)
         }
-        destroyed = true  // 只失效 UI 回调，不取消进程级认证任务
+        destroyed = true
+        authObserver?.let { CryptoStore.removeObserver(it) }
         super.onDestroy()
     }
 
