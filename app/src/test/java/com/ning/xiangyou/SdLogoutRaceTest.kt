@@ -49,6 +49,15 @@ class SdLogoutRaceTest {
         assertEquals(false, ok); assertEquals(false, ran)
     }
 
+    @Test fun taskReceivesTxGenAndStaleSetterFails() {
+        var seenGen = -1L
+        val tx = CryptoStore.jwAccept { seenGen = it.gen }
+        awaitIo()
+        assertEquals(tx.gen, seenGen)
+        CryptoStore.jwAccept { }
+        assertEquals(false, CryptoStore.jwSetOwner(tx.gen, "A"))
+    }
+
     @Test fun staleCleanupSkippedAfterNewLogin() {
         var cred: String? = "A"
         // 旧退出清理入队后、新登录提交（gen bump），清理执行时应跳过

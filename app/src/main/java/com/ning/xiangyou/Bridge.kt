@@ -97,8 +97,7 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-        val sdGenTx = longArrayOf(-1L)
-        sdGenTx[0] = CryptoStore.sdAccept {
+        CryptoStore.sdAccept { tx ->
           try {
             shuidian.login(user.trim(), pass)
             if (remember) {
@@ -111,12 +110,15 @@ class Bridge(
                 store.clear("shuidian_openid")
                 store.clear("shuidian_cookies")
             }
-            CryptoStore.sdSetOwner(sdGenTx[0], user.trim())
-            reply(cbId, JSONObject().put("ok", true).put("rooms", shuidian.fetchRooms()))
+            if (!CryptoStore.sdSetOwner(tx.gen, user.trim())) {
+                reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+            } else {
+                reply(cbId, JSONObject().put("ok", true).put("rooms", shuidian.fetchRooms()))
+            }
           } catch (e: Exception) {
             reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "水电登录失败"))
           }
-        }.gen
+        }
     }
 
     /** 用已保存会话刷新余额；会话失效时用保存的账号密码自动重登一次。 */
@@ -152,8 +154,7 @@ class Bridge(
             return
         }
         try {
-            val jwGenTx = longArrayOf(-1L)
-            jwGenTx[0] = CryptoStore.jwAccept {
+            CryptoStore.jwAccept { tx ->
             try {
                 chaoxing.login(user.trim(), pass)
                 val persisted = if (remember) {
@@ -166,15 +167,18 @@ class Bridge(
                     chaoxing.restore(null, null)
                     throw SourceException("登录状态保存失败，请重试")
                 }
-                CryptoStore.jwSetOwner(jwGenTx[0], user.trim())
-                if (!remember) activity.runOnUiThread { clearJwCookies() }
-                reply(cbId, JSONObject().put("ok", true))
+                if (!CryptoStore.jwSetOwner(tx.gen, user.trim())) {
+                    reply(cbId, JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
+                } else {
+                    if (!remember) activity.runOnUiThread { clearJwCookies() }
+                    reply(cbId, JSONObject().put("ok", true))
+                }
             } catch (e: Exception) {
                 reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "教务登录失败"))
             } finally {
                 store.endJwAuth()
             }
-            }.gen
+            }
         } catch (e: Exception) {
             // 执行器拒绝任务等提交异常：任务内 finally 进不去，这里释放门控并回调失败
             store.endJwAuth()

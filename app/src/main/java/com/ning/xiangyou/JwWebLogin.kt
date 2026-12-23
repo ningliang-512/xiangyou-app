@@ -110,13 +110,13 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
                         close()
                         clearJwCookies()
-                        CryptoStore.jwAccept {
+                        CryptoStore.jwAccept { _ ->
                           try {
                             chaoxing.restore(user, cookieJson)
                             val persisted = store.persistJwLogin("web-unverified", null, null, false)
                             if (!persisted) {
                                 CryptoStore.persistenceUnconfirmed = true
-                                chaoxing.restore(null, null)
+                                try { chaoxing.restore(null, null) } catch (_: Exception) {}
                                 if (cb != null) reply(cb, JSONObject().put("ok", false)
                                     .put("error", "登录状态保存失败，请重试"))
                             } else {
@@ -125,7 +125,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                             }
                           } catch (e: Exception) {
                             CryptoStore.persistenceUnconfirmed = true
-                            chaoxing.restore(null, null)
+                            try { chaoxing.restore(null, null) } catch (_: Exception) {}
                             if (cb != null) reply(cb, JSONObject().put("ok", false)
                                 .put("error", "网页登录处理失败，请重试"))
                           } finally {
