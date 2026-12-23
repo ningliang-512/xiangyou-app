@@ -189,6 +189,9 @@ class Bridge(
             val st0 = CryptoStore.jwState()
             var res = chaoxing.fetch(path, form)
             if (res.optBoolean("loginPage")) {
+                if (CryptoStore.persistenceUnconfirmed || store.hasPending()) {
+                    throw SourceException("旧凭证清理未确认，请先退出后重试")
+                }
                 val user = store.get("jiaowu_user")
                 val pass = store.get("jiaowu_pass")
                 if (user.isNullOrBlank() || pass.isNullOrBlank()) {
@@ -344,9 +347,8 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogout(cbId: String) {
-        CryptoStore.sdCommitPoint(null)
         shuidian.restore(null, null, null)
-        CryptoStore.enqueue {
+        CryptoStore.sdLogoutCommit {
             listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
                 .forEach { store.clearSync(it) }
             reply(cbId, JSONObject().put("ok", true))

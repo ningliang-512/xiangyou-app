@@ -215,6 +215,14 @@ class CryptoStore(context: Context) {
                 else { io.execute(task); true }
             }
 
+        /** sd 退出原子提交+清理入队：清理绑定本次 gen，执行时 gen 已变（新登录）则跳过。 */
+        fun sdLogoutCommit(cleanup: () -> Unit): AuthState = synchronized(guard) {
+            sdGen++; sdOwner = null; stateVersion++
+            val boundGen = sdGen
+            io.execute { if (sdState().gen == boundGen) cleanup() }
+            AuthState(sdGen, null, stateVersion)
+        }
+
         /** 无条件入队（清理任务等权威顺序任务）。 */
         fun enqueue(task: () -> Unit) { io.execute(task) }
     }

@@ -50,12 +50,21 @@ class MainActivity : Activity() {
             store.get(KEY_SD_COOKIES)
         )
         // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功
-        if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) {
+        try {
+            val userRead = store.getResult(KEY_JW_USER)
+            val cookieRead = store.getResult(KEY_JW_COOKIES)
+            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember() ||
+                userRead.status == CryptoStore.ReadStatus.ERROR ||
+                cookieRead.status == CryptoStore.ReadStatus.ERROR) {
+                chaoxing.restore(null, null)
+            } else {
+                CryptoStore.jwInitFromDisk(userRead.value)
+                chaoxing.restore(userRead.value, cookieRead.value)
+                if (userRead.value.isNullOrBlank()) CryptoStore.jwRollbackOwner()
+            }
+        } catch (_: Exception) {
+            CryptoStore.jwRollbackOwner()
             chaoxing.restore(null, null)
-        } else {
-            val jwUser = store.get(KEY_JW_USER)
-            CryptoStore.jwInitFromDisk(jwUser)  // 先建 guard 再开放请求
-            chaoxing.restore(jwUser, store.get(KEY_JW_COOKIES))
         }
         lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
         NotifyHelper.createChannel(this)
@@ -78,18 +87,24 @@ class MainActivity : Activity() {
         setContentView(FrameLayout(this).apply { addView(webView) })
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         // F7: 读状态->注册观察->再读比较版本防漏
-        var seenVersion = CryptoStore.jwState().version
+        val seenVersion = java.util.concurrent.atomic.AtomicLong(CryptoStore.jwState().version)
+        fun deliver(st: AuthState) {
+            val ownerJson = if (st.owner == null) "null" else org.json.JSONObject.quote(st.owner)
+            runOnUiThread {
+                if (!destroyed) webView.evaluateJavascript(
+                    "window.__onAuthState&&window.__onAuthState(${st.gen},$ownerJson,${st.version})", null)
+            }
+        }
         authObserver = { st ->
-            if (!destroyed && st.version > seenVersion) {
-                seenVersion = st.version
-                runOnUiThread {
-                    if (!destroyed) webView.evaluateJavascript(
-                        "window.__onAuthState&&window.__onAuthState(${st.gen},${st.version})", null)
-                }
+            if (!destroyed && st.version > seenVersion.get()) {
+                seenVersion.set(st.version); deliver(st)
             }
         }
         CryptoStore.addObserver(authObserver!!)
-        seenVersion = CryptoStore.jwState().version
+        val reread = CryptoStore.jwState()
+        if (reread.version != seenVersion.get()) {
+            seenVersion.set(reread.version); deliver(reread)  // 补交付防漏
+        }
         webView.loadUrl("file:///android_asset/index.html")
         registerNetworkCallback()
     }
