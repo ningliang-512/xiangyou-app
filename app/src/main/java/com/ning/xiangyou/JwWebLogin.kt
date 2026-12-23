@@ -107,9 +107,6 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         // 身份未核验降级 + 事务接受：guard 内 bump+owner=null+FIFO 落盘
                         val cb = loginCbId
                         val cookieJson = json.toString()
-                        gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
-                        close()
-                        clearJwCookies()
                         val done = java.util.concurrent.atomic.AtomicBoolean(false)
                         fun replyOnce(json: JSONObject) {
                             if (done.compareAndSet(false, true) && cb != null) {
@@ -117,6 +114,9 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                             }
                         }
                         try {
+                        gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
+                        close()
+                        clearJwCookies()
                         CryptoStore.jwAccept { _ ->
                           try {
                             chaoxing.restore(user, cookieJson)
