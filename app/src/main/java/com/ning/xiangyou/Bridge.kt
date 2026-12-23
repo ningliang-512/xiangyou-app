@@ -97,9 +97,9 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
-        runAsync(cbId) {
+        CryptoStore.sdAccept {
+          try {
             shuidian.login(user.trim(), pass)
-            CryptoStore.sdCommitPoint(user.trim())
             if (remember) {
                 store.put("shuidian_user", user.trim())
                 store.put("shuidian_pass", pass)
@@ -110,7 +110,11 @@ class Bridge(
                 store.clear("shuidian_openid")
                 store.clear("shuidian_cookies")
             }
-            JSONObject().put("rooms", shuidian.fetchRooms())
+            CryptoStore.sdSetOwner(user.trim())
+            reply(cbId, JSONObject().put("ok", true).put("rooms", shuidian.fetchRooms()))
+          } catch (e: Exception) {
+            reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "水电登录失败"))
+          }
         }
     }
 
@@ -147,10 +151,9 @@ class Bridge(
             return
         }
         try {
-            runAsync(cbId) {
+            CryptoStore.jwAccept {
             try {
                 chaoxing.login(user.trim(), pass)
-                CryptoStore.jwCommitPoint(user.trim())
                 val persisted = if (remember) {
                     store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson(), true)
                 } else {
@@ -161,8 +164,11 @@ class Bridge(
                     chaoxing.restore(null, null)
                     throw SourceException("登录状态保存失败，请重试")
                 }
+                CryptoStore.jwSetOwner(user.trim())
                 if (!remember) activity.runOnUiThread { clearJwCookies() }
-                JSONObject()
+                reply(cbId, JSONObject().put("ok", true))
+            } catch (e: Exception) {
+                reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "教务登录失败"))
             } finally {
                 store.endJwAuth()
             }
@@ -299,9 +305,8 @@ class Bridge(
         // pending 同步预写（队列外，N3 原则）；随后 gen bump 撤销旧授权，
         // 清理进 FIFO 顺序域，回调驱动释放门控（禁同步等待）
         val marked = store.putPendingSync()
-        CryptoStore.jwCommitPoint(null)
         chaoxing.restore(null, null)
-        CryptoStore.enqueue {
+        CryptoStore.jwAccept {
             var error: String? = null
             try {
                 val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies", "jw_remember")
@@ -348,10 +353,13 @@ class Bridge(
     @JavascriptInterface
     fun shuidianLogout(cbId: String) {
         shuidian.restore(null, null, null)
-        CryptoStore.sdLogoutCommit {
-            listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
-                .forEach { store.clearSync(it) }
-            reply(cbId, JSONObject().put("ok", true))
-        }
+        CryptoStore.sdLogoutCommit({
+            val ok = listOf("shuidian_user", "shuidian_pass", "shuidian_openid", "shuidian_cookies")
+                .map { try { store.clearSync(it) } catch (_: Exception) { false } }.all { it }
+            reply(cbId, if (ok) JSONObject().put("ok", true)
+                else JSONObject().put("ok", false).put("error", "水电凭证清理未完成"))
+        }, {
+            reply(cbId, JSONObject().put("ok", false).put("error", "退出已被新登录取代"))
+        })
     }
 }

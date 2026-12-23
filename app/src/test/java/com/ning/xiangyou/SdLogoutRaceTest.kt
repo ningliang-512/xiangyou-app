@@ -15,7 +15,7 @@ class SdLogoutRaceTest {
 
     @Test fun logoutThenLoginKeepsNewCred() {
         var cred: String? = "A"
-        CryptoStore.sdLogoutCommit { cred = null }
+        CryptoStore.sdLogoutCommit({ cred = null })
         CryptoStore.sdCommitPoint("B")
         CryptoStore.enqueue { cred = "B" }
         awaitIo()
@@ -26,15 +26,33 @@ class SdLogoutRaceTest {
         var cred: String? = null
         CryptoStore.sdCommitPoint("B")
         CryptoStore.enqueue { cred = "B" }
-        CryptoStore.sdLogoutCommit { cred = null }
+        CryptoStore.sdLogoutCommit({ cred = null })
         awaitIo()
         assertNull(cred)
+    }
+
+    @Test fun nullOwnerWritebackRejected() {
+        val st = CryptoStore.jwAccept { }
+        var ran = false
+        val ok = CryptoStore.enqueueJwIfCurrent(st.gen, null) { ran = true }
+        awaitIo()
+        assertEquals(false, ok); assertEquals(false, ran)
+    }
+
+    @Test fun oldWritebackRejectedAfterAccept() {
+        CryptoStore.jwAccept { }; CryptoStore.jwSetOwner("A")
+        val old = CryptoStore.jwState()
+        CryptoStore.jwAccept { }  // 新登录接受，旧授权失效
+        var ran = false
+        val ok = CryptoStore.enqueueJwIfCurrent(old.gen, old.owner) { ran = true }
+        awaitIo()
+        assertEquals(false, ok); assertEquals(false, ran)
     }
 
     @Test fun staleCleanupSkippedAfterNewLogin() {
         var cred: String? = "A"
         // 旧退出清理入队后、新登录提交（gen bump），清理执行时应跳过
-        CryptoStore.sdLogoutCommit { cred = null }
+        CryptoStore.sdLogoutCommit({ cred = null })
         CryptoStore.sdCommitPoint("B")
         awaitIo()
         assertEquals("A", cred) // 清理被取消，未误删（新凭证写回随后覆盖）

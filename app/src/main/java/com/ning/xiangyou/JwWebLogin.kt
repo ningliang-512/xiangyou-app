@@ -104,27 +104,25 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                     if (map.isNotEmpty()) {
                         val json = JSONObject()
                         map.forEach { (k, v) -> json.put(k, v) }
-                        // 身份未核验降级：不存密码、不持久化 cookie、不进后台同步
-                        // （remember=false 语义），真实学号取证前不标记安全通过
-                        CryptoStore.jwCommitPoint("web-unverified")
-                        chaoxing.restore(user, json.toString())
-                        val persisted = store.persistJwLogin("web-unverified", null, null, false)
-                        if (!persisted) {
-                            CryptoStore.jwRollbackOwner()
-                            chaoxing.restore(null, null)
-                            val cbFail = loginCbId
-                            close()
-                            if (cbFail != null) reply(
-                                cbFail,
-                                JSONObject().put("ok", false)
-                                    .put("error", "登录状态保存失败，请重试")
-                            )
-                            return
-                        }
+                        // 身份未核验降级 + 事务接受：guard 内 bump+owner=null+FIFO 落盘
                         val cb = loginCbId
+                        val cookieJson = json.toString()
+                        gateHeld = false  // 门控转交 FIFO 任务，落盘后释放
                         close()
-                        clearJwCookies()  // 提取后清 CookieManager 残留，未验证 cookie 不持久化
-                        if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
+                        clearJwCookies()
+                        CryptoStore.jwAccept {
+                            chaoxing.restore(user, cookieJson)
+                            val persisted = store.persistJwLogin("web-unverified", null, null, false)
+                            if (!persisted) {
+                                chaoxing.restore(null, null)
+                                if (cb != null) reply(cb, JSONObject().put("ok", false)
+                                    .put("error", "登录状态保存失败，请重试"))
+                            } else {
+                                CryptoStore.jwSetOwner("web-unverified")
+                                if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
+                            }
+                            store.endJwAuth()
+                        }
                     }
                 }
             }
