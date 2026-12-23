@@ -30,7 +30,7 @@ class ChaoxingClient {
     var userName: String? = null
         private set
 
-    fun restore(userName: String?, cookieJson: String?) { synchronized(cookies) {
+    fun restore(userName: String?, cookieJson: String?): Boolean { synchronized(cookies) {
         this.userName = userName
         cookies.clear()
         if (!cookieJson.isNullOrBlank()) {
@@ -38,8 +38,10 @@ class ChaoxingClient {
                 val obj = JSONObject(cookieJson)
                 obj.keys().forEach { k -> cookies[k] = obj.optString(k) }
             } catch (_: Exception) {
+                return false
             }
         }
+        return userName == null || cookies.isNotEmpty()
     } }
 
     fun cookieJson(): String = synchronized(cookies) {

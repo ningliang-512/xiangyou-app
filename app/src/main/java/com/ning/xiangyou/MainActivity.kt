@@ -61,8 +61,7 @@ class MainActivity : Activity() {
                 chaoxing.restore(null, null)
             } else {
                 CryptoStore.jwInitFromDisk(userRead.value)
-                chaoxing.restore(userRead.value, cookieRead.value)
-                if (chaoxing.cookieJson() == "{}") {
+                if (!chaoxing.restore(userRead.value, cookieRead.value)) {
                     CryptoStore.jwRollbackOwner(); chaoxing.restore(null, null)
                 }
             }
@@ -96,7 +95,7 @@ class MainActivity : Activity() {
             val ownerJson = if (st.owner == null) "null" else org.json.JSONObject.quote(st.owner)
             runOnUiThread {
                 // UI 交付前再校验版本，旧版本不覆盖新版本
-                if (!destroyed && st.version >= seenVersion.get()) webView.evaluateJavascript(
+                if (!destroyed && st.version == seenVersion.get()) webView.evaluateJavascript(
                     "window.__onAuthState&&window.__onAuthState(${st.gen},$ownerJson,${st.version})", null)
             }
         }

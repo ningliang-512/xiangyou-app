@@ -49,5 +49,6 @@ android {
 }
 
 dependencies {
-    // 刻意零三方依赖：HttpURLConnection + org.json + Keystore 全是系统自带。
+    // 刻意零三方运行时依赖；JUnit 仅测试
+    testImplementation("junit:junit:4.13.2")
 }

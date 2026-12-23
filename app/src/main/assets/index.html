@@ -360,7 +360,7 @@
 </nav>
 
 <script>
-window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(version<=window.__lastAuthVersion)return;window.__lastAuthVersion=version;};
+window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!Number.isInteger(version)||version<=window.__lastAuthVersion)return;window.__lastAuthVersion=version;};
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
