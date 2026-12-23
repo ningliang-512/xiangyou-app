@@ -91,10 +91,12 @@ object KbSync {
     fun runOnce(context: Context) {
         val store = CryptoStore(context)
         if (store.get(KEY_ENABLED) == "0") return
-        // 退出意图未完成：后台不得用残留旧凭证同步/自动重登
-        if (store.get(CryptoStore.KEY_JW_LOGOUT_PENDING) != null) return
+        if (store.hasPending() || !store.jwRemember()) return
         val user = store.get("jiaowu_user")
         if (user.isNullOrBlank()) return
+        CryptoStore.jwInitFromDisk(user)
+        val st0 = CryptoStore.jwState()
+        if (st0.owner != user) return
         val semester = store.get(KEY_SEMESTER).orEmpty()
         val path = "/admin//xsd/pkgl/xskb/queryKbForXsd" +
             if (semester.isNotBlank()) "?xnxq=$semester" else ""
@@ -104,31 +106,48 @@ object KbSync {
         if (res.optBoolean("loginPage")) {
             val pass = store.get("jiaowu_pass")
             if (pass.isNullOrBlank()) {
-                notify(context, 2105, "教务登录失效", "后台同步课表失败，打开 App 重新登录后恢复")
+                notifyIfCurrent(context, st0, 2105, "教务登录失效", "后台同步课表失败，打开 App 重新登录后恢复")
                 return
             }
-            try {
-                client.login(user, pass)
-            } catch (e: Exception) {
-                notify(context, 2105, "教务登录失效", "自动重登失败（可能需要验证码），打开 App 处理")
+            try { client.login(user, pass) } catch (e: Exception) {
+                notifyIfCurrent(context, st0, 2105, "教务登录失效", "自动重登失败（可能需要验证码），打开 App 处理")
                 return
             }
-            store.put("jiaowu_cookies", client.cookieJson())
             res = client.fetch(path, null)
             if (res.optBoolean("loginPage")) {
-                notify(context, 2105, "教务登录失效", "后台同步课表失败，打开 App 重新登录后恢复")
+                notifyIfCurrent(context, st0, 2105, "教务登录失效", "后台同步课表失败，打开 App 重新登录后恢复")
                 return
             }
         }
-        store.put("jiaowu_cookies", client.cookieJson())
+        // HTTP 状态过滤：错误页不进指纹
+        if (res.optInt("code") != 200) return
         val html = res.optString("html")
         if (html.isBlank()) return
         val fp = fingerprint(html)
-        val prev = store.get(KEY_HASH)
-        store.put(KEY_HASH, fp)
-        if (prev != null && prev != fp) {
-            notify(context, 2104, "课表有变化（可能调课）", "后台同步发现课表更新，打开 App 核对最新安排")
+        val cj = client.cookieJson()
+        // 网络返回后重新校验，独立入队写回（cookies + 指纹多记录读改写串行）
+        CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+            if (store.hasPending() || !store.jwRemember()) return@enqueueJwIfCurrent
+            store.put("jiaowu_cookies", cj)
+            if (semester.isBlank() || semester.length > 64) return@enqueueJwIfCurrent
+            val records = try {
+                org.json.JSONObject(store.get("kb_fp_records") ?: "{}")
+            } catch (_: Exception) { return@enqueueJwIfCurrent }
+            if (records.optInt("schema", 1) != 1) return@enqueueJwIfCurrent
+            val key = user.length.toString() + ":" + user + "|" + semester
+            val prev = records.optString(key).ifBlank { null }
+            records.put("schema", 1); records.put(key, fp)
+            store.put("kb_fp_records", records.toString())
+            store.clear(KEY_HASH)  // 旧全局键迁移删除，不继承
+            if (prev != null && prev != fp) {
+                notify(context, 2104, "课表有变化（可能调课）", "后台同步发现课表更新，打开 App 核对最新安排")
+            }
         }
+    }
+
+    private fun notifyIfCurrent(context: Context, st0: AuthState, id: Int, title: String, body: String) {
+        val now = CryptoStore.jwState()
+        if (now.gen == st0.gen && now.owner == st0.owner) notify(context, id, title, body)
     }
 }
 

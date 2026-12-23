@@ -16,6 +16,8 @@ import javax.crypto.spec.GCMParameterSpec
  * 凭证只存本机：AES-256-GCM，密钥在 Android Keystore 里不出设备。
  * SharedPreferences 里只有密文 + IV。
  */
+data class AuthState(val gen: Long, val owner: String?, val version: Long)
+
 class CryptoStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
@@ -89,19 +91,34 @@ class CryptoStore(context: Context) {
      * 网络认证成功本身不解除持久化门控。
      * user 始终写入新账号，避免 remember=false 时残留旧账号身份被恢复。
      */
-    fun persistJwLogin(user: String, pass: String?, cookies: String?): Boolean {
-        // 加密/Keystore 抛错与 commit 返回 false 同等处理：标记保持、返回失败，
-        // 调用方撤销内存会话并回复登录失败（网页登录在 UI 线程回调里不能抛）
+    /** pending 明文布尔标记：contains 存在性判断，不依赖解密（fail-closed）。 */
+    fun hasPending(): Boolean = try { prefs.contains(KEY_JW_LOGOUT_PENDING) } catch (_: Exception) { true }
+    fun putPendingSync(): Boolean = try {
+        prefs.edit().putBoolean(KEY_JW_LOGOUT_PENDING, true).commit()
+    } catch (_: Exception) { false }
+    fun clearPendingSync(): Boolean = clearSync(KEY_JW_LOGOUT_PENDING)
+    fun jwRemember(): Boolean = get("jw_remember")?.let { it == "1" } ?: (get("jiaowu_pass") != null)
+
+    fun persistJwLogin(user: String, pass: String?, cookies: String?, remember: Boolean = true): Boolean {
         return try {
-            if (!putSync(KEY_JW_LOGOUT_PENDING, "1")) return false
+            if (!putPendingSync()) {
+                // 预写失败禁止继续提交：清旧凭证防冷启动复活（v4/v8 裁决）
+                listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies", "jw_remember")
+                    .forEach { try { clearSync(it) } catch (_: Exception) {} }
+                persistenceUnconfirmed = true
+                return false
+            }
             val results = listOf(
+                putSync("jw_remember", if (remember) "1" else "0"),
                 putSync("jiaowu_user", user),
                 if (pass != null) putSync("jiaowu_pass", pass) else clearSync("jiaowu_pass"),
                 if (cookies != null) putSync("jiaowu_cookies", cookies) else clearSync("jiaowu_cookies")
             )
-            if (!results.all { it }) false
-            else clearSync(KEY_JW_LOGOUT_PENDING)
+            val ok = results.all { it } && clearPendingSync()
+            persistenceUnconfirmed = !ok
+            ok
         } catch (_: Exception) {
+            persistenceUnconfirmed = true
             false
         }
     }
@@ -146,8 +163,6 @@ class CryptoStore(context: Context) {
         /** 持久化未确认：预写/清理失败或状态无法确认时置位，禁止恢复旧认证。 */
         @Volatile var persistenceUnconfirmed = false
 
-        data class AuthState(val gen: Long, val owner: String?, val version: Long)
-
         fun jwState(): AuthState = synchronized(guard) { AuthState(jwGen, jwOwner, stateVersion) }
         fun sdState(): AuthState = synchronized(guard) { AuthState(sdGen, sdOwner, stateVersion) }
 
@@ -161,6 +176,15 @@ class CryptoStore(context: Context) {
             sdGen++; sdOwner = newOwner; stateVersion++
             AuthState(sdGen, sdOwner, stateVersion)
         }
+
+        /** 冷启动 guard 初始化：owner 为空时从持久化账号恢复（pending/remember 已由调用方校验）。 */
+        fun jwInitFromDisk(user: String?) = synchronized(guard) {
+            if (jwOwner == null && !user.isNullOrBlank()) { jwOwner = user; stateVersion++ }
+        }
+
+        /** 登录 commit 失败回滚：owner 置 null，gen 不回退。 */
+        fun jwRollbackOwner() = synchronized(guard) { jwOwner = null; stateVersion++ }
+        fun sdRollbackOwner() = synchronized(guard) { sdOwner = null; stateVersion++ }
 
         /** 写回授权：gen+owner 双校验与入队原子化；过期拒绝入队。 */
         fun enqueueJwIfCurrent(gen0: Long, owner0: String?, task: () -> Unit): Boolean =

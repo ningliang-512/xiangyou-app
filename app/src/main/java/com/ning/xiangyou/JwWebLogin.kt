@@ -43,6 +43,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
         }
         gateHeld = true
         loginCbId = cbId
+        clearJwCookies()  // 打开前清残留 cookie，防直跳旧会话
         try {
         val wv = WebView(activity)
         loginWebView = wv  // 创建后立即登记，初始化抛错时 close() 能销毁它
@@ -99,17 +100,13 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                     if (map.isNotEmpty()) {
                         val json = JSONObject()
                         map.forEach { (k, v) -> json.put(k, v) }
+                        // 身份未核验降级：不存密码、不持久化 cookie、不进后台同步
+                        // （remember=false 语义），真实学号取证前不标记安全通过
+                        CryptoStore.jwCommitPoint(user)
                         chaoxing.restore(user, json.toString())
-                        // 与原生登录同顺序：先同步持久化新凭证/清除旧残留，退出标记最后清除。
-                        // remember 但密码为空时同步清除旧密码，不让上次残留继续存在。
-                        val persisted = if (remember) {
-                            store.persistJwLogin(
-                                user, pass.ifBlank { null }, json.toString()
-                            )
-                        } else {
-                            store.persistJwLogin(user, null, null)
-                        }
+                        val persisted = store.persistJwLogin(user, null, null, false)
                         if (!persisted) {
+                            CryptoStore.jwRollbackOwner()
                             chaoxing.restore(null, null)
                             val cbFail = loginCbId
                             close()
@@ -123,7 +120,7 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                         val cb = loginCbId
                         close()
                         if (!remember) clearJwCookies()
-                        if (cb != null) reply(cb, JSONObject().put("ok", true))
+                        if (cb != null) reply(cb, JSONObject().put("ok", true).put("unverified", true))
                     }
                 }
             }

@@ -30,7 +30,7 @@ class ChaoxingClient {
     var userName: String? = null
         private set
 
-    fun restore(userName: String?, cookieJson: String?) {
+    fun restore(userName: String?, cookieJson: String?) { synchronized(cookies) {
         this.userName = userName
         cookies.clear()
         if (!cookieJson.isNullOrBlank()) {
@@ -40,13 +40,15 @@ class ChaoxingClient {
             } catch (_: Exception) {
             }
         }
-    }
+    } }
 
-    fun cookieJson(): String {
+    fun cookieJson(): String = synchronized(cookies) {
         val obj = JSONObject()
         cookies.forEach { (k, v) -> obj.put(k, v) }
-        return obj.toString()
+        obj.toString()
     }
+
+    fun snapshotCookies(): Map<String, String> = synchronized(cookies) { LinkedHashMap(cookies) }
 
     /** 登录。成功返回；失败抛 SourceException（验证码/密码错误分开报）。 */
     fun login(user: String, pass: String) {
@@ -125,12 +127,8 @@ class ChaoxingClient {
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("User-Agent", UA)
             conn.setRequestProperty("Referer", "$BASE/admin/login")
-            if (cookies.isNotEmpty()) {
-                conn.setRequestProperty(
-                    "Cookie",
-                    cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                )
-            }
+            val cookieHeader = synchronized(cookies) { cookies.entries.joinToString("; ") { "${it.key}=${it.value}" } }
+            if (cookieHeader.isNotEmpty()) conn.setRequestProperty("Cookie", cookieHeader)
             if (form != null) {
                 val payload = form.entries.joinToString("&") { (k, v) ->
                     "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
@@ -142,11 +140,11 @@ class ChaoxingClient {
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
-            conn.headerFields["Set-Cookie"]?.forEach { raw ->
+            synchronized(cookies) { conn.headerFields["Set-Cookie"]?.forEach { raw ->
                 val pair = raw.substringBefore(';')
                 val eq = pair.indexOf('=')
                 if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
-            }
+            } }
             val stream = if (code in 200..399) conn.inputStream else conn.errorStream
             val text = stream?.let {
                 BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }

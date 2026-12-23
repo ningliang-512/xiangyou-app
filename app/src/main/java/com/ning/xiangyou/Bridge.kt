@@ -57,7 +57,7 @@ class Bridge(
                 .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
                 // 退出意图未完成（退出失败/进程被杀）：JS 据此保持刷新门控，不得自动恢复旧账号
-                .put("jwLogoutPending", store.get(CryptoStore.KEY_JW_LOGOUT_PENDING) != null)
+                .put("jwLogoutPending", store.hasPending())
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
@@ -95,6 +95,7 @@ class Bridge(
     fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
         runAsync(cbId) {
             shuidian.login(user.trim(), pass)
+            CryptoStore.sdCommitPoint(user.trim())
             if (remember) {
                 store.put("shuidian_user", user.trim())
                 store.put("shuidian_pass", pass)
@@ -119,9 +120,12 @@ class Bridge(
                 val user = store.get("shuidian_user")
                 val pass = store.get("shuidian_pass")
                 if (user.isNullOrBlank() || pass.isNullOrBlank()) throw e
+                val sd0 = CryptoStore.sdState()
                 shuidian.login(user, pass)
-                store.put("shuidian_openid", shuidian.openId)
-                store.put("shuidian_cookies", shuidian.cookieJson())
+                val oid = shuidian.openId; val cj = shuidian.cookieJson()
+                CryptoStore.enqueueSdIfCurrent(sd0.gen, sd0.owner) {
+                    store.put("shuidian_openid", oid); store.put("shuidian_cookies", cj)
+                }
                 JSONObject().put("rooms", shuidian.fetchRooms())
             }
         }
@@ -139,14 +143,14 @@ class Bridge(
             runAsync(cbId) {
             try {
                 chaoxing.login(user.trim(), pass)
-                // 先同步持久化新凭证/清除旧残留，退出标记最后清除；
-                // 任一步落盘失败保持标记并按登录失败处理，内存会话一并撤销
+                CryptoStore.jwCommitPoint(user.trim())
                 val persisted = if (remember) {
-                    store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson())
+                    store.persistJwLogin(user.trim(), pass, chaoxing.cookieJson(), true)
                 } else {
-                    store.persistJwLogin(user.trim(), null, null)
+                    store.persistJwLogin(user.trim(), null, null, false)
                 }
                 if (!persisted) {
+                    CryptoStore.jwRollbackOwner()
                     chaoxing.restore(null, null)
                     throw SourceException("登录状态保存失败，请重试")
                 }
@@ -175,6 +179,7 @@ class Bridge(
                 val obj = JSONObject(formJson)
                 obj.keys().asSequence().associateWith { obj.optString(it) }
             }
+            val st0 = CryptoStore.jwState()
             var res = chaoxing.fetch(path, form)
             if (res.optBoolean("loginPage")) {
                 val user = store.get("jiaowu_user")
@@ -182,14 +187,24 @@ class Bridge(
                 if (user.isNullOrBlank() || pass.isNullOrBlank()) {
                     throw SourceException("教务登录失效：去课表页重新登录")
                 }
-                chaoxing.login(user, pass)
-                store.put("jiaowu_cookies", chaoxing.cookieJson())
-                res = chaoxing.fetch(path, form)
+                val snap = ChaoxingClient()
+                snap.login(user, pass)
+                // 网络返回后重新校验：仍当前才发布内存会话并独立入队写回
+                val published = CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+                    chaoxing.restore(user, snap.cookieJson())
+                    if (store.jwRemember()) store.put("jiaowu_cookies", snap.cookieJson())
+                }
+                if (!published) throw SourceException("会话已变更，请重试")
+                res = snap.fetch(path, form)
                 if (res.optBoolean("loginPage")) {
                     throw SourceException("教务登录失效：自动重登后仍被要求登录，可能需要验证码验证")
                 }
+            } else if (store.jwRemember()) {
+                val cj = chaoxing.cookieJson()
+                CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+                    store.put("jiaowu_cookies", cj)
+                }
             }
-            store.put("jiaowu_cookies", chaoxing.cookieJson())
             res
         }
     }
@@ -267,46 +282,35 @@ class Bridge(
 
     @JavascriptInterface
     fun jwLogout(cbId: String) {
-        // 跨重启退出意图：先同步写标记，再同步清凭证，全部清完才清标记。
-        // 任一步失败/进程被杀，标记残留 -> 冷启动不恢复旧会话、JS 门控保持关闭，
-        // 直到新登录成功。JS 清理成功不等于原生凭证清理成功，故以标记为准。
-        // 本方法同步执行且必须 reply，否则 JS Promise 永不落定。
-        // 认证互斥：登录进行中不执行退出，避免与登录持久化交错
         if (!store.tryBeginJwAuth()) {
             reply(cbId, JSONObject().put("ok", false).put("error", "教务登录进行中，稍后再退出"))
             return
         }
-        var error: String? = null
-        try {
-            // 标记未确认落盘时不得声称跨重启保护已建立：仍尽力清凭证，
-            // 但最终按失败报告，JS 意图保留、门控保持关闭。
-            // 标记写入抛错也要继续清凭证，否则旧凭证完整残留且无标记拦截后台同步。
-            val marked = try {
-                store.putSync(CryptoStore.KEY_JW_LOGOUT_PENDING, "1")
-            } catch (_: Exception) {
-                false
+        // pending 同步预写（队列外，N3 原则）；随后 gen bump 撤销旧授权，
+        // 清理进 FIFO 顺序域，回调驱动释放门控（禁同步等待）
+        val marked = store.putPendingSync()
+        CryptoStore.jwCommitPoint(null)
+        chaoxing.restore(null, null)
+        CryptoStore.enqueue {
+            var error: String? = null
+            try {
+                val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies", "jw_remember")
+                    .map { try { store.clearSync(it) } catch (_: Exception) { false } }
+                try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+                error = when {
+                    !marked -> "退出标记保存失败，跨重启保护未建立，重启后需重新登录"
+                    !cleared.all { it } -> "凭证清理未完成，重启后需重新登录"
+                    !store.clearPendingSync() -> "退出状态保存失败，重启后需重新登录"
+                    else -> null
+                }
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
             }
-            val cleared = listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies")
-                .map { try { store.clearSync(it) } catch (_: Exception) { false } }
-            chaoxing.restore(null, null)
-            try { clearJwCookies() } catch (_: Exception) { /* Cookie 清理 best-effort */ }
-            error = when {
-                !marked -> "退出标记保存失败，跨重启保护未建立，重启后需重新登录"
-                !cleared.all { it } -> "凭证清理未完成，重启后需重新登录"
-                !store.clearSync(CryptoStore.KEY_JW_LOGOUT_PENDING) ->
-                    "退出状态保存失败，重启后需重新登录"
-                else -> null
-            }
-        } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
-        } finally {
+            CryptoStore.persistenceUnconfirmed = error != null
             store.endJwAuth()
+            reply(cbId, if (error == null) JSONObject().put("ok", true)
+                else JSONObject().put("ok", false).put("error", error))
         }
-        reply(
-            cbId,
-            if (error == null) JSONObject().put("ok", true)
-            else JSONObject().put("ok", false).put("error", error)
-        )
     }
 
     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
@@ -333,6 +337,7 @@ class Bridge(
 
     @JavascriptInterface
     fun shuidianLogout(cbId: String) {
+        CryptoStore.sdCommitPoint(null)
         store.clear("shuidian_user")
         store.clear("shuidian_pass")
         store.clear("shuidian_openid")
