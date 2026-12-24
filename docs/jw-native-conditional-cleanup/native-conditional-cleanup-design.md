@@ -607,7 +607,7 @@ sequenceDiagram
 
 | 文件 | 提议改动 | 状态 |
 | --- | --- | --- |
-| CryptoStore.kt | 新增代际号键常量与读写；commitLogin、commitClear 在同一 editor 中写新代际号；| 新增条件退出准入：在同一 persistLock 内先复核、匹配后写 pending、确认入队；FIFO 清理任务在 commitClear 中写新代际号；迁移与进程内迁移失败标记 | | **当前冻结，未授权修改** |
+| CryptoStore.kt | 新增代际号键常量与读写；commitLogin、commitClear 在同一 editor 中写新代际号；新增条件退出准入：在同一 persistLock 内先复核、匹配后写 pending、确认入队；FIFO 清理任务在 commitClear 中写新代际号；迁移与进程内迁移失败标记 | **当前冻结，未授权修改** |
 | Bridge.kt | getState 返回 jwAuthIdentity、jwAuthEpoch；新增 jwConditionalLogout | 未授权修改 |
 | JwWebLogin.kt | 预计不需要直接改动，因为网页登录经 persistJwLogin 提交；实施时需确认 | 未授权修改 |
 | MainActivity.kt | 预计不需要改动 | 未授权修改 |
