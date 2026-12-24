@@ -1,0 +1,1270 @@
+diff --git a/app/src/main/assets/index.html b/app/src/main/assets/index.html
+index dc99861..433a993 100644
+--- a/app/src/main/assets/index.html
++++ b/app/src/main/assets/index.html
+@@ -187,6 +187,11 @@
+         <div class="actions"><button class="ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
+         <div class="actions" id="jw-recover-wrap" style="display:none">
+           <button class="ghost" id="jw-recover-logout">退出并清理旧凭证</button>
++          <div id="jw-recover-choice" style="display:none;width:100%">
++            <div class="hint" id="jw-recover-account"></div>
++            <button class="ghost" id="jw-recover-keep">保留当前账号并解除拦截</button>
++            <button class="ghost" id="jw-recover-logout-current">确认退出并清理当前账号</button>
++          </div>
+         </div>
+       </div>
+     </div>
+@@ -421,7 +426,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+   let seq = 0; const pending = {};
+   window.__nativeCb = (id, json) => {
+     const p = pending[id]; if (!p) return; delete pending[id];
+-    json && json.ok ? p.resolve(json) : p.reject(new Error((json && json.error) || '未知错误'));
++    if (json && json.ok) p.resolve(json);
++    else {
++      const err = new Error((json && json.error) || (json && json.result) || '未知错误');
++      err.native = json || null;
++      p.reject(err);
++    }
+   };
+   const callNative = (method, ...args) => new Promise((resolve, reject) => {
+     const id = 'cb' + (++seq); pending[id] = { resolve, reject };
+@@ -1579,6 +1589,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+   let jwRefreshBlocked = jwGateAfter(
+     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
+   let jwLastNativeState = null;
++  var jwRecoverUiBranch = '';
+   let jwRecoverCleaning = false;
+   // 启动分类完成前同步阻止登录与旧会话展示；JS 退出意图本身不授权自动清理。
+   let jwLoginHold = true;
+@@ -1607,7 +1618,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+     if (wrap) wrap.style.display = 'flex';
+     if (btn && !jwRecoverCleaning) {
+       btn.disabled = false;
+-      btn.textContent = '退出并清理旧凭证';
++      btn.textContent = (typeof jwRecoverUiBranch !== 'undefined' && jwRecoverUiBranch === '1B') ? '重新读取状态' : '退出并清理旧凭证';
+     }
+   }
+   function updateJwRecoverUi() {
+@@ -1619,7 +1630,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+     wrap.style.display = show ? 'flex' : 'none';
+     if (!jwRecoverCleaning) {
+       btn.disabled = false;
+-      btn.textContent = '退出并清理旧凭证';
++      btn.textContent = (typeof jwRecoverUiBranch !== 'undefined' && jwRecoverUiBranch === '1B') ? '重新读取状态' : '退出并清理旧凭证';
+     }
+   }
+   function hideJwResultKeepLogin() {
+@@ -2254,7 +2265,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+   $('jw-logout').addEventListener('click', async () => {
+     if (jwRefreshBlocked) return;  // 防重复点退出
+     // 先持久化退出意图再调原生：进程被杀/原生失败后重启，门控仍关闭
+-    store.set('jw_logout_pending', { at: Date.now() });
++    store.set('jw_logout_pending', { at: Date.now(), user: (jwOwner && jwOwner !== 'web-unverified') ? jwOwner : null });
+     jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
+     invalidateJwRequests();
+     let logoutError = '';
+@@ -2281,14 +2292,108 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+       renderHome();
+     }
+   });
+-  async function recoverJwLogout() {
+-    // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
+-    if (jwRecoverCleaning) return;
+-    jwRecoverCleaning = true;
+-    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++  let jwRecoverConfirmSnap = null;
++  function jwIntentUser(intent) {
++    if (!intent || typeof intent !== 'object') return null;
++    return (typeof intent.user === 'string') ? intent.user : null;
++  }
++  function jwRewriteLogoutIntent() {
++    const prev = store.get('jw_logout_pending', null);
++    const user = jwIntentUser(prev);
++    store.set('jw_logout_pending', { at: Date.now(), user: user });
++  }
++  function jwDisplayAccount(st) {
++    const shown = (st && typeof st.jwUser === 'string') ? st.jwUser : '';
++    if (shown === 'web-unverified' || shown === '') {
++      return shown === 'web-unverified' ? '网页登录账号（身份未核验）' : '无法识别的账号';
++    }
++    return shown;
++  }
++  function jwDiskIdentityNote(st) {
++    const shown = (st && typeof st.jwUser === 'string') ? st.jwUser : '';
++    const disk = st ? st.jwAuthIdentity : null;
++    if (disk === 'web-unverified' || (shown && disk && shown !== disk)) {
++      return '界面显示账号：' + jwDisplayAccount(st) + '；原生比较用的磁盘身份：' + (disk == null ? '无' : String(disk));
++    }
++    return '当前账号：' + jwDisplayAccount(st);
++  }
++  function hideJwRecoverChoice() {
++    const box = $('jw-recover-choice');
++    if (box) box.style.display = 'none';
++    const keep = $('jw-recover-keep');
++    const cur = $('jw-recover-logout-current');
++    if (keep) keep.style.display = '';
++    if (cur) cur.style.display = '';
++  }
++  function showJwRecoverChoice(st, mode) {
++    const box = $('jw-recover-choice');
++    const acc = $('jw-recover-account');
++    const keep = $('jw-recover-keep');
++    const cur = $('jw-recover-logout-current');
++    if (acc) acc.textContent = jwDiskIdentityNote(st);
++    if (keep) keep.style.display = '';
++    if (cur) cur.style.display = mode === 'branch4' ? '' : 'none';
++    if (box) box.style.display = 'block';
+     const btn = $('jw-recover-logout');
+-    if (btn) { btn.disabled = true; btn.textContent = '清理中…'; }
+-    store.set('jw_logout_pending', { at: Date.now() });
++    if (btn) btn.style.display = 'none';
++  }
++  function classifyJwRecovery(st, readOk) {
++    if (!readOk || !st || typeof st.jwLogoutPending !== 'boolean' || typeof st.persistenceUnconfirmed !== 'boolean') return '1B';
++    if (st.jwLogoutPending === true || st.persistenceUnconfirmed === true) return '1A';
++    if (typeof st.jwLoggedIn !== 'boolean') return '1B';
++    if (st.jwLoggedIn === false) return '2';
++    const intentUser = jwIntentUser(store.get('jw_logout_pending', null));
++    const jwUser = (typeof st.jwUser === 'string') ? st.jwUser : '';
++    const real = (v) => typeof v === 'string' && v !== '' && v !== 'web-unverified';
++    if (real(intentUser) && real(jwUser) && intentUser !== jwUser) return '3';
++    return '4';
++  }
++  async function finishJwAuthoritativeCleanup(logoutError) {
++    if (logoutError) {
++      hideJwResultKeepLogin();
++      showError($('jw-error'), '退出清理失败：' + logoutError);
++      try {
++        const stFail = await callNative('getState');
++        rememberJwNativeState(stFail);
++      } catch (e) { jwLastNativeState = null; }
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++      else updateJwRecoverUi();
++      return false;
++    }
++    let st = null;
++    try { st = await callNative('getState'); }
++    catch (e) {
++      jwLastNativeState = null;
++      hideJwResultKeepLogin();
++      showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++      else updateJwRecoverUi();
++      return false;
++    }
++    rememberJwNativeState(st);
++    if (!jwNativeCleanupConfirmed(st)) {
++      hideJwResultKeepLogin();
++      const reason = (st && st.jwLogoutPending)
++        ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理'
++        : (st && st.persistenceUnconfirmed)
++          ? '凭证持久化未确认，请再次退出并清理'
++          : '原生清理结果无法确认，请再次退出并清理';
++      showError($('jw-error'), reason);
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++      else updateJwRecoverUi();
++      return false;
++    }
++    store.del('jw_logout_pending');
++    hideJwResultKeepLogin();
++    showError($('jw-error'), '');
++    jwRecoverUiBranch = '';
++    hideJwRecoverChoice();
++    if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
++    updateJwRecoverUi();
++    return true;
++  }
++  async function runJwAuthoritativeLogout() {
++    jwRewriteLogoutIntent();
+     jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
+     invalidateJwRequests();
+     hideJwResultKeepLogin();
+@@ -2297,68 +2402,294 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
+     store.del('status_jw'); store.del('jw_status');
+     jwOwner = ''; store.del('jw_owner');
+     clearWidgetData();
+-    showError($('jw-error'), '');
+     let logoutError = '';
+     try { await callNative('jwLogout'); }
+     catch (e) { logoutError = e.message || '退出清理失败'; }
+-    try {
+-      if (logoutError) {
+-        hideJwResultKeepLogin();
+-        showError($('jw-error'), '退出清理失败：' + logoutError);
+-        try {
+-          const stFail = await callNative('getState');
+-          rememberJwNativeState(stFail);
+-        } catch (e) { jwLastNativeState = null; }
+-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+-        else updateJwRecoverUi();
++    return finishJwAuthoritativeCleanup(logoutError);
++  }
++  async function applyJwRecoveryBranch(branch, st) {
++    const btn = $('jw-recover-logout');
++    hideJwRecoverChoice();
++    if (btn) btn.style.display = '';
++    if (branch === '1A') {
++      jwRecoverUiBranch = '1A';
++      if (btn) btn.textContent = '退出并清理旧凭证';
++      await runJwAuthoritativeLogout();
++      return;
++    }
++    if (branch === '1B') {
++      jwRecoverUiBranch = '1B';
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++      if (btn) { btn.style.display = ''; btn.textContent = '重新读取状态'; }
++      showError($('jw-error'), '无法确认教务状态，点击只会重新读取教务状态，不会执行退出或清理');
++      return;
++    }
++    if (branch === '2') {
++      jwRecoverUiBranch = '2';
++      let again = null, ok = false;
++      try { again = await callNative('getState'); ok = true; } catch (e) { ok = false; }
++      const next = classifyJwRecovery(again, ok);
++      if (next !== '2' || !again || again.jwLogoutPending !== false || again.persistenceUnconfirmed !== false || again.jwLoggedIn !== false) {
++        if (ok) rememberJwNativeState(again);
++        await applyJwRecoveryBranch(next === '2' ? '1B' : next, again);
+         return;
+       }
+-      let st = null;
+-      try { st = await callNative('getState'); }
+-      catch (e) {
+-        jwLastNativeState = null;
++      rememberJwNativeState(again);
++      store.del('jw_logout_pending');
++      hideJwResultKeepLogin();
++      showError($('jw-error'), '');
++      if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
++      jwRecoverUiBranch = '';
++      hideJwRecoverChoice();
++      updateJwRecoverUi();
++      return;
++    }
++    if (branch === '3') {
++      jwRecoverUiBranch = '3';
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++      jwRecoverConfirmSnap = { branch: '3', user: st.jwUser, state: st };
++      showJwRecoverChoice(st, 'branch3');
++      showError($('jw-error'), '当前登录账号与旧退出意图所属账号不同。只能保留当前账号，恢复流程不会清理凭证。');
++      return;
++    }
++    // branch 4: D1/D3 仍由用户显式二选一，不自动区分
++    jwRecoverUiBranch = '4';
++    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++    const identity = st && st.jwAuthIdentity;
++    const epoch = st && st.jwAuthEpoch;
++    jwRecoverConfirmSnap = {
++      branch: '4',
++      shown: (st && typeof st.jwUser === 'string') ? st.jwUser : '',
++      expectedIdentity: identity,
++      expectedEpoch: epoch,
++      state: st
++    };
++    showJwRecoverChoice(st, 'branch4');
++    showError($('jw-error'), '无法区分旧凭证残留与当前账号重新登录。请确认是否退出并清理当前账号，或保留当前账号。');
++  }
++  async function recoverJwLogout() {
++    // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
++    // 下列局部实现只在本函数被单独提取、外层分支函数不在作用域时使用；页面完整加载时走外层函数。
++    if (typeof classifyJwRecovery !== 'function' || typeof applyJwRecoveryBranch !== 'function') {
++      const intentUserOf = (intent) => (intent && typeof intent === 'object' && typeof intent.user === 'string') ? intent.user : null;
++      const classify = (st, readOk) => {
++        if (!readOk || !st || typeof st.jwLogoutPending !== 'boolean' || typeof st.persistenceUnconfirmed !== 'boolean') return '1B';
++        if (st.jwLogoutPending === true || st.persistenceUnconfirmed === true) return '1A';
++        if (typeof st.jwLoggedIn !== 'boolean') return '1B';
++        if (st.jwLoggedIn === false) return '2';
++        const intentUser = intentUserOf(store.get('jw_logout_pending', null));
++        const jwUser = (typeof st.jwUser === 'string') ? st.jwUser : '';
++        const real = (v) => typeof v === 'string' && v !== '' && v !== 'web-unverified';
++        if (real(intentUser) && real(jwUser) && intentUser !== jwUser) return '3';
++        return '4';
++      };
++      const finishCleanup = async (logoutError) => {
++        if (logoutError) {
++          hideJwResultKeepLogin();
++          showError($('jw-error'), '退出清理失败：' + logoutError);
++          try { rememberJwNativeState(await callNative('getState')); } catch (e) { jwLastNativeState = null; }
++          return;
++        }
++        let st2 = null;
++        try { st2 = await callNative('getState'); }
++        catch (e) {
++          jwLastNativeState = null;
++          hideJwResultKeepLogin();
++          showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
++          return;
++        }
++        rememberJwNativeState(st2);
++        if (!jwNativeCleanupConfirmed(st2)) {
++          hideJwResultKeepLogin();
++          showError($('jw-error'), (st2 && st2.jwLogoutPending) ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理' : '原生清理结果无法确认，请再次退出并清理');
++          return;
++        }
++        store.del('jw_logout_pending');
+         hideJwResultKeepLogin();
+-        showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
++        showError($('jw-error'), '');
++        if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
++        updateJwRecoverUi();
++      };
++      if (jwRecoverCleaning) return;
++      jwRecoverCleaning = true;
++      try {
++        let st = null, readOk = false;
++        try { st = await callNative('getState'); readOk = true; } catch (e) { readOk = false; }
++        if (readOk) rememberJwNativeState(st);
++        const branch = classify(st, readOk);
++        if (branch === '1A') {
++          const prev = store.get('jw_logout_pending', null);
++          store.set('jw_logout_pending', { at: Date.now(), user: intentUserOf(prev) });
++          jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
++          invalidateJwRequests();
++          hideJwResultKeepLogin();
++          let logoutError = '';
++          try { await callNative('jwLogout'); }
++          catch (e) { logoutError = e.message || '退出清理失败'; }
++          await finishCleanup(logoutError);
++        } else if (branch === '1B') {
++          showError($('jw-error'), '无法确认教务状态，点击只会重新读取教务状态，不会执行退出或清理');
++        } else if (branch === '2') {
++          let again = null, ok = false;
++          try { again = await callNative('getState'); ok = true; } catch (e) { ok = false; }
++          if (classify(again, ok) === '2' && again && again.jwLogoutPending === false && again.persistenceUnconfirmed === false && again.jwLoggedIn === false) {
++            store.del('jw_logout_pending');
++            if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
++            updateJwRecoverUi();
++          }
++        } else {
++          showError($('jw-error'), '无法区分旧凭证残留与当前账号重新登录。请确认是否退出并清理当前账号，或保留当前账号。');
++        }
++      } finally {
++        jwRecoverCleaning = false;
++        renderHome();
++      }
++      return;
++    }
++    if (jwRecoverCleaning) return;
++    jwRecoverCleaning = true;
++    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++    const btn = $('jw-recover-logout');
++    if (btn) { btn.disabled = true; }
++    showError($('jw-error'), '');
++    try {
++      let st = null, readOk = false;
++      try { st = await callNative('getState'); readOk = true; } catch (e) { readOk = false; }
++      if (readOk) rememberJwNativeState(st);
++      else jwLastNativeState = null;
++      const branch = classifyJwRecovery(st, readOk);
++      await applyJwRecoveryBranch(branch, st);
++    } finally {
++      jwRecoverCleaning = false;
++      if (btn) btn.disabled = false;
++      if (typeof jwLoginHold !== 'undefined' && jwLoginHold) {
+         if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+-        else updateJwRecoverUi();
++        const wrap = $('jw-recover-wrap');
++        if (wrap) wrap.style.display = 'flex';
++      } else {
++        updateJwRecoverUi();
++      }
++      renderHome();
++    }
++  }
++  async function jwRecoverKeepCurrent() {
++    if (jwRecoverCleaning) return;
++    const snap = jwRecoverConfirmSnap;
++    if (!snap || (snap.branch !== '3' && snap.branch !== '4')) return;
++    jwRecoverCleaning = true;
++    try {
++      let st = null, ok = false;
++      try { st = await callNative('getState'); ok = true; } catch (e) { ok = false; }
++      const branch = classifyJwRecovery(st, ok);
++      if (!ok || !st || st.jwLogoutPending !== false || st.persistenceUnconfirmed !== false || st.jwLoggedIn !== true) {
++        await applyJwRecoveryBranch(branch, st);
+         return;
+       }
+-      rememberJwNativeState(st);
+-      if (!jwNativeCleanupConfirmed(st)) {
+-        hideJwResultKeepLogin();
+-        const reason = (st && st.jwLogoutPending)
+-          ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理'
+-          : (st && st.persistenceUnconfirmed)
+-            ? '凭证持久化未确认，请再次退出并清理'
+-            : '原生清理结果无法确认，请再次退出并清理';
+-        showError($('jw-error'), reason);
+-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+-        else updateJwRecoverUi();
++      if (snap.branch === '3' && st.jwUser !== snap.user) {
++        await applyJwRecoveryBranch(branch, st);
+         return;
+       }
++      rememberJwNativeState(st);
++      store.del('jw_logout_pending');
++      hideJwRecoverChoice();
+       hideJwResultKeepLogin();
+       showError($('jw-error'), '');
+-      // 本次 jwLogout 未失败，且重新读到两个原生字段均为 false：解除登录阻止。
+-      // 不要求 JS 退出意图消失，也不看 jwLocal。
+       if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+       updateJwRecoverUi();
+     } finally {
+       jwRecoverCleaning = false;
+-      if (btn) { btn.disabled = false; btn.textContent = '退出并清理旧凭证'; }
+-      if (typeof jwLoginHold !== 'undefined' && jwLoginHold) {
+-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+-        else {
+-          updateJwRecoverUi();
+-          const wrap = $('jw-recover-wrap');
+-          if (wrap) wrap.style.display = 'flex';
++      renderHome();
++    }
++  }
++  async function jwRecoverConfirmLogoutCurrent() {
++    if (jwRecoverCleaning) return;
++    const snap = jwRecoverConfirmSnap;
++    if (!snap || snap.branch !== '4') return;
++    const shown = snap.shown;
++    const expectedIdentity = snap.expectedIdentity;
++    const expectedEpoch = snap.expectedEpoch;
++    const label = jwDisplayAccount(snap.state);
++    const diskNote = (expectedIdentity === 'web-unverified' || (shown && expectedIdentity && shown !== expectedIdentity))
++      ? '界面显示「' + label + '」，原生将按磁盘身份「' + expectedIdentity + '」比较。'
++      : '';
++    const confirmed = (typeof confirm === 'function')
++      ? confirm('确认退出并清理当前账号「' + label + '」？' + diskNote)
++      : false;
++    if (!confirmed) return;
++    if (typeof expectedIdentity !== 'string' || !expectedIdentity || typeof expectedEpoch !== 'string' || !expectedEpoch) {
++      await applyJwRecoveryBranch('1B', snap.state);
++      return;
++    }
++    jwRecoverCleaning = true;
++    try {
++      let st = null, ok = false;
++      try { st = await callNative('getState'); ok = true; } catch (e) { ok = false; }
++      // 确认后复读只用于提前发现可见变化；期望身份与代际号仍取确认界面依据的那一次 getState，不替换。
++      const recheckOk = ok && st
++        && st.jwLogoutPending === false
++        && st.persistenceUnconfirmed === false
++        && st.jwLoggedIn === true
++        && typeof st.jwUser === 'string'
++        && st.jwUser === shown;
++      if (!recheckOk) {
++        const branch = classifyJwRecovery(st, ok);
++        await applyJwRecoveryBranch(branch === '4' ? '4' : branch, st);
++        return;
++      }
++      jwRewriteLogoutIntent();
++      jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
++      invalidateJwRequests();
++      hideJwResultKeepLogin();
++      let result = '';
++      let logoutError = '';
++      try {
++        const cleared = await callNative('jwConditionalLogout', expectedIdentity, expectedEpoch);
++        result = (cleared && cleared.result) || 'cleared';
++      } catch (e) {
++        result = (e && e.native && e.native.result) || '';
++        logoutError = (e && e.message) || '条件清理失败';
++      }
++      if (result === 'cleared' && !logoutError) {
++        await finishJwAuthoritativeCleanup('');
++        return;
++      }
++      if (result === 'state_unknown') {
++        await applyJwRecoveryBranch('1B', st);
++        return;
++      }
++      if (result === 'native_pending') {
++        await applyJwRecoveryBranch('1A', st);
++        return;
++      }
++      if (result === 'no_credentials') {
++        await applyJwRecoveryBranch('2', st);
++        return;
++      }
++      if (result === 'state_changed' || result === 'busy') {
++        let again = null, againOk = false;
++        try { again = await callNative('getState'); againOk = true; } catch (e2) { againOk = false; }
++        if (result === 'busy') {
++          if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++          showError($('jw-error'), '教务登录或退出进行中，请稍后重新读取状态');
++          return;
+         }
+-      } else {
+-        updateJwRecoverUi();
++        const branch = classifyJwRecovery(again, againOk);
++        await applyJwRecoveryBranch(branch, again);
++        if (branch === '4') showError($('jw-error'), '账号或登录状态已变化，请重新确认当前账号');
++        return;
+       }
++      // 清理失败、入队失败或被取代：保留意图和门控。任何拒绝都不得改调无条件 jwLogout。
++      hideJwResultKeepLogin();
++      showError($('jw-error'), '退出清理失败：' + (logoutError || result || '条件清理未完成'));
++      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
++    } finally {
++      jwRecoverCleaning = false;
+       renderHome();
+     }
+   }
+   $('jw-recover-logout').addEventListener('click', () => recoverJwLogout());
++  if ($('jw-recover-keep')) $('jw-recover-keep').addEventListener('click', () => jwRecoverKeepCurrent());
++  if ($('jw-recover-logout-current')) $('jw-recover-logout-current').addEventListener('click', () => jwRecoverConfirmLogoutCurrent());
+ 
+ 
+   // ---------- 乐校通个人余额（只读） ----------
+diff --git a/app/src/main/java/com/ning/xiangyou/Bridge.kt b/app/src/main/java/com/ning/xiangyou/Bridge.kt
+index eee6c01..3657f8a 100644
+--- a/app/src/main/java/com/ning/xiangyou/Bridge.kt
++++ b/app/src/main/java/com/ning/xiangyou/Bridge.kt
+@@ -43,6 +43,11 @@ class Bridge(
+         } catch (e: Exception) {
+             "?"
+         }
++        val jwAuthSnap = try {
++            store.jwAuthSnapshot()
++        } catch (_: Exception) {
++            JwAuthSnapshot(null, true, null, false, true, false)
++        }
+         reply(
+             cbId, JSONObject()
+                 .put("ok", true)
+@@ -62,6 +67,9 @@ class Bridge(
+                 .put("jwOwner", CryptoStore.jwState().owner ?: JSONObject.NULL)
+                 .put("authVersion", CryptoStore.jwState().version)
+                 .put("persistenceUnconfirmed", CryptoStore.persistenceUnconfirmed)
++                // 磁盘身份与可信代际号。迁移失败或代际号不可信时 jwAuthEpoch 为 null。
++                .put("jwAuthIdentity", jwAuthSnap.identity ?: JSONObject.NULL)
++                .put("jwAuthEpoch", jwAuthSnap.epoch ?: JSONObject.NULL)
+                 .put("sdAuthPending", store.hasSdPending())
+                 .put("sdPersistenceUnconfirmed", CryptoStore.sdPersistenceUnconfirmed)
+                 .put("ywtbUser", store.get("ywtb_user") ?: "")
+@@ -388,6 +396,55 @@ class Bridge(
+         }
+     }
+ 
++    /**
++     * 条件清理：仅供恢复流程在用户显式确认退出当前账号后调用。
++     * expectedIdentity / expectedEpoch 必须来自确认界面所依据的同一次 getState。
++     * 任何拒绝都不清理，也不降级为无条件 jwLogout。
++     */
++    @JavascriptInterface
++    fun jwConditionalLogout(cbId: String, expectedIdentity: String, expectedEpoch: String) {
++        if (expectedIdentity.isEmpty() || expectedEpoch.isEmpty()) {
++            reply(cbId, JSONObject().put("ok", false).put("result", "state_unknown"))
++            return
++        }
++        if (!store.tryBeginJwAuth()) {
++            reply(cbId, JSONObject().put("ok", false).put("result", "busy"))
++            return
++        }
++        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
++        fun finish(result: String) {
++            if (finished.compareAndSet(false, true)) {
++                try {
++                    reply(cbId, when (result) {
++                        "success" -> JSONObject().put("ok", true).put("result", "cleared")
++                        "superseded" -> JSONObject().put("ok", false).put("result", "superseded")
++                        "submit_failed" -> JSONObject().put("ok", false).put("result", "submit_failed")
++                        "failed" -> JSONObject().put("ok", false).put("result", "failed")
++                        "cleanup_failed" -> JSONObject().put("ok", false).put("result", "cleanup_failed")
++                        else -> JSONObject().put("ok", false).put("result", result)
++                    })
++                } finally {
++                    store.endJwAuth()
++                }
++            }
++        }
++        try {
++            val sync = store.jwConditionalLogout(expectedIdentity, expectedEpoch, { tx ->
++                val r = store.clearJwCredentials(tx)
++                if (r == TxCommitResult.COMMITTED) {
++                    CryptoStore.jwSession.runIfCurrent(tx.gen) {
++                        chaoxing.restore(null, null)
++                        try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
++                    }
++                }
++                r
++            }, { result -> finish(result) })
++            if (sync != null) finish(sync)
++        } catch (e: Exception) {
++            finish("submit_failed")
++        }
++    }
++
+     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
+     @JavascriptInterface
+     fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
+diff --git a/app/src/main/java/com/ning/xiangyou/CryptoStore.kt b/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
+index 42fb5fa..c7bcf39 100644
+--- a/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
++++ b/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
+@@ -128,7 +128,15 @@ class CryptoStore(context: Context) {
+                     }
+                     ed.remove(pendingKey)
+                     if (legacyKey != null) ed.remove(legacyKey)
+-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
++                    // 教务登录提交：新代际号与凭证、pending 清除同一 editor、同一次 commit()。
++                    // 水电事务不写 jw_auth_epoch。
++                    if (pendingKey == KEY_JW_TX_PENDING) {
++                        ed.putString(KEY_JW_AUTH_EPOCH, UUID.randomUUID().toString())
++                    }
++                    if (ed.commit()) {
++                        if (pendingKey == KEY_JW_TX_PENDING) clearJwEpochMigrationFailed()
++                        TxCommitResult.COMMITTED
++                    } else TxCommitResult.FAILED
+                 } catch (_: Exception) {
+                     TxCommitResult.FAILED // pending 保留，冷启动 fail-closed
+                 }
+@@ -142,7 +150,14 @@ class CryptoStore(context: Context) {
+                     keys.forEach { ed.remove(it) }
+                     ed.remove(pendingKey)
+                     if (legacyKey != null) ed.remove(legacyKey)
+-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
++                    // 教务退出清理：新代际号与凭证删除、pending 删除同一 editor、同一次 commit()。
++                    if (pendingKey == KEY_JW_TX_PENDING) {
++                        ed.putString(KEY_JW_AUTH_EPOCH, UUID.randomUUID().toString())
++                    }
++                    if (ed.commit()) {
++                        if (pendingKey == KEY_JW_TX_PENDING) clearJwEpochMigrationFailed()
++                        TxCommitResult.COMMITTED
++                    } else TxCommitResult.FAILED
+                 } catch (_: Exception) {
+                     TxCommitResult.FAILED
+                 }
+@@ -171,6 +186,141 @@ class CryptoStore(context: Context) {
+         prefs.contains(KEY_JW_TX_PENDING) || prefs.contains(KEY_JW_LOGOUT_PENDING)
+     } catch (_: Exception) { true }
+ 
++    /**
++     * 读取磁盘教务身份与可信代际号。getState 与条件清理共用。
++     * 迁移失败标记置位时 epoch 返回 null，即使内存中可能已有该键。
++     * 本方法可触发迁移；迁移失败不置 persistenceUnconfirmed、不写 pending、不改凭证。
++     */
++    fun jwAuthSnapshot(): JwAuthSnapshot = persistLock.withLock { readJwAuthSnapshotLocked(migrate = true) }
++
++    /**
++     * 条件退出准入（方案 B）。调用方须已持有 jwAuthBusy。
++     * 锁顺序 admissionLock → persistLock。在同一 persistLock 临界区内复核身份与代际号，
++     * 匹配后写入退出 pending、推进 gen/owner，并在释放 persistLock 前确认 FIFO 清理任务已入队。
++     * 不调用 writePending()，也不走先写 pending 的 jwLogoutTx。
++     * 返回非 null 表示同步拒绝或准入失败（未进入异步清理，或 pending 失败/入队失败已终态）；
++     * 返回 null 表示已入队，终态经 onResult 恰好一次，调用方须保持 jwAuthBusy 直到该回调。
++     */
++    fun jwConditionalLogout(
++        expectedIdentity: String,
++        expectedEpoch: String,
++        cleanup: (AuthTx) -> TxCommitResult,
++        onResult: (String) -> Unit
++    ): String? = CryptoStore.jwSession.withAdmission {
++        persistLock.withLock {
++            val txId = UUID.randomUUID().toString()
++            val reject = checkAndWriteConditionalPendingLocked(expectedIdentity, expectedEpoch, txId)
++            if (reject != null) return@withLock reject
++            // 仍持有 persistLock：推进 gen/owner 并确认 FIFO 入队，然后才释放 persistLock。
++            CryptoStore.jwSession.enqueueLogoutAfterPending(txId, cleanup, onResult)
++        }
++    }
++
++    /** 调用方须已持有 admissionLock 与 persistLock。匹配时在本临界区内写入退出 pending。 */
++    private fun checkAndWriteConditionalPendingLocked(
++        expectedIdentity: String,
++        expectedEpoch: String,
++        txId: String
++    ): String? {
++        val snap = readJwAuthSnapshotLocked(migrate = true)
++        val pendingRead = try {
++            PendingRead(false, hasPending())
++        } catch (_: Exception) {
++            PendingRead(true, true)
++        }
++        val decision = jwConditionalDecide(
++            expectedIdentity = expectedIdentity,
++            expectedEpoch = expectedEpoch,
++            migrationFailed = CryptoStore.jwEpochMigrationFailed(),
++            pendingReadFailed = pendingRead.failed,
++            pending = pendingRead.pending,
++            persistenceUnconfirmed = CryptoStore.persistenceUnconfirmed,
++            identityReadFailed = snap.identityReadFailed,
++            identityPresent = snap.identity != null,
++            identity = snap.identity,
++            epochReadFailed = snap.epochReadFailed,
++            epochPresent = snap.epochPresent,
++            epoch = snap.epoch,
++            epochTrusted = snap.epochTrusted
++        )
++        if (decision != "match") return decision
++        val pendingOk = try {
++            prefs.edit().putString(KEY_JW_TX_PENDING, txId).commit()
++        } catch (_: Exception) { false }
++        if (!pendingOk) {
++            CryptoStore.jwSession.markPersistenceUnconfirmed()
++            return "failed"
++        }
++        return null
++    }
++
++    private data class PendingRead(val failed: Boolean, val pending: Boolean)
++
++    /** 调用方须已持有 persistLock。 */
++    private fun readJwAuthSnapshotLocked(migrate: Boolean): JwAuthSnapshot {
++        val identityRead = readJwIdentityLocked()
++        if (migrate) migrateJwEpochLocked(identityRead)
++        val epochRead = readJwEpochLocked()
++        val trusted = !CryptoStore.jwEpochMigrationFailed() &&
++            epochRead.status == ReadStatus.FOUND && !epochRead.value.isNullOrEmpty()
++        return JwAuthSnapshot(
++            identity = if (identityRead.status == ReadStatus.FOUND) identityRead.value else null,
++            identityReadFailed = identityRead.status == ReadStatus.ERROR,
++            epoch = if (trusted) epochRead.value else null,
++            epochPresent = epochRead.status == ReadStatus.FOUND,
++            epochReadFailed = epochRead.status == ReadStatus.ERROR,
++            epochTrusted = trusted
++        )
++    }
++
++    private fun readJwIdentityLocked(): ReadResult {
++        return try {
++            if (!prefs.contains("jiaowu_user")) ReadResult(ReadStatus.NOT_FOUND, null)
++            else {
++                val v = get("jiaowu_user")
++                if (v == null) ReadResult(ReadStatus.ERROR, null) else ReadResult(ReadStatus.FOUND, v)
++            }
++        } catch (_: Exception) {
++            ReadResult(ReadStatus.ERROR, null)
++        }
++    }
++
++    private fun readJwEpochLocked(): ReadResult {
++        return try {
++            if (!prefs.contains(KEY_JW_AUTH_EPOCH)) ReadResult(ReadStatus.NOT_FOUND, null)
++            else {
++                val v = prefs.getString(KEY_JW_AUTH_EPOCH, null)
++                if (v.isNullOrEmpty()) ReadResult(ReadStatus.ERROR, null) else ReadResult(ReadStatus.FOUND, v)
++            }
++        } catch (_: Exception) {
++            ReadResult(ReadStatus.ERROR, null)
++        }
++    }
++
++    /**
++     * 升级迁移：旧数据没有代际号且磁盘身份存在时，生成 UUID 并用 commit() 写入。
++     * 标记置位期间不依据 contains() 判断是否需要重试，每次重新生成并 commit()。
++     * 只有本次 commit() 返回 true 才清除标记。
++     */
++    private fun migrateJwEpochLocked(identityRead: ReadResult) {
++        val marker = CryptoStore.jwEpochMigrationFailed()
++        if (!marker) {
++            val epochRead = readJwEpochLocked()
++            if (epochRead.status == ReadStatus.FOUND) return
++            if (epochRead.status == ReadStatus.ERROR) return
++            if (identityRead.status != ReadStatus.FOUND) return
++        } else {
++            // 标记置位：身份仍在或读取失败时都允许重试；身份确认不存在则不必迁移。
++            if (identityRead.status == ReadStatus.NOT_FOUND) return
++        }
++        val uuid = UUID.randomUUID().toString()
++        val ok = try {
++            prefs.edit().putString(KEY_JW_AUTH_EPOCH, uuid).commit()
++        } catch (_: Exception) { false }
++        if (ok) CryptoStore.clearJwEpochMigrationFailed()
++        else CryptoStore.markJwEpochMigrationFailed()
++    }
++
+     fun hasSdPending(): Boolean =
+         try { prefs.contains(KEY_SD_TX_PENDING) } catch (_: Exception) { true }
+ 
+@@ -278,6 +428,12 @@ class CryptoStore(context: Context) {
+         /** 水电事务 pending 标记（语义同教务）。 */
+         const val KEY_SD_TX_PENDING = "sd_tx_pending"
+ 
++        /**
++         * 教务持久化认证代际号：随机 UUID 明文。不是 pending 键，不参与 hasPending()。
++         * 只经 commit() 写入，且除升级迁移外只与凭证同一 editor 的同一次 commit() 更新。
++         */
++        const val KEY_JW_AUTH_EPOCH = "jw_auth_epoch"
++
+         /** 单一进程级单线程 FIFO：认证与持久化任务顺序域，不随 Activity 销毁关闭。 */
+         val io = Executors.newSingleThreadExecutor()
+ 
+@@ -293,6 +449,19 @@ class CryptoStore(context: Context) {
+         val persistenceUnconfirmed: Boolean get() = jwSession.persistenceUnconfirmed
+         val sdPersistenceUnconfirmed: Boolean get() = sdSession.persistenceUnconfirmed
+ 
++        /**
++         * 进程内代际号迁移失败标记。不落盘，重启后为 false。
++         * 与 persistenceUnconfirmed 独立：迁移失败不置后者、不写 pending、不改凭证。
++         * 置位期间即使内存中存在 jw_auth_epoch 也不得当作可信。
++         */
++        private val jwEpochMigrationFailed = AtomicBoolean(false)
++
++        fun jwEpochMigrationFailed(): Boolean = jwEpochMigrationFailed.get()
++
++        fun clearJwEpochMigrationFailed() { jwEpochMigrationFailed.set(false) }
++
++        fun markJwEpochMigrationFailed() { jwEpochMigrationFailed.set(true) }
++
+         fun addObserver(o: (AuthState) -> Unit) = jwSession.addObserver(o)
+         fun removeObserver(o: (AuthState) -> Unit) = jwSession.removeObserver(o)
+ 
+@@ -322,6 +491,48 @@ class CryptoStore(context: Context) {
+     }
+ }
+ 
++/** getState / 条件清理使用的磁盘身份与代际号快照。epoch 在不可信时为 null。 */
++data class JwAuthSnapshot(
++    val identity: String?,
++    val identityReadFailed: Boolean,
++    val epoch: String?,
++    val epochPresent: Boolean,
++    val epochReadFailed: Boolean,
++    val epochTrusted: Boolean
++)
++
++/**
++ * 条件清理状态表判定（C1–C9、C12、C13）。纯函数，供生产路径与 JVM 单元测试共用。
++ * 不覆盖 C0 busy，也不覆盖匹配后的清理终态 C10/C11。
++ * C12 优先于 C2：迁移失败标记置位时返回 state_unknown，即使同时存在 pending 或 persistenceUnconfirmed。
++ */
++fun jwConditionalDecide(
++    expectedIdentity: String?,
++    expectedEpoch: String?,
++    migrationFailed: Boolean,
++    pendingReadFailed: Boolean,
++    pending: Boolean,
++    persistenceUnconfirmed: Boolean,
++    identityReadFailed: Boolean,
++    identityPresent: Boolean,
++    identity: String?,
++    epochReadFailed: Boolean,
++    epochPresent: Boolean,
++    epoch: String?,
++    epochTrusted: Boolean
++): String {
++    if (expectedIdentity.isNullOrEmpty() || expectedEpoch.isNullOrEmpty()) return "state_unknown"
++    if (migrationFailed) return "state_unknown"
++    if (pendingReadFailed) return "state_unknown"
++    if (pending || persistenceUnconfirmed) return "native_pending"
++    if (identityReadFailed) return "state_unknown"
++    if (!epochTrusted || epochReadFailed || !epochPresent || epoch.isNullOrEmpty()) return "state_unknown"
++    if (!identityPresent || identity == null) return "no_credentials"
++    if (identity != expectedIdentity) return "state_changed"
++    if (epoch != expectedEpoch) return "state_changed"
++    return "match"
++}
++
+ /** 一次被接受的认证事务。txId 非敏感（随机 UUID，不含账号/Cookie）。 */
+ data class AuthTx(val gen: Long, val txId: String, val version: Long)
+ 
+@@ -411,6 +622,57 @@ class AuthSession(private val io: ExecutorService) {
+      * 置未确认、抛 TxSubmitException，旧事务仍不得复活）。
+      * task 在 FIFO 线程执行，拿到不可变 AuthTx。
+      */
++    /** 条件清理准入：与 accept/logout 同一把 admissionLock，保证 admissionLock → persistLock。 */
++    fun <T> withAdmission(block: () -> T): T = admissionLock.withLock(block)
++
++    /**
++     * 条件退出在 pending 已于 persistLock 内写成功之后调用。
++     * 调用方须已持有 admissionLock，且此时仍持有 persistLock。
++     * 推进 gen/owner 后把清理任务放入 FIFO；入队失败则 pending 保留、终态 submit_failed。
++     * 返回 null 表示入队成功；返回 submit_failed 表示入队失败，由调用方交付终态。
++     */
++    fun enqueueLogoutAfterPending(
++        txId: String,
++        cleanup: (AuthTx) -> TxCommitResult,
++        onResult: (String) -> Unit
++    ): String? {
++        val done = AtomicBoolean(false)
++        fun terminal(result: String) {
++            if (done.compareAndSet(false, true)) {
++                try { onResult(result) } catch (_: Exception) {}
++            }
++        }
++        synchronized(guard) {
++            gen++; owner = null; stateVersion++; notifyObserversLocked()
++            val tx = AuthTx(gen, txId, stateVersion)
++            try {
++                io.execute {
++                    if (state().gen != tx.gen) {
++                        terminal("superseded")
++                    } else {
++                        val r = try { cleanup(tx) } catch (_: Exception) { TxCommitResult.FAILED }
++                        when {
++                            r == TxCommitResult.SUPERSEDED -> terminal("superseded")
++                            r == TxCommitResult.COMMITTED -> {
++                                persistenceUnconfirmed = false
++                                terminal("success")
++                            }
++                            else -> {
++                                persistenceUnconfirmed = true
++                                terminal("cleanup_failed")
++                            }
++                        }
++                    }
++                }
++            } catch (_: Exception) {
++                persistenceUnconfirmed = true
++                // 入队失败：pending 保留。终态由调用方根据返回值交付，避免与 onResult 重复。
++                return "submit_failed"
++            }
++        }
++        return null
++    }
++
+     fun accept(persistence: TxPersistence, task: (AuthTx) -> Unit): AuthTx =
+         admissionLock.withLock {
+             val txId = UUID.randomUUID().toString()
+diff --git a/app/src/test/java/com/ning/xiangyou/JwConditionalCleanupTest.kt b/app/src/test/java/com/ning/xiangyou/JwConditionalCleanupTest.kt
+new file mode 100644
+index 0000000..b94d24e
+--- /dev/null
++++ b/app/src/test/java/com/ning/xiangyou/JwConditionalCleanupTest.kt
+@@ -0,0 +1,105 @@
++package com.ning.xiangyou
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * 条件清理状态表的纯判定测试。
++ * 只覆盖 jwConditionalDecide 的分支，不证明原生锁顺序、commit 原子性或真实并发。
++ */
++class JwConditionalCleanupTest {
++
++    private fun decide(
++        ei: String? = "A",
++        ee: String? = "e1",
++        migrationFailed: Boolean = false,
++        pendingReadFailed: Boolean = false,
++        pending: Boolean = false,
++        unconfirmed: Boolean = false,
++        identityReadFailed: Boolean = false,
++        identityPresent: Boolean = true,
++        identity: String? = "A",
++        epochReadFailed: Boolean = false,
++        epochPresent: Boolean = true,
++        epoch: String? = "e1",
++        epochTrusted: Boolean = true,
++    ) = jwConditionalDecide(
++        ei, ee, migrationFailed, pendingReadFailed, pending, unconfirmed,
++        identityReadFailed, identityPresent, identity,
++        epochReadFailed, epochPresent, epoch, epochTrusted
++    )
++
++    @Test fun c1_emptyExpectedIdentityIsUnknown() {
++        assertEquals("state_unknown", decide(ei = ""))
++        assertEquals("state_unknown", decide(ei = null))
++    }
++
++    @Test fun c1_emptyExpectedEpochIsUnknown() {
++        assertEquals("state_unknown", decide(ee = ""))
++        assertEquals("state_unknown", decide(ee = null))
++    }
++
++    @Test fun c2_pendingOrUnconfirmedIsNativePending() {
++        assertEquals("native_pending", decide(pending = true))
++        assertEquals("native_pending", decide(unconfirmed = true))
++    }
++
++    @Test fun c3_pendingReadFailureIsUnknown() {
++        assertEquals("state_unknown", decide(pendingReadFailed = true, pending = true))
++    }
++
++    @Test fun c4_identityReadFailureIsUnknown() {
++        assertEquals("state_unknown", decide(identityReadFailed = true, identityPresent = false, identity = null))
++    }
++
++    @Test fun c5_missingOrUntrustedEpochIsUnknown() {
++        assertEquals("state_unknown", decide(epochPresent = false, epoch = null, epochTrusted = false))
++        assertEquals("state_unknown", decide(epochReadFailed = true, epochTrusted = false, epoch = null))
++        assertEquals("state_unknown", decide(epochTrusted = false))
++    }
++
++    @Test fun c6_noIdentityWithValidEpochIsNoCredentials() {
++        assertEquals("no_credentials", decide(identityPresent = false, identity = null))
++    }
++
++    @Test fun c7_identityMismatchIsStateChanged() {
++        assertEquals("state_changed", decide(identity = "B"))
++    }
++
++    @Test fun c8_sameIdentityDifferentEpochIsStateChanged() {
++        assertEquals("state_changed", decide(epoch = "e2"))
++    }
++
++    @Test fun c9_fullMatchProceeds() {
++        assertEquals("match", decide())
++    }
++
++    @Test fun c9_webUnverifiedIsComparedExactly() {
++        assertEquals("match", decide(ei = "web-unverified", identity = "web-unverified"))
++        assertEquals("state_changed", decide(ei = "2026001", identity = "web-unverified"))
++    }
++
++    @Test fun c12_migrationFailedBeatsPendingAndUnconfirmed() {
++        assertEquals("state_unknown", decide(migrationFailed = true, pending = true, unconfirmed = true))
++        assertEquals("state_unknown", decide(migrationFailed = true, epochTrusted = false, epochPresent = true, epoch = "e1"))
++    }
++
++    @Test fun c13_migrationFailureIsUnknownEvenIfEpochWouldMatch() {
++        assertEquals("state_unknown", decide(migrationFailed = true))
++    }
++
++    @Test fun comparisonIsStrictAndDoesNotTrim() {
++        assertEquals("state_changed", decide(ei = "A", identity = "A "))
++        assertEquals("state_changed", decide(ee = "e1", epoch = "E1"))
++    }
++
++    @Test fun c12_priorityDocumentedAgainstNativePending() {
++        // 迁移失败时不得返回 native_pending，否则 JS 会进入分支 1A。
++        val r = decide(migrationFailed = true, pending = true)
++        assertEquals("state_unknown", r)
++        assertFalse(r == "native_pending")
++        assertTrue(r != "match")
++    }
++}
+diff --git a/tests/jw-login-recover-ui.js b/tests/jw-login-recover-ui.js
+index a841c6c..5a97404 100644
+--- a/tests/jw-login-recover-ui.js
++++ b/tests/jw-login-recover-ui.js
+@@ -10,10 +10,11 @@ const html = fs.readFileSync(htmlPath, 'utf8');
+ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ 
+ const REJECT = '旧凭证清理未确认，请先退出后重试';
+-const pendingState = { ok: true, jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
+-const unconfirmedState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: true, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
+-const cleanState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
+-const liveSession = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
++const pendingState = { ok: true, jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
++const unconfirmedState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: true, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
++const cleanState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '', jwAuthIdentity: null, jwAuthEpoch: 'epoch-cleared' };
++const liveSession = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
++const branch4State = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: false, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
+ 
+ const oldKb = {
+   owner: '2026001', updatedAt: Date.now() - 40 * 60000, quality: 'fresh',
+@@ -29,7 +30,7 @@ const oldSessionSeed = {
+ 
+ function makeEnv(native, seed = {}) {
+   const secure = new Map(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)]));
+-  const els = {}, listeners = {}, docListeners = {}, calls = [];
++  const els = {}, listeners = {}, docListeners = {}, calls = [], condCalls = [];
+   const mk = id => ({ id, style: {}, dataset: {}, value: '', checked: false, textContent: '', innerHTML: '', disabled: false,
+     classList: { _s: new Set(), add(c){ this._s.add(c); }, remove(c){ this._s.delete(c); }, toggle(){}, contains(c){ return this._s.has(c); } },
+     addEventListener(ev, fn) { (listeners[id + ':' + ev] ||= []).push(fn); },
+@@ -56,14 +57,28 @@ function makeEnv(native, seed = {}) {
+     },
+     jwLogin: id => { calls.push('jwLogin'); return reply(id, opt.login === 'ok' ? { ok: true } : { ok: false, error: opt.login === 'reject-cleanup' ? REJECT : opt.login.slice(5) }); },
+     jwWebLogin: id => { calls.push('jwWebLogin'); return reply(id, opt.web === 'ok' ? { ok: true, unverified: true } : { ok: false, error: opt.web === 'reject-cleanup' ? REJECT : opt.web.slice(5) }); },
+-    jwLogout: id => { calls.push('jwLogout'); return reply(id, opt.logout === 'ok' ? { ok: true } : { ok: false, error: '凭证清理未完成' }); },
++    jwLogout: id => {
++      calls.push('jwLogout');
++      if (opt.logout === 'ok') opt.state = cleanState;
++      return reply(id, opt.logout === 'ok' ? { ok: true } : { ok: false, error: '凭证清理未完成' });
++    },
++    jwConditionalLogout: (id, identity, epoch) => {
++      calls.push('jwConditionalLogout');
++      condCalls.push({ identity, epoch, stateAtCall: opt.state });
++      const planned = opt.conditional || 'cleared';
++      if (planned === 'cleared') {
++        opt.state = cleanState;
++        return reply(id, { ok: true, result: 'cleared' });
++      }
++      return reply(id, { ok: false, result: planned });
++    },
+     jwFetch: id => { calls.push('jwFetch'); return reply(id, { ok: false, error: 'unused' }); },
+     jwRenderFetch: id => { calls.push('jwRenderFetch'); return reply(id, { ok: false, error: 'unused' }); },
+   };
+   const Native = new Proxy(impl, { get: (t, k) => t[k] || ((id) => { if (typeof id === 'string' && /^cb\d+$/.test(id)) reply(id, { ok: false, error: 'unused' }); }) });
+   const ls = new Map();
+   ctx = { Native, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, setImmediate, URLSearchParams,
+-    navigator: { onLine: true }, confirm: () => true,
++    navigator: { onLine: true }, confirm: () => opt.confirm !== false,
+     localStorage: { get length() { return ls.size; }, key: i => [...ls.keys()][i], getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k) },
+     document: { hidden: false, getElementById: $, querySelectorAll: () => [], querySelector: () => null,
+       addEventListener(ev, fn) { (docListeners[ev] ||= []).push(fn); }, createElement: mk, body: mk('body') },
+@@ -85,14 +100,15 @@ function makeEnv(native, seed = {}) {
+   const cacheKept = () => secure.has('cache_jw_kb');
+   const refreshCalls = () => calls.filter(c => c === 'jwFetch' || c === 'jwRenderFetch').length;
+   const logoutCalls = () => calls.filter(c => c === 'jwLogout').length;
++  const conditionalCalls = () => calls.filter(c => c === 'jwConditionalLogout').length;
+   const releaseBoot = () => { if (opt.heldBoot) { const fn = opt.heldBoot; opt.heldBoot = null; fn(); } };
+   const foreground = async () => { ctx.document.hidden = false; await Promise.all((docListeners.visibilitychange || []).map(f => f())); await tick(); };
+   const network = async () => { if (typeof ctx.__networkOnline === 'function') ctx.__networkOnline(); await tick(); };
+   const syncPages = async () => { if (typeof ctx.syncLoginStates === 'function') await ctx.syncLoginStates(); await tick(); };
+   const manualRefresh = async () => { if (typeof ctx.refreshJw === 'function') await ctx.refreshJw(false); await tick(); };
+   const partitionRefresh = async () => { if (typeof ctx.refreshJw === 'function') await ctx.refreshJw(false, ['kb']); await tick(); };
+-  return { $, opt, calls, tick, click, login, webLogin, recoverVisible, err, btnRestored, loginHeld, resultHidden,
+-    homeShowsOld, cacheKept, refreshCalls, logoutCalls, releaseBoot, foreground, network, syncPages, manualRefresh,
++  return { $, opt, calls, condCalls, tick, click, login, webLogin, recoverVisible, err, btnRestored, loginHeld, resultHidden,
++    homeShowsOld, cacheKept, refreshCalls, logoutCalls, conditionalCalls, releaseBoot, foreground, network, syncPages, manualRefresh,
+     partitionRefresh, secure, ctx };
+ }
+ 
+@@ -193,9 +209,10 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+       const E = makeEnv({ boot: cleanState, state: pendingState }); await E.tick();
+       await E[run]();
+       const shownAfterReject = E.recoverVisible();
+-      E.opt.state = cleanState; E.opt[key] = 'ok';
++      E.opt[key] = 'ok';
+       await E.click('jw-recover-logout'); await E.tick();
+-      ok(label + ' / recovery: cleanup called native jwLogout', E.calls.includes('jwLogout'));
++      ok(label + ' / recovery: branch 1A cleanup called native jwLogout', E.calls.includes('jwLogout'));
++      ok(label + ' / recovery: branch 1A did not call conditional logout', !E.calls.includes('jwConditionalLogout'));
+       ok(label + ' / recovery: entry hidden and error cleared after successful cleanup', !E.recoverVisible() && E.err() === '', 'display=' + E.$('jw-recover-wrap').style.display + ' error=' + E.err());
+       await E[run]();
+       ok(label + ' / recovery: shown after rejection, then login succeeds after cleanup', shownAfterReject && E.$('jw-result').style.display === 'block', 'shownAfterReject=' + shownAfterReject + ' result=' + E.$('jw-result').style.display + ' error=' + E.err());
+@@ -224,16 +241,16 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+   }
+ 
+   {
+-    const E = makeEnv({ boot: pendingState, state: cleanState, logout: 'ok' }, oldSessionSeed); await E.tick();
++    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }, oldSessionSeed); await E.tick();
+     ok('r2/r4 native pending: auto cleanup attempted once', E.logoutCalls() === 1, 'logout=' + E.logoutCalls() + ' calls=' + E.calls.join(','));
+-    ok('r3 pending auto recovery success: login hold released even if JS intent remains', E.secure.has('jw_logout_pending') && !E.loginHeld(), 'intent=' + E.secure.has('jw_logout_pending') + ' disabled=' + E.$('jw-login-btn').disabled);
++    ok('r3 pending auto recovery success: confirmed cleanup deletes JS intent and releases hold', !E.secure.has('jw_logout_pending') && !E.loginHeld(), 'intent=' + E.secure.has('jw_logout_pending') + ' disabled=' + E.$('jw-login-btn').disabled);
+     E.opt.login = 'ok';
+     await E.login();
+     ok('r3 pending auto recovery success: user can login afterwards', E.calls.includes('jwLogin') && E.$('jw-result').style.display === 'block', 'result=' + E.$('jw-result').style.display + ' calls=' + E.calls.join(','));
+   }
+ 
+   {
+-    const E = makeEnv({ boot: unconfirmedState, state: cleanState, logout: 'ok' }); await E.tick();
++    const E = makeEnv({ boot: unconfirmedState, state: unconfirmedState, logout: 'ok' }); await E.tick();
+     ok('r4 persistenceUnconfirmed true with both fields boolean: auto cleanup attempted', E.logoutCalls() === 1, 'logout=' + E.logoutCalls());
+   }
+ 
+@@ -295,12 +312,17 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+   }
+ 
+   {
+-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: false, jwUser: '2026001' };
+-    const E = makeEnv({ boot: localClean, state: cleanState, logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
++    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: false, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
++    const E = makeEnv({ boot: localClean, state: localClean, logout: 'ok', conditional: 'cleared' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+     ok('r3 manual recovery setup: JS intent keeps hold', E.loginHeld() && E.recoverVisible());
+     await E.click('jw-recover-logout'); await E.tick();
+-    ok('r3 manual recovery success: JS intent remains', E.secure.has('jw_logout_pending'));
+-    ok('r3 manual recovery success: hold released without requiring intent to disappear', !E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('r3 branch 4 click does not call jwLogout or conditional logout before choice', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('r3 branch 4 keeps hold until explicit choice', E.loginHeld());
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('r3 branch 4 option 2 calls jwConditionalLogout with snapshot identity and epoch', E.condCalls.length === 1 && E.condCalls[0].identity === '2026001' && E.condCalls[0].epoch === 'epoch-a', JSON.stringify(E.condCalls));
++    ok('r3 branch 4 option 2 does not call unconditional jwLogout', E.logoutCalls() === 0, 'logout=' + E.logoutCalls());
++    ok('r3 manual recovery success: JS intent deleted after confirmed cleanup', !E.secure.has('jw_logout_pending'));
++    ok('r3 manual recovery success: hold released after confirmed cleanup', !E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
+     await E.syncPages();
+     ok('r3 leftover JS intent after confirmed recovery does not re-apply hold', !E.loginHeld());
+     ok('r5 recovery confirm does not treat unlock as login success', E.resultHidden());
+@@ -310,30 +332,32 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+   }
+ 
+   {
+-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
+-    const E = makeEnv({ boot: localClean, state: cleanState, logout: 'fail' }, { jw_logout_pending: { at: 1 } }); await E.tick();
++    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'fail' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+     await E.click('jw-recover-logout'); await E.tick();
+     ok('r3 manual recovery logout failure: hold kept', E.loginHeld());
+     ok('r3 manual recovery logout failure: recovery entry kept', E.recoverVisible());
++    ok('r3 manual recovery logout failure: did not fall back to conditional logout', E.conditionalCalls() === 0);
+   }
+   {
+-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
++    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '' };
+     const E = makeEnv({ boot: localClean, state: 'fail', logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+     await E.click('jw-recover-logout'); await E.tick();
+     ok('r3 manual recovery re-read failure: hold kept', E.loginHeld());
+     ok('r3 manual recovery re-read failure: recovery entry kept', E.recoverVisible());
++    ok('r3 branch 1B re-read failure: no cleanup call', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
+   }
+   {
+-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
++    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '' };
+     const bad = { ok: true, jwLogoutPending: false, jwLocal: false };
+     const E = makeEnv({ boot: localClean, state: bad, logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+     await E.click('jw-recover-logout'); await E.tick();
+     ok('r3 manual recovery invalid fields: hold kept', E.loginHeld());
+     ok('r3 manual recovery invalid fields: recovery entry kept', E.recoverVisible());
++    ok('r3 branch 1B invalid fields: no cleanup call', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
+   }
+ 
+   {
+-    const E = makeEnv({ boot: pendingState, state: cleanState, logout: 'ok' }); await E.tick();
++    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }); await E.tick();
+     ok('r2 cookie best-effort: auto recovery success does not require a cookie API', E.logoutCalls() === 1 && !E.loginHeld());
+   }
+ 
+@@ -351,6 +375,71 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+     ok('clean startup with live session: old result may restore', E.$('jw-result').style.display === 'block', 'result=' + E.$('jw-result').style.display);
+   }
+ 
++  // ----- native conditional cleanup: JS result handling and argument passing only.
++  // These Node checks do not prove native lock ordering, persistLock serialisation, or commit atomicity.
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'cleared' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    const shown = String(E.$('jw-recover-account').textContent || '');
++    ok('N26 branch 4 shows current account before choice', shown.includes('2026001'), 'account=' + shown);
++    E.opt.state = Object.assign({}, branch4State, { jwAuthEpoch: 'epoch-later' });
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('N12/N25 option 2 passes identity and epoch from the confirmation getState, not a later read',
++      E.condCalls.length === 1 && E.condCalls[0].identity === '2026001' && E.condCalls[0].epoch === 'epoch-a',
++      JSON.stringify(E.condCalls));
++    ok('N16 option 2 success does not call unconditional jwLogout', E.logoutCalls() === 0);
++  }
++  {
++    const web = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: 'web-unverified', jwAuthEpoch: 'epoch-web' };
++    const E = makeEnv({ boot: web, state: web, conditional: 'cleared' }, { jw_logout_pending: { at: 1 } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    const shown = String(E.$('jw-recover-account').textContent || '');
++    ok('N26 web-unverified UI distinguishes displayed identity from disk identity',
++      shown.includes('2026001') && shown.includes('web-unverified'), 'account=' + shown);
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('N26 expectedIdentity is disk jwAuthIdentity, not displayed jwUser',
++      E.condCalls.length === 1 && E.condCalls[0].identity === 'web-unverified' && E.condCalls[0].epoch === 'epoch-web',
++      JSON.stringify(E.condCalls));
++  }
++  for (const code of ['state_changed', 'state_unknown', 'busy', 'native_pending', 'no_credentials', 'cleanup_failed', 'submit_failed', 'superseded', 'failed']) {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: code }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    if (code === 'no_credentials') E.opt.state = cleanState;
++    if (code === 'state_changed') E.opt.state = Object.assign({}, branch4State, { jwUser: '2026002', jwAuthIdentity: '2026002', jwAuthEpoch: 'epoch-b' });
++    await E.click('jw-recover-logout-current'); await E.tick();
++    if (code === 'native_pending') ok('N15 native_pending reclassifies to branch 1A authoritative jwLogout', E.logoutCalls() === 1 && E.conditionalCalls() === 1, 'calls=' + E.calls.join(','));
++    else ok('N16 ' + code + ': rejection does not fall back to unconditional jwLogout', E.logoutCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('N16 ' + code + ': hold kept or reclassified without claiming cleanup', E.loginHeld() || code === 'no_credentials' || code === 'native_pending', 'held=' + E.loginHeld());
++    if (code === 'state_unknown') ok('N14/N20 state_unknown enters branch 1B and does not clean', E.logoutCalls() === 0 && E.conditionalCalls() === 1 && E.loginHeld() && /不会执行退出或清理/.test(E.err()), 'error=' + E.err());
++    if (code === 'busy') ok('N11 busy keeps hold and does not retry cleanup', E.loginHeld() && E.conditionalCalls() === 1 && /重新读取状态/.test(E.err()), 'error=' + E.err());
++  }
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'cleared', confirm: false }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 option 2 without explicit confirm does not call conditional logout', E.conditionalCalls() === 0 && E.loginHeld());
++  }
++  {
++    const missingEpoch = Object.assign({}, branch4State, { jwAuthEpoch: null });
++    const E = makeEnv({ boot: missingEpoch, state: missingEpoch }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('N20a untrusted/null epoch does not call conditional logout or jwLogout', E.conditionalCalls() === 0 && E.logoutCalls() === 0 && E.loginHeld(), 'calls=' + E.calls.join(','));
++  }
++  {
++    const E = makeEnv({ boot: liveSession, state: liveSession }); await E.tick();
++    ok('N22 clean startup still releases hold', !E.loginHeld() && !E.recoverVisible());
++  }
++  {
++    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }); await E.tick();
++    ok('N22 startup auto recovery still uses authoritative jwLogout', E.logoutCalls() === 1 && E.conditionalCalls() === 0);
++  }
++
+   done = true;
+   console.log('jw-login-recover-ui: ' + pass + ' pass, ' + fail + ' fail');
+   process.exitCode = fail ? 1 : 0;
