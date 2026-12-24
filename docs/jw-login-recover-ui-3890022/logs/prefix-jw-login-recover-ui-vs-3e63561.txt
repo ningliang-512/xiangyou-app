@@ -1,0 +1,273 @@
+# pre-correction: updated tests/jw-login-recover-ui.js (from 38900226e07d074f026e14fe130e45a31c162b2c) run against index.html of 3e63561
+index.html: /workspace/jw-recover-fix/r3/prefix-index-3e63561.html
+PASS native login / native pending: setup, recovery entry hidden before login (startup getState failed)
+PASS native login / native pending: rejected login re-reads native getState
+PASS native login / native pending: recovery entry visible right after rejection
+PASS native login / native pending: error points at 「退出并清理旧凭证」
+PASS native login / native pending: still on login form (gate not bypassed)
+PASS native login / native pending: login button restored
+PASS native login / persistenceUnconfirmed: setup, recovery entry hidden before login (startup getState failed)
+PASS native login / persistenceUnconfirmed: rejected login re-reads native getState
+PASS native login / persistenceUnconfirmed: recovery entry visible right after rejection
+PASS native login / persistenceUnconfirmed: error points at 「退出并清理旧凭证」
+PASS native login / persistenceUnconfirmed: still on login form (gate not bypassed)
+PASS native login / persistenceUnconfirmed: login button restored
+PASS native login / getState fails: recovery entry visible
+PASS native login / getState fails: error says state unconfirmed and points at cleanup button
+PASS native login / getState fails: does not claim cleanup confirmed/succeeded
+PASS native login / getState fails: still on login form (fail-closed)
+PASS native login / getState fails: login button restored
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): recovery entry visible
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): login button restored
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): recovery entry visible
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): login button restored
+PASS native login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): recovery entry visible
+PASS native login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): login button restored
+PASS native login / startup getState failed / partial state: missing both fields: recovery entry visible
+PASS native login / startup getState failed / partial state: missing both fields: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: missing both fields: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: missing both fields: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: missing both fields: login button restored
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is string "false": recovery entry visible
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is string "false": error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is string "false": not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is string "false": still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is string "false": login button restored
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is null: recovery entry visible
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is null: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is null: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is null: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is null: login button restored
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is 0: recovery entry visible
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is 0: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is 0: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is 0: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: persistenceUnconfirmed is 0: login button restored
+PASS native login / startup getState failed / partial state: jwLogoutPending is string "false": recovery entry visible
+PASS native login / startup getState failed / partial state: jwLogoutPending is string "false": error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: jwLogoutPending is string "false": not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: jwLogoutPending is string "false": still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: jwLogoutPending is string "false": login button restored
+PASS native login / startup getState failed / partial state: jwLogoutPending is null: recovery entry visible
+PASS native login / startup getState failed / partial state: jwLogoutPending is null: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: jwLogoutPending is null: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: jwLogoutPending is null: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: jwLogoutPending is null: login button restored
+PASS native login / startup getState failed / partial state: both fields non-boolean: recovery entry visible
+PASS native login / startup getState failed / partial state: both fields non-boolean: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: both fields non-boolean: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: both fields non-boolean: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: both fields non-boolean: login button restored
+PASS native login / startup getState failed / partial state: getState returns null: recovery entry visible
+PASS native login / startup getState failed / partial state: getState returns null: error says state unconfirmed and points at cleanup button
+PASS native login / startup getState failed / partial state: getState returns null: not interpreted as cleanup success
+PASS native login / startup getState failed / partial state: getState returns null: still on login form (fail-closed)
+PASS native login / startup getState failed / partial state: getState returns null: login button restored
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): recovery entry visible
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): not interpreted as cleanup success
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): still on login form (fail-closed)
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): login button restored
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): recovery entry visible
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): not interpreted as cleanup success
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): still on login form (fail-closed)
+PASS native login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): login button restored
+PASS native login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): recovery entry visible
+PASS native login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): not interpreted as cleanup success
+PASS native login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): still on login form (fail-closed)
+PASS native login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): login button restored
+PASS native login / startup state clean / partial state: missing both fields: recovery entry visible
+PASS native login / startup state clean / partial state: missing both fields: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: missing both fields: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: missing both fields: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: missing both fields: login button restored
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is string "false": recovery entry visible
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is string "false": error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is string "false": not interpreted as cleanup success
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is string "false": still on login form (fail-closed)
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is string "false": login button restored
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is null: recovery entry visible
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is null: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is null: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is null: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is null: login button restored
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is 0: recovery entry visible
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is 0: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is 0: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is 0: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: persistenceUnconfirmed is 0: login button restored
+PASS native login / startup state clean / partial state: jwLogoutPending is string "false": recovery entry visible
+PASS native login / startup state clean / partial state: jwLogoutPending is string "false": error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: jwLogoutPending is string "false": not interpreted as cleanup success
+PASS native login / startup state clean / partial state: jwLogoutPending is string "false": still on login form (fail-closed)
+PASS native login / startup state clean / partial state: jwLogoutPending is string "false": login button restored
+PASS native login / startup state clean / partial state: jwLogoutPending is null: recovery entry visible
+PASS native login / startup state clean / partial state: jwLogoutPending is null: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: jwLogoutPending is null: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: jwLogoutPending is null: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: jwLogoutPending is null: login button restored
+PASS native login / startup state clean / partial state: both fields non-boolean: recovery entry visible
+PASS native login / startup state clean / partial state: both fields non-boolean: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: both fields non-boolean: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: both fields non-boolean: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: both fields non-boolean: login button restored
+PASS native login / startup state clean / partial state: getState returns null: recovery entry visible
+PASS native login / startup state clean / partial state: getState returns null: error says state unconfirmed and points at cleanup button
+PASS native login / startup state clean / partial state: getState returns null: not interpreted as cleanup success
+PASS native login / startup state clean / partial state: getState returns null: still on login form (fail-closed)
+PASS native login / startup state clean / partial state: getState returns null: login button restored
+PASS native login / re-read clean boolean state: recovery entry hidden by existing rule
+PASS native login / re-read clean boolean state: still on login form
+PASS native login / native clean + jwLocal + JS jw_logout_pending intent: JS logout intent still present
+PASS native login / native clean + jwLocal + JS jw_logout_pending intent: recovery entry visible (existing rule)
+FAIL native login / native clean + jwLocal + JS jw_logout_pending intent: error points at 「退出并清理旧凭证」 and does not suggest retrying login  -- error=登录未成功：旧凭证清理未确认，请重新尝试登录
+PASS native login / native clean + jwLocal + JS jw_logout_pending intent: still on login form (fail-closed)
+PASS native login / native clean + jwLocal + JS jw_logout_pending intent: login button restored
+PASS native login / native clean + jwLocal, no JS intent: recovery entry hidden
+PASS native login / native clean + jwLocal, no JS intent: retry-login message kept
+PASS native login / ordinary failure (密码错误): recovery entry not shown
+PASS native login / ordinary failure (密码错误): original error text unchanged
+PASS native login / ordinary failure (密码错误): login button restored
+PASS native login / ordinary failure (网络连接失败): recovery entry not shown
+PASS native login / ordinary failure (网络连接失败): original error text unchanged
+PASS native login / ordinary failure (网络连接失败): login button restored
+PASS native login / ordinary failure (需要验证码): recovery entry not shown
+PASS native login / ordinary failure (需要验证码): original error text unchanged
+PASS native login / ordinary failure (需要验证码): login button restored
+PASS native login / recovery: cleanup called native jwLogout
+PASS native login / recovery: entry hidden and error cleared after successful cleanup
+PASS native login / recovery: shown after rejection, then login succeeds after cleanup
+PASS web login / native pending: setup, recovery entry hidden before login (startup getState failed)
+PASS web login / native pending: rejected login re-reads native getState
+PASS web login / native pending: recovery entry visible right after rejection
+PASS web login / native pending: error points at 「退出并清理旧凭证」
+PASS web login / native pending: still on login form (gate not bypassed)
+PASS web login / persistenceUnconfirmed: setup, recovery entry hidden before login (startup getState failed)
+PASS web login / persistenceUnconfirmed: rejected login re-reads native getState
+PASS web login / persistenceUnconfirmed: recovery entry visible right after rejection
+PASS web login / persistenceUnconfirmed: error points at 「退出并清理旧凭证」
+PASS web login / persistenceUnconfirmed: still on login form (gate not bypassed)
+PASS web login / getState fails: recovery entry visible
+PASS web login / getState fails: error says state unconfirmed and points at cleanup button
+PASS web login / getState fails: does not claim cleanup confirmed/succeeded
+PASS web login / getState fails: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): recovery entry visible
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): recovery entry visible
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): recovery entry visible
+PASS web login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: missing both fields: recovery entry visible
+PASS web login / startup getState failed / partial state: missing both fields: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: missing both fields: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: missing both fields: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is string "false": recovery entry visible
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is string "false": error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is string "false": not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is string "false": still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is null: recovery entry visible
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is null: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is null: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is null: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is 0: recovery entry visible
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is 0: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is 0: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: persistenceUnconfirmed is 0: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: jwLogoutPending is string "false": recovery entry visible
+PASS web login / startup getState failed / partial state: jwLogoutPending is string "false": error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: jwLogoutPending is string "false": not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: jwLogoutPending is string "false": still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: jwLogoutPending is null: recovery entry visible
+PASS web login / startup getState failed / partial state: jwLogoutPending is null: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: jwLogoutPending is null: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: jwLogoutPending is null: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: both fields non-boolean: recovery entry visible
+PASS web login / startup getState failed / partial state: both fields non-boolean: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: both fields non-boolean: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: both fields non-boolean: still on login form (fail-closed)
+PASS web login / startup getState failed / partial state: getState returns null: recovery entry visible
+PASS web login / startup getState failed / partial state: getState returns null: error says state unconfirmed and points at cleanup button
+PASS web login / startup getState failed / partial state: getState returns null: not interpreted as cleanup success
+PASS web login / startup getState failed / partial state: getState returns null: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): recovery entry visible
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): not interpreted as cleanup success
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=false): still on login form (fail-closed)
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): recovery entry visible
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): not interpreted as cleanup success
+PASS web login / startup state clean / partial state: missing persistenceUnconfirmed (jwLogoutPending=true): still on login form (fail-closed)
+PASS web login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): recovery entry visible
+PASS web login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): not interpreted as cleanup success
+PASS web login / startup state clean / partial state: missing jwLogoutPending (persistenceUnconfirmed=false): still on login form (fail-closed)
+PASS web login / startup state clean / partial state: missing both fields: recovery entry visible
+PASS web login / startup state clean / partial state: missing both fields: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: missing both fields: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: missing both fields: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is string "false": recovery entry visible
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is string "false": error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is string "false": not interpreted as cleanup success
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is string "false": still on login form (fail-closed)
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is null: recovery entry visible
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is null: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is null: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is null: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is 0: recovery entry visible
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is 0: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is 0: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: persistenceUnconfirmed is 0: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: jwLogoutPending is string "false": recovery entry visible
+PASS web login / startup state clean / partial state: jwLogoutPending is string "false": error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: jwLogoutPending is string "false": not interpreted as cleanup success
+PASS web login / startup state clean / partial state: jwLogoutPending is string "false": still on login form (fail-closed)
+PASS web login / startup state clean / partial state: jwLogoutPending is null: recovery entry visible
+PASS web login / startup state clean / partial state: jwLogoutPending is null: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: jwLogoutPending is null: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: jwLogoutPending is null: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: both fields non-boolean: recovery entry visible
+PASS web login / startup state clean / partial state: both fields non-boolean: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: both fields non-boolean: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: both fields non-boolean: still on login form (fail-closed)
+PASS web login / startup state clean / partial state: getState returns null: recovery entry visible
+PASS web login / startup state clean / partial state: getState returns null: error says state unconfirmed and points at cleanup button
+PASS web login / startup state clean / partial state: getState returns null: not interpreted as cleanup success
+PASS web login / startup state clean / partial state: getState returns null: still on login form (fail-closed)
+PASS web login / re-read clean boolean state: recovery entry hidden by existing rule
+PASS web login / re-read clean boolean state: still on login form
+PASS web login / native clean + jwLocal + JS jw_logout_pending intent: JS logout intent still present
+PASS web login / native clean + jwLocal + JS jw_logout_pending intent: recovery entry visible (existing rule)
+FAIL web login / native clean + jwLocal + JS jw_logout_pending intent: error points at 「退出并清理旧凭证」 and does not suggest retrying login  -- error=登录未成功：旧凭证清理未确认，请重新尝试登录
+PASS web login / native clean + jwLocal + JS jw_logout_pending intent: still on login form (fail-closed)
+PASS web login / native clean + jwLocal, no JS intent: recovery entry hidden
+PASS web login / native clean + jwLocal, no JS intent: retry-login message kept
+PASS web login / ordinary failure (密码错误): recovery entry not shown
+PASS web login / ordinary failure (密码错误): original error text unchanged
+PASS web login / ordinary failure (网络连接失败): recovery entry not shown
+PASS web login / ordinary failure (网络连接失败): original error text unchanged
+PASS web login / ordinary failure (需要验证码): recovery entry not shown
+PASS web login / ordinary failure (需要验证码): original error text unchanged
+PASS web login / recovery: cleanup called native jwLogout
+PASS web login / recovery: entry hidden and error cleared after successful cleanup
+PASS web login / recovery: shown after rejection, then login succeeds after cleanup
+PASS native login: button disabled while in flight
+INFO native login: jwLogin calls after two direct listener invocations = 2 (calls=getState,jwLogin,jwLogin,getState,getState)
+jw-login-recover-ui: 266 pass, 2 fail
+EXIT=1

@@ -1,0 +1,5 @@
+# node tests/a5-race-test.js at 38900226e07d074f026e14fe130e45a31c162b2c
+A logout-then-login cred = B (expect B)
+B login-then-logout cred = null (expect null, user logged out after)
+race test pass
+EXIT=0
