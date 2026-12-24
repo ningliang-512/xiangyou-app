@@ -1,0 +1,209 @@
+### R2-01 baseline, unmodified revised probe
+r2-01-baseline EXIT=0
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=true
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### R2-02 regression target 0df536d
+r2-02-regression-target-0df536d EXIT=1
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=true
+    结论：regression 门禁未通过（阻断失败 3 / 测试 ["P3-a","P3-b"]），退出码 1
+----
+### R2-03 previous forced-pass negative: P3-a and P3-b assertions pass, no throw
+r2-03-neg-baseline-p3a-p3b-forced-pass EXIT=1
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 12；阻断失败断言数 failures(blocking) = 0；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = []；�
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-a(指定缺陷断言未失败=[\"P3-a-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\"])","P3-b(指定缺陷断言未失败=[\"P3-b-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\",\"P3-b-3 首页不显示 A 的余额/房间\"])"]；意外�
+----
+### R2-04 required case 1: P3-a and P3-b assertions all pass, then throw (count 86+2=88)
+r2-04-neg-pass-then-throw-both EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 88；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = false；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+      P3-a [blocking]: FAIL -> 测试执行异常
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：断言数量不一致（executed=88 planned=86），退出码 1
+----
+r2-04-prev-d23ebf9-pass-then-throw-both EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 88；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = false；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      P3-a [blocking]: FAIL -> 测试执行异常
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：断言数量不一致（executed=88 planned=86），退出码 1
+----
+### R2-05 case 1 equal-count variant: pass then throw, drop -4 in each, count stays 86
+r2-05-neg-pass-then-throw-both-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+      P3-a [blocking]: FAIL -> 测试执行异常
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-a(测试执行异常，指定缺陷断言未失败=[\"P3-a-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\"])","P3-b(测试执行异常，指定缺陷断言未失败=[\"P3-b-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\",\"P3-b-3 首页不
+----
+r2-05-prev-d23ebf9-pass-then-throw-both-count86 EXIT=0
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      P3-a [blocking]: FAIL -> 测试执行异常
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### R2-06 only P3-a pass then throw, count 86 (drop P3-a -4)
+r2-06-neg-p3a-only-pass-then-throw-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-b"]；已知缺陷未复现 = ["P3-a"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=true
+      P3-a [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-a(测试执行异常，指定缺陷断言未失败=[\"P3-a-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\"])"]；意外阻断失败=[]，退出码 1
+----
+r2-06-prev-d23ebf9-p3a-only-pass-then-throw-count86 EXIT=0
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      P3-a [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### R2-07 only P3-b pass then throw, count 86 (drop P3-b -4)
+r2-07-neg-p3b-only-pass-then-throw-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a"]；已知缺陷未复现 = ["P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-b(测试执行异常，指定缺陷断言未失败=[\"P3-b-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\",\"P3-b-3 首页不显示 A 的余额/房间\"])"]；意外阻断失败=[]，退出码 1
+----
+r2-07-prev-d23ebf9-p3b-only-pass-then-throw-count86 EXIT=0
+    B5-GATE probe source = default repo file
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### R2-08 designated assertions fail AND exception afterwards, both, count 88
+r2-08-neg-designated-fail-then-throw-both EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 88；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = false；原始失败断言数 failures(raw) = 17；阻断失败断言数 failures(blocking) = 5；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=false；未复现原因=测试执行异常
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=false；未复现原因=测试执行异常
+      P3-a [blocking]: FAIL -> P3-a-1 不得建立可展示归属：sdSess.owner===""；测试执行异常
+      P3-b [blocking]: FAIL -> P3-b-1 不得建立可展示归属：sdSess.owner===""；P3-b-3 首页不显示 A 的余额/房间；测试执行异常
+    结论：断言数量不一致（executed=88 planned=86），退出码 1
+----
+### R2-09 designated assertions fail AND exception afterwards, both, count 86
+r2-09-neg-designated-fail-then-throw-both-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 17；阻断失败断言数 failures(blocking) = 5；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=false；未复现原因=测试执行异常
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=false；未复现原因=测试执行异常
+      P3-a [blocking]: FAIL -> P3-a-1 不得建立可展示归属：sdSess.owner===""；测试执行异常
+      P3-b [blocking]: FAIL -> P3-b-1 不得建立可展示归属：sdSess.owner===""；P3-b-3 首页不显示 A 的余额/房间；测试执行异常
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-a(测试执行异常)","P3-b(测试执行异常)"]；意外阻断失败=[]，退出码 1
+----
+r2-09-prev-d23ebf9-designated-fail-then-throw-both-count86 EXIT=0
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 17；阻断失败断言数 failures(blocking) = 5；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+      P3-a [blocking]: FAIL -> P3-a-1 不得建立可展示归属：sdSess.owner===""；测试执行异常
+      P3-b [blocking]: FAIL -> P3-b-1 不得建立可展示归属：sdSess.owner===""；P3-b-3 首页不显示 A 的余额/房间；测试执行异常
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### R2-10 designated fail AND exception afterwards, only P3-b, count 86
+r2-10-neg-designated-fail-then-throw-p3b-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 16；阻断失败断言数 failures(blocking) = 4；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a"]；已知缺陷未复现 = ["P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=false；未复现原因=测试执行异常
+      P3-b [blocking]: FAIL -> P3-b-1 不得建立可展示归属：sdSess.owner===""；P3-b-3 首页不显示 A 的余额/房间；测试执行异常
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-b(测试执行异常)"]；意外阻断失败=[]，退出码 1
+----
+### R2-11 P3-b only one designated assertion fails (P3-b-3 forced pass), no exception
+r2-11-neg-p3b-3-forced-pass EXIT=1
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a"]；已知缺陷未复现 = ["P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=false；未复现原因=指定缺陷断言未失败=["P3-b-3 首页不显示 A 的余额/房间"]
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-b(指定缺陷断言未失败=[\"P3-b-3 首页不显示 A 的余额/房间\"])"]；意外阻断失败=[]，退出码 1
+----
+### R2-12 P3-b only one designated assertion fails (P3-b-1 forced pass), no exception
+r2-12-neg-p3b-1-forced-pass EXIT=1
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-a"]；已知缺陷未复现 = ["P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；复现=true
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-3 首页不显示 A 的余额/房间"]；复现=false；未复现原因=指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\""]
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-b(指定缺陷断言未失败=[\"P3-b-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\"])"]；意外阻断失败=[]，退出码 1
+----
+### R2-13 regression: P3-a/P3-b pass then throw, count 86 — exception must stay blocking
+r2-13-regression-pass-then-throw-both-count86 EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a 测试执行异常: Error: THROWAWAY injected exception after all assertions
+      FAIL P3-b 测试执行异常: Error: THROWAWAY injected exception after all assertions
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=true；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=true；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=测试执行异常，指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+      P3-a [blocking]: FAIL -> 测试执行异常
+      P3-b [blocking]: FAIL -> 测试执行异常
+    结论：regression 门禁未通过（阻断失败 2 / 测试 ["P3-a","P3-b"]），退出码 1
+----
+### R2-14 regression: P3-a/P3-b forced pass, no throw (control)
+r2-14-regression-forced-pass-control EXIT=0
+    B5-GATE probe source = default repo file
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 12；阻断失败断言数 failures(blocking) = 0；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = []；�
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=[]；复现=false；未复现原因=指定缺陷断言未失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]
+    结论：regression 门禁转绿（阻断项全过）；纵深防御失败=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1
+----
+### R2-15 prefix-accident guard: designated P3-a-1 fails but only under a renamed name
+r2-15-neg-p3a-1-renamed EXIT=1
+    B5-GATE probe source = default repo file
+      FAIL P3-a-1 不得建立可展示归属：sdSess.owner==="" THROWAWAY-RENAMED  -- owner="A"  [blocking]
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"
+    已知基线阻断缺陷复现 = ["P3-b"]；已知缺陷未复现 = ["P3-a"]；意外阻断失败 = []
+      已知缺陷 P3-a：完成=true；测试执行异常=false；指定缺陷断言=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]；其中已失败=[]；复现=false；未复现原因=指定缺陷断言未失败=["P3-a-1 不得建立可展示归属：sdSess.owner===\"\""]
+      已知缺陷 P3-b：完成=true；测试执行异常=false；指定缺陷断言=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；其中已失败=["P3-b-1 不得建立可展示归属：sdSess.owner===\"\"","P3-b-3 首页不显示 A 的余额/房间"]；复现=true
+      P3-a [blocking]: FAIL -> P3-a-1 不得建立可展示归属：sdSess.owner==="" THROWAWAY-RENAMED
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=["P3-a(指定缺陷断言未失败=[\"P3-a-1 不得建立可展示归属：sdSess.owner===\\\"\\\"\"])"]；意外阻断失败=[]，退出码 1
+----

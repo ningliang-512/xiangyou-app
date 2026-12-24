@@ -1,0 +1,97 @@
+diff --git a/tests/b5-probes-p1-p4.js b/tests/b5-probes-p1-p4.js
+index f365ad4..5ed0a77 100755
+--- a/tests/b5-probes-p1-p4.js
++++ b/tests/b5-probes-p1-p4.js
+@@ -2,7 +2,7 @@
+ // Claude P1-P4 probe v4 + B5 dual-mode gate
+ // baseline 0df536d29b4ef9a02fff869fdbc8f0711f3be737 blob c06571598275203bbc996416094202454e70d5a8
+ // P1 fail-closed; P2-b late success defense; P3-b blocking; P4 defense+UNVERIFIED; fix P2b-4; drop P3-b-5; no sdLoginOp dump
+-// baseline exit: 0=forensics done AND known P3-a/P3-b both completed and reproduced AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra
++// baseline exit: 0=forensics done AND known P3-a/P3-b both completed with their designated defect assertions failed and no test execution exception AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra
+ // regression exit: 0=all blocking pass; 1=blocking fail/assert mismatch; 2=infra; defense/low-pri do not block green
+ 'use strict';
+ const fs = require('fs'), vm = require('vm'), crypto = require('crypto'), path = require('path');
+@@ -58,12 +58,23 @@ const TEST_CLASS = {
+   'X2': 'pass-expected',
+ };
+ const KNOWN_BASELINE_BLOCKING_TESTS = new Set(['P3-a', 'P3-b']);
++// B5-1 (round 2): designated defect assertions, matched by exact full name.
++// A known baseline defect counts as reproduced only if its test completed, the test had no
++// execution exception, and EVERY designated assertion below actually failed.
++// P3-a: baseline fails only P3-a-1. P3-b: baseline fails both P3-b-1 and P3-b-3, so both are required.
++// '测试执行异常' (runTest catch) is never a designated assertion and never counts as reproduction.
++const TEST_EXECUTION_EXCEPTION = '测试执行异常';
++const KNOWN_BASELINE_DEFECT_ASSERTIONS = {
++  'P3-a': ['P3-a-1 不得建立可展示归属：sdSess.owner===""'],
++  'P3-b': ['P3-b-1 不得建立可展示归属：sdSess.owner===""', 'P3-b-3 首页不显示 A 的余额/房间'],
++};
+ const PLANNED_ASSERTIONS_LOCKED = 86;
+ 
+ let failures = 0, blockingFailures = 0, productGaps = 0, executedAssertions = 0, done = false;
+ const completedTests = [];
+ const failedByTest = {};
+ const gapByTest = {};
++const exceptionByTest = {};
+ process.exitCode = 1;
+ 
+ const watchdog = setTimeout(() => {
+@@ -343,7 +354,7 @@ async function runTest(id, title, fn) {
+   console.log('\n===== ' + id + ' [' + (TEST_CLASS[id] || '?') + ']: ' + title + ' =====');
+   const before = failures;
+   try { await fn(); }
+-  catch (e) { executedAssertions++; failures++; blockingFailures++; (failedByTest[id] ||= []).push('测试执行异常'); console.log('  FAIL ' + id + ' 测试执行异常: ' + (e && e.stack || e)); }
++  catch (e) { executedAssertions++; failures++; blockingFailures++; (failedByTest[id] ||= []).push(TEST_EXECUTION_EXCEPTION); exceptionByTest[id] = true; console.log('  FAIL ' + id + ' 测试执行异常: ' + (e && e.stack || e)); }
+   completedTests.push(id);
+   console.log('----- ' + id + ' 结果: ' + (failures === before ? 'PASS' : 'FAIL（本测试新增 raw 失败 ' + (failures - before) + '）') + ' -----');
+ }
+@@ -675,9 +686,25 @@ async function jwReachableFormWithCacheA() {
+   const lowPriFailTests = PLANNED_TESTS.filter(t => TEST_CLASS[t] === 'low-priority' && failedByTest[t]);
+   const blockingFailTests = PLANNED_TESTS.filter(t => (TEST_CLASS[t] === 'blocking' || TEST_CLASS[t] === 'pass-expected') && failedByTest[t]);
+   const unexpectedBlocking = blockingFailTests.filter(t => !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
+-  const knownBlockingReproduced = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => failedByTest[t]);
+-  // B5-1: a known baseline defect is "missing" if its test did not complete OR completed without failing.
+-  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !completedTests.includes(t) || !failedByTest[t]);
++  // B5-1 (round 2): do not use failedByTest alone. Reproduced = completed AND no execution exception
++  // AND every designated defect assertion failed (exact name match).
++  const knownDefectStatus = {};
++  for (const t of KNOWN_BASELINE_BLOCKING_TESTS) {
++    const designated = KNOWN_BASELINE_DEFECT_ASSERTIONS[t] || [];
++    const failedNames = new Set(failedByTest[t] || []);
++    const designatedFailed = designated.filter(n => failedNames.has(n));
++    const designatedNotFailed = designated.filter(n => !failedNames.has(n));
++    const completed = completedTests.includes(t);
++    const hadException = !!exceptionByTest[t];
++    const reasons = [];
++    if (!completed) reasons.push('未完成');
++    if (hadException) reasons.push('测试执行异常');
++    if (designated.length === 0) reasons.push('未登记指定缺陷断言');
++    if (designatedNotFailed.length) reasons.push('指定缺陷断言未失败=' + JSON.stringify(designatedNotFailed));
++    knownDefectStatus[t] = { completed, hadException, designated, designatedFailed, reproduced: reasons.length === 0, reasons };
++  }
++  const knownBlockingReproduced = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => knownDefectStatus[t].reproduced);
++  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !knownDefectStatus[t].reproduced);
+   // B5-2: expected assertion count comes only from the committed constant; no environment override.
+   const plannedAssert = PLANNED_ASSERTIONS_LOCKED;
+   const assertCountOk = executedAssertions === plannedAssert;
+@@ -696,6 +723,12 @@ async function jwReachableFormWithCacheA() {
+   console.log('已知基线阻断缺陷复现 = ' + JSON.stringify(knownBlockingReproduced) +
+     '；已知缺陷未复现 = ' + JSON.stringify(knownBlockingMissing) +
+     '；意外阻断失败 = ' + JSON.stringify(unexpectedBlocking));
++  for (const t of KNOWN_BASELINE_BLOCKING_TESTS) {
++    const s = knownDefectStatus[t];
++    console.log('  已知缺陷 ' + t + '：完成=' + s.completed + '；测试执行异常=' + s.hadException +
++      '；指定缺陷断言=' + JSON.stringify(s.designated) + '；其中已失败=' + JSON.stringify(s.designatedFailed) +
++      '；复现=' + s.reproduced + (s.reasons.length ? '；未复现原因=' + s.reasons.join('，') : ''));
++  }
+   for (const t of PLANNED_TESTS) {
+     const cls = TEST_CLASS[t];
+     console.log('  ' + t + ' [' + cls + ']: ' + (!completedTests.includes(t) ? 'NOT RUN' : (failedByTest[t] ? 'FAIL -> ' + failedByTest[t].join('；') : 'PASS')) +
+@@ -711,7 +744,7 @@ async function jwReachableFormWithCacheA() {
+     const passExpectedFails = blockingFailTests.filter(t => TEST_CLASS[t] === 'pass-expected');
+     const realUnexpected = unexpectedBlocking.filter(t => TEST_CLASS[t] === 'blocking' && !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
+     if (knownBlockingMissing.length !== 0) {
+-      console.log('结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成或未失败）=' + JSON.stringify(knownBlockingMissing) +
++      console.log('结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成 / 测试执行异常 / 指定缺陷断言未失败）=' + JSON.stringify(knownBlockingMissing.map(t => t + '(' + knownDefectStatus[t].reasons.join('，') + ')')) +
+         '；意外阻断失败=' + JSON.stringify(realUnexpected.concat(passExpectedFails)) + '，退出码 1');
+       process.exitCode = 1;
+     } else if (realUnexpected.length === 0 && passExpectedFails.length === 0) {

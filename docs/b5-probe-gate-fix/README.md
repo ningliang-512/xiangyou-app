@@ -1,7 +1,9 @@
 # B5 门禁三项审查问题修正（B5-1 / B5-2 / B5-3）
 
 本目录是新的审查材料，只含测试与文档。旧交付 `docs/b5-probe-gate-4e054d1/` 原样保留，未改写。
-不得据此合并到 `main`。本轮没有修改 `index.html`、任何 Kotlin 文件或 A5 冻结范围，没有推送。
+不得据此合并到 `main`。本轮没有修改 `index.html`、任何 Kotlin 文件或 A5 冻结范围。
+
+推送状态更正：本节原文写的是“没有推送”，但 `7cdd964` 与随后的文档提交 `d23ebf984d79211761de9fabe8b17c6dce786723` 之后已发布到远端分支 `test/b5-probe-gate-0df536d`，独立复审读取的就是远端 `d23ebf9`。
 
 ## 提交关系
 
@@ -93,4 +95,81 @@ NODE_PATH=<linkedom>/node_modules node tests/b5-gate.js --mode=regression --targ
 - 生产代码、`index.html`、Kotlin、A5 冻结文件未改。
 - P3-a、P3-b 仍是待生产修复的阻断缺陷；回归门禁在 `0df536d` 上按预期不转绿。
 - P4 的限制沿用上一轮：真实用户切号路径未验证，P4-d 是函数层测试。
-- 未推送。
+- 推送状态更正：原文“未推送”已过时；上一轮的 `7cdd964` 和 `d23ebf9` 已在远端分支 `test/b5-probe-gate-0df536d` 上。
+
+---
+
+# 第二轮：B5-1 区分“指定缺陷断言失败”与“测试执行异常”
+
+独立复审接受了 B5-2、B5-3，B5-1 主体修复也成立，但指出一个边界：`failedByTest[t]` 只表示该测试记录过失败，而 `runTest()` 的 `catch` 会把 `测试执行异常` 写进 `failedByTest`。如果 P3-a 或 P3-b 的预期缺陷断言全部通过、测试函数随后抛异常，异常会被当成“已知缺陷复现”。
+
+## 提交关系
+
+- 本轮代码提交：`20c2ade9c63fb8d78420df8b15306af008396b56`
+- 父提交：`d23ebf984d79211761de9fabe8b17c6dce786723`
+- 本轮代码提交只修改 `tests/b5-probes-p1-p4.js`（+39/−6）。`tests/b5-gate.js` 未改。
+- 本目录下本轮新增：`diff-d23ebf9-to-probe-fix.diff`、`negative-r2.sh`、`logs-r2/`，并修改本 README。
+- 本节随 `20c2ade` 之后的文档提交加入。该文档提交在本地生成时尚未推送；是否已发布以远端分支顶端为准。
+
+## 指定缺陷断言规则
+
+按 `logs/01-baseline-mode.out.txt` 的基线结果登记，按完整名称精确匹配（`Set.has`，不做前缀匹配）：
+
+- P3-a：`P3-a-1 不得建立可展示归属：sdSess.owner===""`
+- P3-b：`P3-b-1 不得建立可展示归属：sdSess.owner===""` 和 `P3-b-3 首页不显示 A 的余额/房间`
+
+P3-b 要求两条指定断言都失败。理由：基线上 P3-b 稳定地同时出现这两条失败，它们分别对应“建立了可展示归属”和“首页显示 A 的余额”两个可观察的缺陷表现；只要求其中一条会把“另一条表现已经消失”的部分变化也算作完整复现。要求两条更严格，只会让基线更难退出 0。
+
+一个已知缺陷算“复现”，必须同时满足：
+
+1. 该测试已完成（在 `completedTests` 中）；
+2. 该测试没有执行异常（`runTest()` 的 `catch` 现在额外记录 `exceptionByTest[id] = true`）；
+3. 它的每一条指定缺陷断言都实际失败。
+
+`测试执行异常` 永远不算指定缺陷断言，也不算预期缺陷复现。不再仅凭 `failedByTest` 判断。
+
+其他断言失败沿用原有阻断规则：回归模式仍按 `blockingFailures` / `blockingFailTests` 判定，执行异常仍计入 `blockingFailures` 和 `failedByTest`，所以回归模式不会因此变宽松。基线模式中意外阻断失败仍然退出 1。
+
+汇总部分新增每个已知缺陷的明细行：完成、测试执行异常、指定缺陷断言、其中已失败、复现、未复现原因。
+
+## 断言数与异常的关系
+
+`runTest()` 的 `catch` 会执行 `executedAssertions++`。因此，如果某测试的全部断言都已执行、之后才抛异常，断言数会变成 87（两个测试都抛则为 88），86 条断言门禁本身就会拦截。要构造“断言数仍为 86”的异常场景，必须在丢弃副本里同时少执行一条断言来抵消这个 +1。本轮做法：在对应的 P3-a / P3-b 中跳过非指定断言 `*-4 未以旧账号发起自动刷新`，每个抛异常的测试少一条。这是丢弃副本的变异，未提交。
+
+## 本轮实测结果（Node v24.24.0，本地实际运行）
+
+基线模式在 `0df536d` 的独立工作树中运行，复制本轮修正后的两个测试文件进去。所有变异都在该工作树的丢弃副本上，未提交。脚本：`negative-r2.sh`。汇总：`logs-r2/r2-exit-codes.txt`。
+
+| # | 检查 | 模式 | 断言数 | 退出码 | 日志 |
+|---|---|---|---|---|---|
+| R2-01 | 必需情况 2：未修改的修正后探针，P3-a、P3-b 指定缺陷断言实际失败，测试正常完成 | baseline | 86 | **0** | `logs-r2/r2-01-baseline.out.txt` |
+| R2-02 | 回归门禁，target=`0df536d…` | regression | 86 | **1** | `logs-r2/r2-02-regression-target-0df536d.out.txt` |
+| R2-03 | 上一轮负向：P3-a、P3-b 断言强制通过，不抛异常 | baseline | 86 | **1** | `logs-r2/r2-03-neg-baseline-p3a-p3b-forced-pass.out.txt` |
+| R2-04 | 必需情况 1：P3-a、P3-b 断言全部通过，随后抛异常 | baseline | 88 | **1**（断言数不一致） | `logs-r2/r2-04-neg-pass-then-throw-both.out.txt` |
+| R2-04-prev | 同一变异，`d23ebf9` 探针 | baseline | 88 | 1（断言数不一致） | `logs-r2/r2-04-prev-d23ebf9-pass-then-throw-both.out.txt` |
+| R2-05 | 情况 1 等断言数变体：两者通过后抛异常，各跳过 `-4` | baseline | 86 | **1**（未复现原因：测试执行异常） | `logs-r2/r2-05-neg-pass-then-throw-both-count86.out.txt` |
+| R2-05-prev | 同一变异，`d23ebf9` 探针 | baseline | 86 | **0（上一轮的假通过）** | `logs-r2/r2-05-prev-d23ebf9-pass-then-throw-both-count86.out.txt` |
+| R2-06 | 只有 P3-a 通过后抛异常，跳过 P3-a `-4` | baseline | 86 | **1** | `logs-r2/r2-06-neg-p3a-only-pass-then-throw-count86.out.txt` |
+| R2-06-prev | 同一变异，`d23ebf9` 探针 | baseline | 86 | **0** | `logs-r2/r2-06-prev-d23ebf9-p3a-only-pass-then-throw-count86.out.txt` |
+| R2-07 | 只有 P3-b 通过后抛异常，跳过 P3-b `-4` | baseline | 86 | **1** | `logs-r2/r2-07-neg-p3b-only-pass-then-throw-count86.out.txt` |
+| R2-07-prev | 同一变异，`d23ebf9` 探针 | baseline | 86 | **0** | `logs-r2/r2-07-prev-d23ebf9-p3b-only-pass-then-throw-count86.out.txt` |
+| R2-08 | 指定缺陷断言失败，随后抛异常，两者 | baseline | 88 | **1**（断言数不一致） | `logs-r2/r2-08-neg-designated-fail-then-throw-both.out.txt` |
+| R2-09 | 指定缺陷断言失败，随后抛异常，两者，各跳过 `-4` | baseline | 86 | **1**（未复现原因：测试执行异常） | `logs-r2/r2-09-neg-designated-fail-then-throw-both-count86.out.txt` |
+| R2-09-prev | 同一变异，`d23ebf9` 探针 | baseline | 86 | **0** | `logs-r2/r2-09-prev-d23ebf9-designated-fail-then-throw-both-count86.out.txt` |
+| R2-10 | 指定缺陷断言失败，随后抛异常，只有 P3-b，跳过 P3-b `-4` | baseline | 86 | **1** | `logs-r2/r2-10-neg-designated-fail-then-throw-p3b-count86.out.txt` |
+| R2-11 | P3-b-3 强制通过，P3-b-1 仍失败 | baseline | 86 | **1** | `logs-r2/r2-11-neg-p3b-3-forced-pass.out.txt` |
+| R2-12 | P3-b-1 强制通过，P3-b-3 仍失败 | baseline | 86 | **1** | `logs-r2/r2-12-neg-p3b-1-forced-pass.out.txt` |
+| R2-13 | 回归：P3-a、P3-b 通过后抛异常，断言数 86 | regression | 86 | **1**（阻断失败 2，异常仍阻断） | `logs-r2/r2-13-regression-pass-then-throw-both-count86.out.txt` |
+| R2-14 | 回归对照：P3-a、P3-b 强制通过，不抛异常 | regression | 86 | 0 | `logs-r2/r2-14-regression-forced-pass-control.out.txt` |
+| R2-15 | P3-a-1 失败但名称被改（加后缀），验证精确匹配 | baseline | 86 | **1** | `logs-r2/r2-15-neg-p3a-1-renamed.out.txt` |
+
+两种必需情况的区分：R2-01 中指定缺陷断言失败且无异常，退出 0；R2-05 中指定缺陷断言通过、只有异常，断言数同为 86，退出 1。
+
+R2-14 只是对照：它说明在丢弃副本里让 P3-a、P3-b 通过时回归模式会转绿；加上异常后（R2-13）回归模式仍退出 1，说明执行异常在回归模式中仍是阻断。
+
+## 限制
+
+- 仍是模拟桥测试，不是双真实账号、真实 WebView、真实网络或真机验证。
+- 负向场景来自丢弃探针副本的注入，不代表生产代码会出现这些异常。
+- 指定断言名单固定在探针代码中；若将来断言改名，基线会因“指定缺陷断言未失败”退出 1，需要同步审查名单。
+- 未合并，未开始生产修复，`main` 未动。
