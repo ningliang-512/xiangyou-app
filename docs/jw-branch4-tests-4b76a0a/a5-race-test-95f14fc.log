@@ -1,0 +1,7 @@
+=== AFTER 95f14fc679b6c7b3d27f54b78c6435126c5475f0 ===
+
+===== node tests/a5-race-test.js =====
+A logout-then-login cred = B (expect B)
+B login-then-logout cred = null (expect null, user logged out after)
+race test pass
+exit=0

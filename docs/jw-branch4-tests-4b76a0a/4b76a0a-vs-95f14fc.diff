@@ -1,0 +1,141 @@
+diff --git a/tests/b1-jw-web-login.js b/tests/b1-jw-web-login.js
+index 1747775..61c3213 100644
+--- a/tests/b1-jw-web-login.js
++++ b/tests/b1-jw-web-login.js
+@@ -55,8 +55,30 @@ function makeEnv(seed) {
+   const impl = {
+     secureGet: k => secure.get(k) || '', secureSet: (k, v) => secure.set(k, v), secureRemove: k => secure.delete(k), secureDel: k => secure.delete(k),
+     setWidgetData: s => widget.push(s),
+-    // Startup getState fails: the login form stays visible while A's cache is still on disk.
+-    getState: id => reply(id, { ok: false, error: 'state unavailable' }),
++    // Complete clean startup state: both native cleanup fields are boolean false, so the
++    // login hold is released and B1 can exercise web login. jwLocal/jwSessionReady stay false
++    // so the login form remains visible while A's cache is still on disk. A failed getState
++    // is UNKNOWN and keeps jwLoginHold, which blocks web login before the B1 assertions.
++    getState: id => reply(id, {
++      ok: true,
++      jwLogoutPending: false,
++      persistenceUnconfirmed: false,
++      jwLocal: false,
++      jwLoggedIn: false,
++      jwSessionReady: false,
++      jwUser: '',
++      jwAuthIdentity: null,
++      jwAuthEpoch: 'epoch-cleared',
++      shuidianLoggedIn: false,
++      shuidianUser: '',
++      sdAuthPending: false,
++      sdPersistenceUnconfirmed: false,
++      sdSessionReady: false,
++      sdLocal: false,
++      ywtbUser: '',
++      notifyGranted: false,
++      version: 'b1-test',
++    }),
+     jwWebLogin: id => reply(id, opt.loginFail ? { ok: false, error: '网页登录失败' } : { ok: true, unverified: true }),
+     jwLogin: id => reply(id, { ok: true }),
+     jwFetch: id => { calls.push('jwFetch'); answer(id, content()); },
+diff --git a/tests/jw-login-recover-ui.js b/tests/jw-login-recover-ui.js
+index 5a97404..a1396ef 100644
+--- a/tests/jw-login-recover-ui.js
++++ b/tests/jw-login-recover-ui.js
+@@ -66,6 +66,14 @@ function makeEnv(native, seed = {}) {
+       calls.push('jwConditionalLogout');
+       condCalls.push({ identity, epoch, stateAtCall: opt.state });
+       const planned = opt.conditional || 'cleared';
++      if (planned === 'match-current') {
++        const st = opt.state || {};
++        if (identity !== st.jwAuthIdentity || epoch !== st.jwAuthEpoch) {
++          return reply(id, { ok: false, result: 'state_changed' });
++        }
++        opt.state = cleanState;
++        return reply(id, { ok: true, result: 'cleared' });
++      }
+       if (planned === 'cleared') {
+         opt.state = cleanState;
+         return reply(id, { ok: true, result: 'cleared' });
+@@ -422,6 +430,84 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
+     await E.click('jw-recover-logout'); await E.tick();
+     await E.click('jw-recover-logout-current'); await E.tick();
+     ok('branch 4 option 2 without explicit confirm does not call conditional logout', E.conditionalCalls() === 0 && E.loginHeld());
++    ok('branch 4 cancel: jwConditionalLogout is not called', E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('branch 4 cancel: JS logout intent jw_logout_pending is not deleted', E.secure.has('jw_logout_pending'));
++    ok('branch 4 cancel: login hold remains', E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('branch 4 cancel: unconditional jwLogout is not called', E.logoutCalls() === 0, 'logout=' + E.logoutCalls());
++  }
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'state_changed' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    // Keep jwUser unchanged so the confirmation recheck still calls native jwConditionalLogout.
++    // Native then returns state_changed; JS must not fall back to unconditional jwLogout.
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 state_changed: does not fall back to unconditional jwLogout', E.logoutCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('branch 4 state_changed: JS logout intent is not deleted', E.secure.has('jw_logout_pending'));
++    ok('branch 4 state_changed: login hold remains', E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('branch 4 state_changed: conditional logout was attempted once', E.conditionalCalls() === 1, 'cond=' + E.conditionalCalls());
++  }
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'busy' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 busy: does not fall back to unconditional jwLogout', E.logoutCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('branch 4 busy: JS logout intent is not deleted', E.secure.has('jw_logout_pending'));
++    ok('branch 4 busy: login hold remains', E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('branch 4 busy: does not retry conditional cleanup', E.conditionalCalls() === 1, 'cond=' + E.conditionalCalls());
++  }
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'state_unknown' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 state_unknown: does not fall back to unconditional jwLogout', E.logoutCalls() === 0, 'calls=' + E.calls.join(','));
++    ok('branch 4 state_unknown: JS logout intent is not deleted', E.secure.has('jw_logout_pending'));
++    ok('branch 4 state_unknown: login hold remains', E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('branch 4 state_unknown: enters branch 1B without a second cleanup call', E.conditionalCalls() === 1 && /不会执行退出或清理/.test(E.err()), 'error=' + E.err() + ' calls=' + E.calls.join(','));
++  }
++  {
++    // Design 5.3 routes native_pending to rev5 branch 1A, the authoritative jwLogout path.
++    // Keep the existing N15 assertion. After a successful 1A cleanup, deleting the JS intent
++    // and releasing the hold are 1A success rules, not a mistaken fallback from the
++    // conditional rejection itself.
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'native_pending', logout: 'ok' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 native_pending: designed 1A path calls authoritative jwLogout once', E.logoutCalls() === 1 && E.conditionalCalls() === 1, 'calls=' + E.calls.join(','));
++    ok('branch 4 native_pending: 1A success deletes JS intent only after confirmed authoritative cleanup', !E.secure.has('jw_logout_pending'));
++    ok('branch 4 native_pending: 1A success releases hold after confirmed cleanup', !E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++  }
++  {
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'native_pending', logout: 'fail' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 native_pending then 1A jwLogout failure: JS logout intent is not deleted', E.secure.has('jw_logout_pending'));
++    ok('branch 4 native_pending then 1A jwLogout failure: login hold remains', E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
++    ok('branch 4 native_pending then 1A jwLogout failure: conditional cleanup is not retried', E.conditionalCalls() === 1 && E.logoutCalls() === 1, 'calls=' + E.calls.join(','));
++  }
++  {
++    const later = Object.assign({}, branch4State, { jwAuthIdentity: '2026002', jwAuthEpoch: 'epoch-later' });
++    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'match-current' }, { jw_logout_pending: { at: 1, user: '2026001' } });
++    await E.tick();
++    await E.click('jw-recover-logout'); await E.tick();
++    E.opt.state = later;
++    await E.click('jw-recover-logout-current'); await E.tick();
++    ok('branch 4 confirmation snapshot: later getState does not replace expectedIdentity',
++      E.condCalls.length === 1 && E.condCalls[0].identity === '2026001', JSON.stringify(E.condCalls));
++    ok('branch 4 confirmation snapshot: later getState does not replace expectedEpoch',
++      E.condCalls.length === 1 && E.condCalls[0].epoch === 'epoch-a', JSON.stringify(E.condCalls));
++    ok('branch 4 confirmation snapshot: native jwConditionalLogout sees the later state but original expected values',
++      E.condCalls.length === 1 && E.condCalls[0].stateAtCall && E.condCalls[0].stateAtCall.jwAuthIdentity === '2026002'
++        && E.condCalls[0].stateAtCall.jwAuthEpoch === 'epoch-later'
++        && E.condCalls[0].identity === '2026001' && E.condCalls[0].epoch === 'epoch-a',
++      JSON.stringify(E.condCalls));
++    ok('branch 4 confirmation snapshot: native decision uses original expectedIdentity/expectedEpoch, so later mismatch is state_changed',
++      E.logoutCalls() === 0 && E.secure.has('jw_logout_pending') && E.loginHeld(),
++      'calls=' + E.calls.join(',') + ' intent=' + E.secure.has('jw_logout_pending') + ' held=' + E.loginHeld());
+   }
+   {
+     const missingEpoch = Object.assign({}, branch4State, { jwAuthEpoch: null });
