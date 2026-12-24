@@ -1594,14 +1594,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     // 同步直调原生（setWidgetData 无回调，不能走 callNative），保证清空先于新账号写入
     try { Native.setWidgetData(''); } catch (e) {}
   }
+  function clearJwSessionData() {
+    invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
+    ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
+    store.del('cache_academic');
+    store.del('jw_status'); store.del('status_jw');
+    clearWidgetData();
+  }
   function setJwOwner(user) {
-    if (user && jwOwner && user !== jwOwner) {
-      invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
-      ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-      store.del('cache_academic');
-      store.del('jw_status'); store.del('status_jw');
-      clearWidgetData();
-    }
+    if (user && jwOwner && user !== jwOwner) clearJwSessionData();
     if (user) { jwOwner = user; store.set('jw_owner', user); }
   }
   function applyJwStartupAuth(state) {
@@ -2124,7 +2125,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!user) { showError($('jw-error'), '先填学号'); return; }
     try {
       await callNative('jwWebLogin', user, $('jw-pass').value, $('jw-remember').checked);
+      // B1：网页登录身份未核验，owner 字符串相同也可能换了人，一律按新会话清理并重绘
+      clearJwSessionData();
       setJwOwner('web-unverified');  // 未验证身份不污染可信 owner
+      showError($('jw-error2'), '');
+      JW_RENDER[jwTab]();
+      renderHome();
       store.del('jw_logout_pending');  // 新登录成功才清除退出意图
       jwRefreshBlocked = jwGateAfter('login-success', jwRefreshBlocked);
       jwLastNativeState = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true };
