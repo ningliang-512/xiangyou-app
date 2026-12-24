@@ -1,0 +1,5 @@
+no-clear-call exit 1 b1: 11 pass, 12 fail
+no-rerender exit 1 b1: 22 pass, 1 fail
+no-invalidate exit 1 b1: 20 pass, 3 fail
+no-widget-clear exit 1 b1: 21 pass, 2 fail
+clear-before-login-result exit 1 b1: 21 pass, 2 fail

@@ -1,0 +1,24 @@
+PASS same web-unverified owner: setup, A content is in the DOM before B logs in
+PASS same web-unverified owner: before B data, every A cache is gone
+PASS same web-unverified owner: A status records are gone
+PASS same web-unverified owner: widget cleared
+PASS same web-unverified owner: nothing of A left on screen
+PASS same web-unverified owner: B data is shown afterwards
+PASS legacy cache without owner: before B data, every A cache is gone
+PASS legacy cache without owner: A status records are gone
+PASS legacy cache without owner: widget cleared
+PASS legacy cache without owner: B data is shown afterwards
+PASS B fetch fails: A data is not kept as fallback
+PASS B kb is empty: A data is not kept as fallback
+PASS login failure: stored data untouched
+PASS login failure: widget not cleared, form still shown
+PASS login failure: no fetch started
+PASS late A success: A request really was in flight
+PASS late A success: B caches and status unchanged
+PASS late A success: no A widget push
+PASS late A failure: A request really was in flight
+PASS late A failure: B caches and status unchanged
+PASS late A failure: no A widget push
+PASS late A academic: request was in flight and is discarded
+PASS password re-login, same account: cache kept
+b1: 23 pass, 0 fail
