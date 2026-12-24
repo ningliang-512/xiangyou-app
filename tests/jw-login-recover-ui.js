@@ -128,6 +128,28 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
       ok(label + ' / re-read clean boolean state: recovery entry hidden by existing rule', !E.recoverVisible(), 'display=' + E.$('jw-recover-wrap').style.display);
       ok(label + ' / re-read clean boolean state: still on login form', E.$('jw-result').style.display !== 'block');
     }
+    // GPT review r3: native clean (both false) but jwLocal=true while JS still holds jw_logout_pending:
+    // jwRecoverLogoutNeeded() shows the recovery entry, so the message must point at it, not suggest retrying login.
+    {
+      const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: false, jwUser: '' };
+      const E = makeEnv({ boot: localClean, state: localClean }, { jw_logout_pending: { at: 1 } }); await E.tick();
+      await E[run]();
+      const tag = label + ' / native clean + jwLocal + JS jw_logout_pending intent';
+      ok(tag + ': JS logout intent still present', E.secure.has('jw_logout_pending'));
+      ok(tag + ': recovery entry visible (existing rule)', E.recoverVisible(), 'display=' + E.$('jw-recover-wrap').style.display);
+      ok(tag + ': error points at 「退出并清理旧凭证」 and does not suggest retrying login', pointsAtButton(E.err()) && !E.err().includes('请重新尝试登录'), 'error=' + E.err());
+      ok(tag + ': still on login form (fail-closed)', E.$('jw-result').style.display !== 'block');
+      if (run === 'login') ok(tag + ': login button restored', E.btnRestored());
+    }
+    // Control: native clean, jwLocal=true, no JS intent -> recovery not needed, retry-login message kept.
+    {
+      const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: false, jwUser: '' };
+      const E = makeEnv({ boot: localClean, state: localClean }); await E.tick();
+      await E[run]();
+      const tag = label + ' / native clean + jwLocal, no JS intent';
+      ok(tag + ': recovery entry hidden', !E.recoverVisible(), 'display=' + E.$('jw-recover-wrap').style.display);
+      ok(tag + ': retry-login message kept', E.err() === '登录未成功：旧凭证清理未确认，请重新尝试登录', 'error=' + E.err());
+    }
     // ordinary failures with clean native state
     for (const msg of ['密码错误', '网络连接失败', '需要验证码']) {
       const E = makeEnv({ boot: cleanState, state: cleanState }); E.opt[key] = 'fail:' + msg; await E.tick();

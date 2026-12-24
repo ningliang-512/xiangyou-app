@@ -2126,8 +2126,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (read && st && typeof st.jwLogoutPending === 'boolean' && typeof st.persistenceUnconfirmed === 'boolean') {
           rememberJwNativeState(st);
           updateJwRecoverUi();
-          // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录
-          showError($('jw-error'), jwNativeCleanupConfirmed(st)
+          // 文案以恢复入口最终是否显示为准（例如原生已清理但 JS 仍有退出意图且 jwLocal 时按钮仍显示），
+          // 按钮显示则指向按钮；按钮按既有规则隐藏时才提示可重新登录
+          const recoverShown = !!$('jw-recover-wrap') && $('jw-recover-wrap').style.display === 'flex';
+          showError($('jw-error'), !recoverShown && jwNativeCleanupConfirmed(st)
             ? '登录未成功：旧凭证清理未确认，请重新尝试登录'
             : '旧凭证清理未确认，请点击下方『退出并清理旧凭证』完成清理后再登录');
           return;
@@ -2169,8 +2171,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (read && st && typeof st.jwLogoutPending === 'boolean' && typeof st.persistenceUnconfirmed === 'boolean') {
           rememberJwNativeState(st);
           updateJwRecoverUi();
-          // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录
-          showError($('jw-error'), jwNativeCleanupConfirmed(st)
+          // 文案以恢复入口最终是否显示为准（例如原生已清理但 JS 仍有退出意图且 jwLocal 时按钮仍显示），
+          // 按钮显示则指向按钮；按钮按既有规则隐藏时才提示可重新登录
+          const recoverShown = !!$('jw-recover-wrap') && $('jw-recover-wrap').style.display === 'flex';
+          showError($('jw-error'), !recoverShown && jwNativeCleanupConfirmed(st)
             ? '登录未成功：旧凭证清理未确认，请重新尝试登录'
             : '旧凭证清理未确认，请点击下方『退出并清理旧凭证』完成清理后再登录');
           return;
