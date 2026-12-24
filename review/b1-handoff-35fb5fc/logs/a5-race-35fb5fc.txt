@@ -1,0 +1,3 @@
+A logout-then-login cred = B (expect B)
+B login-then-logout cred = null (expect null, user logged out after)
+race test pass
