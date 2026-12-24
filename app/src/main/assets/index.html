@@ -2122,7 +2122,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
         let st = null, read = false;
         try { st = await callNative('getState'); read = true; } catch (e2) { read = false; }
-        if (read && st && ('jwLogoutPending' in st)) {
+        // 两个关键字段都必须存在且为布尔值，否则状态未知（部分状态不得当作可读）
+        if (read && st && typeof st.jwLogoutPending === 'boolean' && typeof st.persistenceUnconfirmed === 'boolean') {
           rememberJwNativeState(st);
           updateJwRecoverUi();
           // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录
@@ -2164,7 +2165,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
         let st = null, read = false;
         try { st = await callNative('getState'); read = true; } catch (e2) { read = false; }
-        if (read && st && ('jwLogoutPending' in st)) {
+        // 两个关键字段都必须存在且为布尔值，否则状态未知（部分状态不得当作可读）
+        if (read && st && typeof st.jwLogoutPending === 'boolean' && typeof st.persistenceUnconfirmed === 'boolean') {
           rememberJwNativeState(st);
           updateJwRecoverUi();
           // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录

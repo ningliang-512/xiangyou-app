@@ -93,6 +93,41 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
       ok(label + ' / getState fails: still on login form (fail-closed)', E.$('jw-result').style.display !== 'block');
       if (run === 'login') ok(label + ' / getState fails: login button restored', E.btnRestored());
     }
+    // GPT review r2: partial / wrongly typed getState after the rejection must be treated as unknown:
+    // recovery entry visible, state-unconfirmed message, never interpreted as cleanup success.
+    const base = { ok: true, jwLocal: true, jwSessionReady: false, jwUser: '' };
+    const partials = [
+      ['missing persistenceUnconfirmed (jwLogoutPending=false)', { ...base, jwLogoutPending: false }],
+      ['missing persistenceUnconfirmed (jwLogoutPending=true)', { ...base, jwLogoutPending: true }],
+      ['missing jwLogoutPending (persistenceUnconfirmed=false)', { ...base, persistenceUnconfirmed: false }],
+      ['missing both fields', { ...base }],
+      ['persistenceUnconfirmed is string "false"', { ...base, jwLogoutPending: false, persistenceUnconfirmed: 'false' }],
+      ['persistenceUnconfirmed is null', { ...base, jwLogoutPending: false, persistenceUnconfirmed: null }],
+      ['persistenceUnconfirmed is 0', { ...base, jwLogoutPending: false, persistenceUnconfirmed: 0 }],
+      ['jwLogoutPending is string "false"', { ...base, jwLogoutPending: 'false', persistenceUnconfirmed: false }],
+      ['jwLogoutPending is null', { ...base, jwLogoutPending: null, persistenceUnconfirmed: false }],
+      ['both fields non-boolean', { ...base, jwLogoutPending: 'true', persistenceUnconfirmed: 1 }],
+      ['getState returns null', null],
+    ];
+    for (const [bootLabel, boot] of [['startup getState failed', 'fail'], ['startup state clean', cleanState]]) {
+      for (const [pLabel, pst] of partials) {
+        const E = makeEnv({ boot, state: pst }); await E.tick();
+        await E[run]();
+        const tag = label + ' / ' + bootLabel + ' / partial state: ' + pLabel;
+        ok(tag + ': recovery entry visible', E.recoverVisible(), 'display=' + E.$('jw-recover-wrap').style.display + ' error=' + E.err());
+        ok(tag + ': error says state unconfirmed and points at cleanup button', E.err().includes('无法确认') && E.err().includes('退出并清理旧凭证') && !E.err().includes('请先退出后重试'), 'error=' + E.err());
+        ok(tag + ': not interpreted as cleanup success', !/已清理|清理成功|清理完成|已确认|请重新尝试登录/.test(E.err()), 'error=' + E.err());
+        ok(tag + ': still on login form (fail-closed)', E.$('jw-result').style.display !== 'block');
+        if (run === 'login') ok(tag + ': login button restored', E.btnRestored());
+      }
+    }
+    // Control: complete boolean clean state re-read keeps existing behavior (button hidden by existing rule).
+    {
+      const E = makeEnv({ state: cleanState }); await E.tick();
+      await E[run]();
+      ok(label + ' / re-read clean boolean state: recovery entry hidden by existing rule', !E.recoverVisible(), 'display=' + E.$('jw-recover-wrap').style.display);
+      ok(label + ' / re-read clean boolean state: still on login form', E.$('jw-result').style.display !== 'block');
+    }
     // ordinary failures with clean native state
     for (const msg of ['密码错误', '网络连接失败', '需要验证码']) {
       const E = makeEnv({ boot: cleanState, state: cleanState }); E.opt[key] = 'fail:' + msg; await E.tick();
