@@ -55,8 +55,30 @@ function makeEnv(seed) {
   const impl = {
     secureGet: k => secure.get(k) || '', secureSet: (k, v) => secure.set(k, v), secureRemove: k => secure.delete(k), secureDel: k => secure.delete(k),
     setWidgetData: s => widget.push(s),
-    // Startup getState fails: the login form stays visible while A's cache is still on disk.
-    getState: id => reply(id, { ok: false, error: 'state unavailable' }),
+    // Complete clean startup state: both native cleanup fields are boolean false, so the
+    // login hold is released and B1 can exercise web login. jwLocal/jwSessionReady stay false
+    // so the login form remains visible while A's cache is still on disk. A failed getState
+    // is UNKNOWN and keeps jwLoginHold, which blocks web login before the B1 assertions.
+    getState: id => reply(id, {
+      ok: true,
+      jwLogoutPending: false,
+      persistenceUnconfirmed: false,
+      jwLocal: false,
+      jwLoggedIn: false,
+      jwSessionReady: false,
+      jwUser: '',
+      jwAuthIdentity: null,
+      jwAuthEpoch: 'epoch-cleared',
+      shuidianLoggedIn: false,
+      shuidianUser: '',
+      sdAuthPending: false,
+      sdPersistenceUnconfirmed: false,
+      sdSessionReady: false,
+      sdLocal: false,
+      ywtbUser: '',
+      notifyGranted: false,
+      version: 'b1-test',
+    }),
     jwWebLogin: id => reply(id, opt.loginFail ? { ok: false, error: '网页登录失败' } : { ok: true, unverified: true }),
     jwLogin: id => reply(id, { ok: true }),
     jwFetch: id => { calls.push('jwFetch'); answer(id, content()); },
