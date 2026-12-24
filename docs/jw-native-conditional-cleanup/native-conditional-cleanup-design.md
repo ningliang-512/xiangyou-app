@@ -1,0 +1,554 @@
+# 湘邮助手：教务原生条件清理机制设计（针对 rev5 P1 风险 7 的跨层并发残余）
+
+> **本文只是设计，不构成实施授权。** 授权范围（所有者，2026-12-24 21:07 UTC+8）：只编写设计文档，放在独立审查分支供后续只读复审。未授权修改 CryptoStore.kt、Bridge.kt、JwWebLogin.kt、index.html 或任何测试；未授权修改 main（d91a409）、60c5064 或 A5 冻结内容；未授权创建实施 PR、合并或构建、安装 APK。设计通过不等于代码实施授权。
+
+- 代码基线（引用行号均取自 git show 60c5064:...）：60c5064f4bbd657d37753dcbdedc789fcf6ae8ca（feat/jw-cleanup-auto-recovery-3890022）。
+- 设计基线：rev5 68761d2a60162207a64992529b263b2f4a8ed8ea，文件 docs/jw-cleanup-auto-recovery-phase2/phase2-design-r6.md（下文称「rev5 文档」）。本文不修改 rev5 文档。
+- 本分支：review/jw-native-conditional-cleanup-design-60c5064，从 68761d2 新建，只新增本文一个文件。
+- 本文没有编写、编译或运行任何代码和测试，没有真机验证。只能在运行时观察的行为标注为「未知」。
+
+---
+
+## 0. 结论摘要
+
+1. **可行性结论：在现有架构下可实现，但前提是允许修改当前冻结的 CryptoStore.kt，并由所有者决定是否允许新增一个持久化键。** 现有代码已经具备三个条件：
+   - 进程级教务认证互斥 jwAuthBusy。密码登录、网页登录、退出都在获取它之后才开始，并在各自结束时释放（CryptoStore.kt:38-42、284-285；Bridge.kt:182、347；JwWebLogin.kt:44）。
+   - 同一个 SharedPreferences.Editor 可以在一次 commit() 中写入或删除多个键。现有 A5 事务提交已经依赖这一点：凭证条目与 pending 清除在同一个 editor 中单次 commit()（CryptoStore.kt:125-131、141-145，注释 93-95）。
+   - 所有认证凭证写入、pending 写入和条件清除都在同一把 persistLock 下串行（CryptoStore.kt:115-163、287-288）。
+
+   因此可以把「原生认证代际号」与凭证放进同一次 commit()，并在同时持有认证互斥和 persistLock 的区间内完成「复核账号与代际号，然后条件删除」。这不需要跨进程锁，也不需要 SharedPreferences 单个 editor 一次 commit() 之外的事务能力。
+2. **现有内存 authVersion 不能复用。** 它来自 AuthSession.stateVersion，是内存字段，进程启动后从 0 开始（CryptoStore.kt:379-381、389；Bridge.kt:61-63）。
+3. **推荐新增一个持久化键（建议名 jw_auth_epoch），需要所有者单独授权。** 它是持久化状态键，不是 pending 键，不改变现有 jw_tx_pending、sd_tx_pending 和旧键 jw_logout_pending（CryptoStore.kt:272-279）的语义。第 3.6 节说明不新增键的替代方案及其代价。
+4. **代际号使用随机 UUID，不使用单调计数器。** 计数器需要读取旧值再加一。旧值一旦因写入失败、迁移或键丢失而不可信，就可能回到旧代际号（ABA）。UUID 每次提交生成新值，不依赖旧值。
+5. **原子条件清理只用于「由残留 JS 退出意图触发、目标是当前已登录账号」的恢复清理**，即 rev5 分支 4 选项 2。不匹配时拒绝并返回 state_changed；不可读或不完整时拒绝并返回 state_unknown；认证互斥被占用时返回 busy。**任何拒绝都不得降级为无条件 jwLogout。**
+6. **保留边界：** 正常退出按钮（index.html:2254-2283）和 rev5 分支 1A（原生 pending 或 persistenceUnconfirmed 为 true）仍走现有权威 jwLogout。这两条路径的语义是清理当前状态，不是清理用户确认过的某个账号，本文不改变它们。
+7. **可证明的范围有限。** 在第 6.3 节列出的前提成立时，可以证明：登录 B 已提交后，携带旧账号 A 旧代际号的条件清理不会删除 B。前提包括单进程、单次 editor commit() 的多键原子性、所有建立新认证状态的路径都更新代际号。本文**不**宣称场景 H、Cookie best-effort、JS 意图 apply() 不持久等问题已解决。
+8. **在本设计被实施并通过真实原生并发验证之前，P1 风险 7 的状态不变**，仍为 rev5 的「主要顺序时序已防护，跨层并发残余风险仍存在」。
+
+---
+
+## 1. 问题与 rev5 的关系
+
+rev5 被 GPT 独立复审接受为设计基线，但 P1 风险 7 未关闭，状态为「主要顺序时序已防护，跨层并发残余风险仍存在」（rev5 文档第 8 节风险 7、13.9.6）。rev5 记录的残余时序（rev5 文档第 8 节风险 7、13.9.6 时序 9）：
+
+1. 恢复流程开始前已经发起的密码登录（Bridge.kt:177）或网页登录（Bridge.kt:282-284、JwWebLogin.kt:36）正在登录 B，尚未完成。
+2. 恢复流程前置 getState 读到账号 A。getState 不检查 jwAuthBusy（Bridge.kt:39-76）。
+3. 进入分支 4，用户显式确认退出 A。
+4. 确认后复读仍为 A。
+5. 已开始的登录完成，写入 B（密码登录 Bridge.kt:193-197、205-210；网页登录 JwWebLogin.kt:124-128），然后释放互斥（Bridge.kt:217-218；JwWebLogin.kt:141-142）。
+6. 恢复流程的 jwLogout 取得互斥（Bridge.kt:347），clearJwCredentials（Bridge.kt:377）清理调用时的当前凭证，即 B。
+
+rev5 的判断是：确认后复读只能排除复读时刻之前已经可见的变化；要排除这一交错，需要原生把「复核账号」与「清理」合并为带条件的原子操作（rev5 文档第 8 节风险 7）。
+
+**关系：** rev5 仍是恢复流程的设计基础，包括启动分类、正常退出成功后删除 JS 意图的条件、分支 1A/1B/2/3/4、确认后复读、D1/D3 不可区分结论、UNKNOWN 不授权清理。本文只处理风险 7 的原生残余部分，即「复核之后、清理之前账号被替换」的窗口，以及相关的同账号重新登录问题。本文不改写 rev5 的其他结论。
+
+---
+
+## 2. 现有架构事实（60c5064）
+
+| 编号 | 位置 | 事实 | 对本设计的意义 |
+| --- | --- | --- | --- |
+| F1 | CryptoStore.kt:27 | 凭证、pending、业务键都在同一个 SharedPreferences 文件 secure_store 中 | 同一 editor 可以同时操作凭证键和新增的代际号键 |
+| F2 | CryptoStore.kt:71-77、267 | put 与 clear 使用 apply() | JS 业务键（含 biz_jw_logout_pending）的写入和删除不保证落盘 |
+| F3 | CryptoStore.kt:79-88 | putSync、clearSync 使用 commit()；注释说明 apply() 只保证内存更新、磁盘异步，进程被杀可能丢失 | commit() 是现有代码认定的同步落盘方式 |
+| F4 | CryptoStore.kt:115-119 | writePending 在 persistLock 内 commit() | pending 同步落盘 |
+| F5 | CryptoStore.kt:121-135 | commitLogin 先核 pending 归属，再在同一 editor 中写入凭证条目并删除 pending，单次 commit()；失败返回 FAILED | 多键单次 commit() 是现有事务的基础；代际号可加入这一 editor |
+| F6 | CryptoStore.kt:137-149 | commitClear 在同一 editor 中删除凭证键和 pending，单次 commit() | 退出清理也可在同一 commit() 中更新代际号 |
+| F7 | CryptoStore.kt:151-163 | writeAuthIfNoPending 在无 pending 时 commit() 写入认证键，用于 Cookie 写回 | Cookie 写回不改变账号身份，但会改变凭证内容；它不经认证互斥，只经 persistLock |
+| F8 | CryptoStore.kt:190-205 | persistJwLogin 写入 jw_remember、jiaowu_user、jiaowu_pass、jiaowu_cookies；COMMITTED 后 onTxCommitted，FAILED 后置 persistenceUnconfirmed | 密码登录和网页登录共用这一提交点 |
+| F9 | CryptoStore.kt:223-228 | clearJwCredentials 删除 jiaowu_user、jiaowu_pass、jiaowu_cookies、jw_remember | 条件清理可复用同一组删除键 |
+| F10 | CryptoStore.kt:281-282 | 进程级单线程 FIFO io | 认证事务按提交顺序执行 |
+| F11 | CryptoStore.kt:29-42、284-285 | jwAuthBusy 是进程级 AtomicBoolean，CAS 获取；忙时新请求直接失败，不排队；用状态门控而非线程锁，因为网页登录跨异步回调持有 | 互斥是「忙则拒绝」，不是等待锁；条件清理获取失败时返回 busy |
+| F12 | CryptoStore.kt:287-288 | persistLock 串行化所有认证凭证写、pending 设置、条件清除；它是 private | 条件清理的复核与删除应在 persistLock 内完成，才能与 Cookie 写回串行；外部文件无法直接取得该锁 |
+| F13 | CryptoStore.kt:170-172 | hasPending() 读取异常返回 true | pending 不可读按 fail-closed |
+| F14 | CryptoStore.kt:379-385 | gen、owner、stateVersion、persistenceUnconfirmed 都是内存字段 | 不能作为跨重启的持久化证据 |
+| F15 | CryptoStore.kt:414-431 | accept：pending 同步落盘失败则不接受、不推进 gen；成功后 gen++、owner=null，入队 | 登录事务开始时 pending 已落盘 |
+| F16 | CryptoStore.kt:445-491 | logout：pending 落盘失败则终态 failed，不清理；执行时 gen 已被取代则 superseded；清理 COMMITTED 后 persistenceUnconfirmed=false；FAILED 时置 persistenceUnconfirmed=true（480） | 退出事务的终态模型 |
+| F17 | Bridge.kt:39-76 | getState 返回 jwLocal（55）、jwSessionReady（56）、jwLoggedIn（57）、jwUser（58，chaoxing.userName ?: jiaowu_user ?: ""）、jwLogoutPending（60）、jwGen（61）、jwOwner（62）、authVersion（63）、persistenceUnconfirmed（64）；不检查 jwAuthBusy | 可新增返回字段；读取本身与登录不互斥，快照只在读取时刻有效 |
+| F18 | Bridge.kt:176-227 | jwLogin：pending 或 persistenceUnconfirmed 时拒绝（178-181）；tryBeginJwAuth() 失败则拒绝（182-185）；jwAcceptTx 后网络登录（192），persistJwLogin（193-197），成功后 jwSetOwner 并 chaoxing.restore（206-210）；finally 释放（217-218）；准入异常时释放（221-226） | 密码登录在整个过程中持有互斥 |
+| F19 | Bridge.kt:241-269 | jwFetch 自动重登：网络登录后 enqueueJwIfCurrent，只在 jwRemember() 时 putJwAuth 写回 jiaowu_cookies（255-258、264-268） | 不改 jiaowu_user，但会更新同一账号的 Cookie |
+| F20 | Bridge.kt:280-284、JwWebLogin.kt:36-48 | 网页登录在 UI 线程检查 pending 与 persistenceUnconfirmed，close() 上一个网页登录，再 tryBeginJwAuth() | 网页登录参与同一互斥 |
+| F21 | JwWebLogin.kt:117-144 | 成功后 gateHeld=false 把门控转交 FIFO 任务，persistJwLogin(tx, "web-unverified", null, null, false)（124），runIfCurrent 发布内存会话（127-128），finally 释放（141-142）；jwAcceptTx 抛错时释放（145-148） | 网页登录提交的持久化账号固定为 "web-unverified" |
+| F22 | JwWebLogin.kt:175-194、MainActivity.kt:127-133 | failCurrent、close 释放本实例持有的门控；返回键取消网页登录并 close() | 网页登录失败、取消时释放互斥 |
+| F23 | Bridge.kt:346-389 | jwLogout：tryBeginJwAuth() 失败返回「教务登录进行中，稍后再退出」（347-349）；jwLogoutTx 中 clearJwCredentials，COMMITTED 后清内存会话并在 UI 线程清 Cookie（377-382）；finish 在 finally 释放互斥（368-370） | 现有退出无条件清理调用时的当前凭证 |
+| F24 | MainActivity.kt:38、139-147 | FIFO 是进程级，不随 Activity 销毁；onDestroy 只注销网络回调和观察者，没有释放 jwAuthBusy 或关闭网页登录的代码 | Activity 销毁时若网页登录仍持有互斥，同一进程内互斥是否被释放：代码中没有释放路径，属于既有行为，见第 6.2 节 |
+| F25 | MainActivity.kt:54-79、CryptoStore.kt:363-372 | 冷启动在 pending 存在、persistenceUnconfirmed、未记住或凭证不全时不恢复会话 | 重启后的恢复规则 |
+| F26 | KbSync.kt:91-99、129-131 | 后台同步不获取 jwAuthBusy，写回经 enqueueJwIfCurrent 和 putJwAuth，只写 Cookie 等，不改 jiaowu_user | 后台写回与条件清理只通过 persistLock 串行 |
+| F27 | AndroidManifest.xml:9-41 | allowBackup="false"；没有声明 android:process | 应用为单进程；备份恢复不会带回旧的 secure_store |
+| F28 | index.html:397-410、Bridge.kt:286-294 | JS store.set/store.del 经 secureSet/secureDel 调用 put/clear（apply()） | JS 意图不持久 |
+| F29 | index.html:2254-2262 | 正常退出：先写 JS 意图，再 callNative('jwLogout') | 正常退出是用户对当前账号的直接操作 |
+| F30 | index.html:2284-2303 | recoverJwLogout() 重写 JS 意图后 callNative('jwLogout') | 60c5064 的恢复入口是无条件 jwLogout；rev5 设计改为分支处理，尚未实施 |
+| F31 | index.html:2171、2221 | 登录成功后删除 JS 意图（apply()） | 风险 7 的残留意图来源 |
+
+---
+
+## 3. 可行性论证（先于方案）
+
+### 3.1 原子性是否可实现
+
+要求：在原生认证互斥内完成账号与代际号校验，校验和删除处于同一受保护区间。
+
+- **互斥存在且覆盖三类操作。** 密码登录在 Bridge.kt:182 获取，在 218 或 224 释放；网页登录在 JwWebLogin.kt:44 获取，在 142、147、192 释放；退出在 Bridge.kt:347 获取，在 369 释放。条件清理可以作为第四类操作，使用同一个 tryBeginJwAuth()。
+- **互斥是「忙则拒绝」。** tryBeginJwAuth() 失败时不等待（CryptoStore.kt:34、38）。这不影响正确性：获取失败时不执行任何清理，返回 busy，由 JS 保持门控。
+- **需要排除的其他写入者。** 持有认证互斥可以排除密码登录、网页登录和退出事务。但 Cookie 写回（F7、F19、F26）不获取认证互斥，只在 persistLock 内写入。因此条件清理在持有认证互斥之后，还必须在 persistLock 内完成「读取、比较、删除」，与 Cookie 写回串行。persistLock 是 ReentrantLock（CryptoStore.kt:288），现有持久化方法都在其中执行（115-163）。
+- **结论：** 原子条件清理可实现。受保护区间为：获取 jwAuthBusy，获取 persistLock，读取状态，比较，单次 commit() 条件删除并更新代际号，释放 persistLock，释放 jwAuthBusy。
+
+### 3.2 持久化协议是否可实现
+
+- **apply() 不能作为持久化证据。** 现有注释明确：apply() 只保证内存更新、磁盘异步，进程被杀可能丢失（CryptoStore.kt:80-82）。JS 意图正是经 apply() 写入（F28）。
+- **commit() 同步写入并返回结果。** 现有 pending、登录提交、退出清理都用 commit()（F4-F7）。
+- **多键单次 commit()。** commitLogin 把多个凭证条目和 pending 删除放在同一个 editor 中一次 commit()（125-131），注释称「单 commit 原子落盘，不存在部分新旧混合后仍被视为有效认证的窗口」（93-95）。本设计沿用同一假设：同一 editor 的一次 commit() 对其中所有键一起生效或一起不生效。**这是现有 A5 设计已经依赖的平台行为；commit() 在进程被杀或磁盘错误时的确切磁盘结果，无法从应用代码观察，标为未知。** 第 7 节按「不确定」处理。
+- **结论：** 把代际号作为同一 secure_store 中的一个键，加入 commitLogin 和 commitClear 的同一个 editor，用 commit() 写入，即可让「凭证变化」和「代际号变化」同时落盘或同时不落盘。不需要新的存储机制。
+
+### 3.3 不假设的能力
+
+本文不假设：apply() 会落盘；超出单个 editor 一次 commit() 的跨键事务；跨进程锁；getState 与后续调用之间的原子性；内存字段（authVersion、jwGen、jwOwner、persistenceUnconfirmed）在重启后仍有意义；Cookie 清理可确认。
+
+### 3.4 架构限制
+
+1. **必须修改 CryptoStore.kt。** commitLogin、commitClear、PrefsTxPersistence 都在 CryptoStore.kt 内（99-164），persistLock 是 private（288），而该文件当前冻结。不修改它，就无法把代际号与凭证放进同一次 commit()，也无法在 persistLock 内合并复核和删除。
+2. **推荐新增一个持久化键**，需要所有者授权（第 3.6 节）。
+3. **升级前的旧数据没有代际号**，需要迁移规则（第 4.5 节）。
+4. **单次 commit() 多键原子性是平台假设**，与 A5 现状相同，不能由应用代码证明。
+
+### 3.5 如果不能修改 CryptoStore.kt
+
+如果不允许修改 CryptoStore.kt，就无法在凭证提交的同一次 commit() 中更新代际号，也无法在 persistLock 内把复核与删除合并。可退回的方案都不能关闭残余窗口：
+
+- 只在 Bridge.kt 新增入口、代际号另行 commit()：会出现「凭证已写、代际号未写」或相反的中间状态，而且 persistLock 是 private，Bridge.kt 无法在同一锁内完成复核与删除。不可行。
+- 保持 rev5 现状：接受风险 7 残余；或者在恢复流程中禁止分支 4 选项 2 的清理，只允许保留当前账号，以牺牲恢复能力换取不误删。
+
+### 3.6 是否需要新增持久化键
+
+- **推荐：新增键 jw_auth_epoch**，值为随机 UUID 字符串。它不是 pending 键，不参与 hasPending() 判断，不改变 jw_tx_pending、sd_tx_pending、jw_logout_pending。**新增该键需要所有者授权。**
+- **不新增键的替代方案：**
+  1. 把代际号编码进 jiaowu_user 的值。缺点：改变现有凭证值格式，影响 getState、冷启动恢复、KbSync 的账号比较（Bridge.kt:55-58；MainActivity.kt:55-75；KbSync.kt:95-99），并与 A5 账号隔离逻辑耦合。风险高，不推荐。
+  2. 用凭证密文作为代际标识。缺点：remember=false 时 jiaowu_pass、jiaowu_cookies 为 null（Bridge.kt:195-196），网页登录也写 null（JwWebLogin.kt:124）；同账号重新登录后密文是否变化不可依赖；Cookie 写回会改变密文而账号未变，导致误拒绝。不可靠，不推荐。
+- 结论：推荐新增键；是否允许由所有者决定。
+
+---
+
+## 4. 版本机制：持久化原生认证代际号
+
+### 4.1 定义
+
+- **持久化代际号 jwAuthEpoch**：secure_store 中键 jw_auth_epoch 的值，随机 UUID 字符串。
+- **持久化身份 jwAuthIdentity**：磁盘上的 jiaowu_user。密码登录写入真实学号（Bridge.kt:193-197）；网页登录写入 "web-unverified"（JwWebLogin.kt:124）。
+- 条件清理不使用 authVersion、jwGen、jwOwner、chaoxing.userName 作为比较依据。它们是内存状态或随进程重启重置（F14）；而且网页登录后同一进程内 jwUser 可能是用户输入的学号，重启后是 "web-unverified"（Bridge.kt:58、JwWebLogin.kt:124-128）。
+
+### 4.2 为什么用 UUID 而不是计数器
+
+单调计数器在迁移从固定值开始、键丢失后重建、或 commit() 失败后内存与磁盘不一致等情况下，可能回到曾经用过的值，使旧确认误匹配（ABA）。UUID 每次生成新值，不读取旧值。比较时仍同时要求身份一致。
+
+### 4.3 更新时机
+
+| 事件 | 代际号 | 与凭证的关系 | 依据 |
+| --- | --- | --- | --- |
+| 密码登录成功提交 | 生成新 UUID 写入 jw_auth_epoch | 与 persistJwLogin 的凭证条目、pending 删除在同一 editor、同一次 commit() | F5、F8、F18 |
+| 网页登录成功提交 | 同上 | 同上（JwWebLogin.kt:124 经 persistJwLogin） | F21 |
+| 正常退出清理成功 | 生成新 UUID | 与 clearJwCredentials 的删除、pending 删除在同一 editor、同一次 commit() | F6、F9、F23 |
+| 分支 1A 权威恢复清理成功 | 同上 | 同上 | 同上 |
+| 条件清理成功 | 同上 | 条件删除与代际号更新同一次 commit() | 第 5 节 |
+| 登录失败（网络失败、密码错误） | 不变 | 未提交凭证 | Bridge.kt:215-216 |
+| 登录提交 SUPERSEDED | 不变 | 不写不删（CryptoStore.kt:123） | F5 |
+| 登录提交 FAILED | 不确定：commit() 返回 false 时磁盘结果未知；同一进程内置 persistenceUnconfirmed（CryptoStore.kt:203） | 条件清理在 persistenceUnconfirmed 或 pending 时拒绝 | 第 7 节 |
+| pending 写入失败 | 不变 | 事务未被接受（CryptoStore.kt:417-421、458-463） | F15、F16 |
+| Cookie 写回（jwFetch 自动重登、KbSync） | **不变** | 只更新同一账号的 Cookie，不建立新认证状态 | F7、F19、F26 |
+| 冷启动恢复内存会话 | 不变 | 只把磁盘凭证恢复到内存（MainActivity.kt:70-74） | F25 |
+| 进程重启 | 从磁盘读取，不在内存中重建或推断 | 磁盘无该键时按第 4.5 节处理 | — |
+
+Cookie 写回不更新代际号是有意的选择：它不改变账号身份；若更新，用户确认后发生的正常 Cookie 刷新会导致条件清理被拒绝，只损失可用性，没有安全收益。Cookie 写回在 persistLock 内执行，与条件清理串行。
+
+### 4.4 getState 返回
+
+getState 新增返回字段（名称待实施时确定）：
+
+- jwAuthEpoch：磁盘代际号；缺失或读取异常时为 null，并返回可读标志。
+- jwAuthIdentity：磁盘 jiaowu_user；不存在时为 null。
+
+这些字段只是快照。getState 不检查 jwAuthBusy（F17），快照之后状态仍可能变化；安全性由原生在互斥内的复核保证，而不是由快照保证。
+
+### 4.5 升级迁移（旧数据没有代际号）
+
+- 首次读取时如果 jw_auth_epoch 缺失，且 jiaowu_user 存在：在 persistLock 内生成新 UUID，用 commit() 写入。
+- 迁移写入失败：代际号保持缺失，条件清理按状态不完整拒绝（state_unknown），保持门控。
+- 迁移只新增键，不修改凭证和 pending。
+- 迁移期间进程被杀：下次启动重新判断键是否存在。
+- 迁移生成的新 UUID 与任何此前 JS 持有的期望值都不同（此前不存在期望值），不会造成误匹配。
+
+### 4.6 持久化失败、写入中断与强停
+
+| 情形 | 磁盘可能状态 | 处理 |
+| --- | --- | --- |
+| 登录 commit() 返回 false | 未知：可能全部未写，也可能已写 | 同一进程：persistenceUnconfirmed=true（CryptoStore.kt:203），条件清理拒绝。重启后内存标志丢失（F14），依赖磁盘 pending；pending 仍在则 fail-closed；pending 不在且凭证与代际号来自同一次 commit()，按一致状态处理 |
+| 清理 commit() 返回 false | 同上 | 同一进程置 persistenceUnconfirmed=true（CryptoStore.kt:480）；条件清理拒绝 |
+| commit() 过程中进程被杀 | 未知 | 重启后按磁盘实际内容判断 |
+| 强停发生在登录 pending 已写、凭证未提交 | pending 在，凭证仍为旧账号，代际号仍为旧值 | 重启后门控；启动自动恢复按 rev5 处理 pending |
+| 强停发生在凭证与代际号提交之后 | 新账号与新代际号都在 | 旧确认携带旧代际号，条件清理拒绝 |
+
+**原则：内存状态不作为跨重启的持久化证据。** 重启后只依据磁盘上的 pending、凭证和代际号。
+
+---
+
+## 5. 原子条件清理
+
+### 5.1 新增原生入口（提议，未授权）
+
+建议在 Bridge.kt 新增方法，例如：
+
+    jwConditionalLogout(cbId: String, expectedIdentity: String, expectedEpoch: String)
+
+- expectedIdentity 与 expectedEpoch 来自用户确认界面所依据的那一次 getState 返回的 jwAuthIdentity 与 jwAuthEpoch。
+- JS 只原样传递，不生成、不修改、不判断代际号。
+
+### 5.2 原生执行步骤
+
+1. 参数检查：expectedIdentity、expectedEpoch 为空或非法，返回 state_unknown，不获取互斥，不清理。
+2. 获取认证互斥：tryBeginJwAuth() 失败，返回 busy，不清理。
+3. 在 persistLock 内读取 hasPending()、persistenceUnconfirmed、磁盘 jiaowu_user、磁盘 jw_auth_epoch。
+4. 按第 5.4 节状态表判定；全部匹配时执行条件清理：按现有退出事务流程写 pending、推进 gen，在 commitClear 的同一 editor 中删除凭证键、删除 pending、写入新代际号，单次 commit()。
+5. 释放 persistLock；在终态回调中释放 jwAuthBusy，沿用 Bridge.kt:368-370 的「恰好一次」模式。
+6. 清理成功后的内存会话清除与 Cookie 清理沿用 Bridge.kt:378-382；Cookie 仍是 best-effort。
+
+**pending 写入顺序：** 现有退出事务在准入时先 commit() 写 pending（CryptoStore.kt:451）。条件清理必须在写入 pending 之前完成复核，否则复核失败时已经写入 pending，会改变门控状态。实现上可以在 persistLock 内先复核、匹配后再进入现有退出事务，或提供先复核的准入路径。两者都需要修改 CryptoStore.kt，属于未来实施范围，未授权。
+
+### 5.3 JS 可见结果与 JS 行为
+
+| 原生结果 | 含义 | JS 行为 |
+| --- | --- | --- |
+| ok: true，result: "cleared" | 条件匹配，清理已提交 | 按 r6/rev5 恢复成功规则：复读 getState，两原生字段有效且为 false 后删除 JS 意图并解除门控 |
+| ok: false，result: "state_changed" | 身份或代际号已变化 | 不清理，保持门控，不删除 JS 意图；重新 getState，按 rev5 分支 1A/1B/2/3/4 重新分类；仍为分支 4 时重新展示当前账号并要求重新确认 |
+| ok: false，result: "state_unknown" | 参数非法、读取异常、代际号缺失 | 进入 rev5 分支 1B：保持门控，不调用任何清理，只允许重新读取状态 |
+| ok: false，result: "busy" | 认证互斥被登录或退出占用 | 保持门控，不清理；提示稍后重新读取状态；不自动重试清理 |
+| ok: false，result: "native_pending" | 原生 pending 或 persistenceUnconfirmed 为 true | 转入 rev5 分支 1A，由 1A 权威路径处理 |
+| ok: false，result: "no_credentials" | 原生已无凭证 | 按 rev5 分支 2 处理：复读确认后只删除 JS 意图 |
+| ok: false，清理失败或被取代 | 清理已开始但未确认成功 | 与现有 jwLogout 失败相同：保留意图和门控 |
+
+**禁止降级：** JS 收到任何非 cleared 结果时，不得改为调用无条件 jwLogout 重试。原生拒绝时不执行任何清理。
+
+### 5.4 条件清理完整状态表
+
+记号：P=原生 pending（hasPending()），U=persistenceUnconfirmed，I=磁盘 jiaowu_user，E=磁盘 jw_auth_epoch，EI/EE=JS 传入的期望身份与期望代际号。第 3 步之后的读取都在认证互斥与 persistLock 内完成。
+
+| 行 | 互斥 | 参数 | P / U | I | E | 比较 | 原生结果 | 是否清理 | JS 后续 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C0 | 获取失败 | — | — | — | — | — | busy | 否 | 保持门控，稍后重新读取 |
+| C1 | 已获取 | EI 或 EE 为空、非法 | — | — | — | — | state_unknown | 否 | 分支 1B |
+| C2 | 已获取 | 合法 | P=true 或 U=true | 任意 | 任意 | — | native_pending | 否 | 分支 1A |
+| C3 | 已获取 | 合法 | 读取异常 | — | — | — | state_unknown | 否 | 分支 1B |
+| C4 | 已获取 | 合法 | P=false，U=false | 读取异常 | — | — | state_unknown | 否 | 分支 1B |
+| C5 | 已获取 | 合法 | P=false，U=false | 任意 | 缺失或读取异常 | — | state_unknown | 否 | 分支 1B |
+| C6 | 已获取 | 合法 | P=false，U=false | 不存在 | 有效 | — | no_credentials | 否 | 分支 2 |
+| C7 | 已获取 | 合法 | P=false，U=false | 存在，I ≠ EI | 有效 | 身份不同 | state_changed | 否 | 重新读取并重新分类 |
+| C8 | 已获取 | 合法 | P=false，U=false | 存在，I = EI | E ≠ EE | 同账号但代际号不同（同账号重新登录、退出后重登） | state_changed | 否 | 重新读取并重新分类 |
+| C9 | 已获取 | 合法 | P=false，U=false | 存在，I = EI | E = EE | 全部匹配 | 执行条件清理；commit() 成功则 cleared | 是 | 按恢复成功规则复核 |
+| C10 | 已获取 | 合法 | 同 C9 | 同 C9 | 同 C9 | 全部匹配 | 清理 commit() 失败或事务失败 | 尝试过，未确认成功 | 保留意图和门控 |
+| C11 | 已获取 | 合法 | 同 C9 | 同 C9 | 同 C9 | 全部匹配 | 退出事务被取代（superseded） | 否 | 保持门控，重新读取 |
+
+比较规则：严格字符串相等，不做大小写、空白或类型转换。"web-unverified" 作为普通身份参与比较；它不能证明真实身份，所以 rev5 分支 4 对 web-unverified 仍要求用户显式确认，但代际号可以判断确认之后是否发生了新的登录提交。
+
+### 5.5 与 rev5 恢复分支的对应关系
+
+| rev5 分支 | rev5 行为 | 本设计 |
+| --- | --- | --- |
+| 1A（P=true 或 U=true） | 权威 jwLogout | **不变**，仍为权威清理。pending 或未确认状态下，jwLogin 与网页登录在入口被拒绝（Bridge.kt:178-181；JwWebLogin.kt:38-41），不会有新账号在此期间提交 |
+| 1B（UNKNOWN） | 保持门控，只重新读取 | **不变**，不调用任何清理 |
+| 2（无凭证） | 不调用 jwLogout，复读后删除 JS 意图 | **不变** |
+| 3（不同新账号） | 不调用 jwLogout，只保留当前账号 | **不变** |
+| 4 选项 1（保留当前账号） | 不调用 jwLogout | **不变** |
+| 4 选项 2（显式确认退出当前账号） | 确认后复读，通过后调用无条件 jwLogout | **改为调用 jwConditionalLogout**，携带确认界面依据的 jwAuthIdentity 与 jwAuthEpoch；确认后复读保留，用于提前发现可见变化，安全性由原生复核保证 |
+| 启动自动恢复 | 只在 P 或 U 为 true 时尝试（rev5 文档 5.3） | **不变**，属于 1A |
+| 正常退出按钮 | 无条件 jwLogout | **不变** |
+
+因此只有分支 4 选项 2 的清理调用变为条件清理。
+
+### 5.6 对 D1/D3 的影响
+
+rev5 结论：纯 JS 无法区分 D1（旧账号 A 在 pending 写入前被杀，旧凭证仍在）与 D3（A 退出后重新登录 A）（rev5 文档 13.4、13.8 第 1 项）。持久化代际号提供了区分依据：如果 JS 意图在退出点击时记录当时的 jwAuthEpoch（写入同一键 jw_logout_pending 的载荷，不需要新 JS 键），重启后 D1 的磁盘代际号仍等于记录值，D3 因重新登录而不同。但这依赖 JS 意图本身已落盘；JS 意图经 apply() 写入（F28），未落盘时记录也不存在。
+
+因此本文**不改变 rev5 的 D1/D3 处理**：分支 4 仍要求用户显式二选一。代际号的作用是：即使用户选择清理，确认之后发生的同账号重新登录也会因代际号不同而被原生拒绝。是否进一步用代际号自动区分 D1/D3，需要单独设计与审查，不在本文范围。
+
+---
+
+## 6. 统一认证互斥
+
+### 6.1 参与者
+
+| 操作 | 获取 | 释放 | 获取失败 |
+| --- | --- | --- | --- |
+| 密码登录 jwLogin | Bridge.kt:182 | Bridge.kt:218（任务 finally）、224（准入异常） | 183-184 返回失败 |
+| 网页登录 | JwWebLogin.kt:44 | JwWebLogin.kt:142（FIFO 任务 finally）、147（启动失败）、192（close，含失败、取消、返回键） | 45-46 返回失败 |
+| 退出 jwLogout | Bridge.kt:347 | Bridge.kt:369 | 348-349 返回失败 |
+| 条件清理（提议） | 同一 tryBeginJwAuth() | 终态回调中释放，恰好一次 | 返回 busy |
+
+### 6.2 异常退出
+
+- **进程被杀：** jwAuthBusy 是内存 AtomicBoolean（CryptoStore.kt:285），进程重启后为 false。磁盘 pending 若已 commit()，重启后由冷启动和启动分类 fail-closed 处理（F25）。
+- **Activity 销毁：** onDestroy 没有释放 jwAuthBusy 或关闭网页登录的代码（MainActivity.kt:139-147）。如果网页登录在 Activity 销毁时仍持有互斥，同一进程内后续登录和退出可能持续被拒绝，直到进程结束。这是 60c5064 的既有行为，运行时表现**未知**。条件清理在这种情况下得到 busy，保持门控，不会误清理。本文不修改这一行为。
+- **回调丢失：** 原生已完成但 JS 未收到回调时，JS 保持门控（rev5 场景 D）。条件清理同样如此。
+
+### 6.3 证明：条件清理路径上不存在「登录 B 已提交、旧清理意图随后删除 B」的窗口
+
+条件清理携带的期望值为 (EI, EE)，来自用户确认界面所依据的快照。
+
+**前提：**
+- P1：密码登录、网页登录、退出、条件清理都先获取 jwAuthBusy，并在提交完成之后才释放（F18、F21、F23、6.1）。
+- P2：每次成功提交新认证状态（密码登录、网页登录）都在同一 commit() 中写入新的 UUID 代际号（4.3）。
+- P3：每次成功清理都在同一 commit() 中写入新的代际号（4.3）。
+- P4：条件清理在持有 jwAuthBusy 和 persistLock 时读取 I、E 并比较，匹配后在同一 persistLock 区间内提交删除（5.2）。
+- P5：同一 editor 的一次 commit() 多键一起生效（3.2 假设）。
+- P6：单进程（F27）。
+
+**证明：**
+1. 设登录 B 已经提交。由 P1，B 的提交发生在 B 的登录持有 jwAuthBusy 期间。
+2. 条件清理必须先获取 jwAuthBusy 才能复核。互斥同一时刻只被一个操作持有（CryptoStore.kt:38），所以条件清理获取互斥的时刻，要么在 B 登录释放之后，要么在 B 登录获取之前，要么 B 登录仍持有。
+3. **情形一：B 登录释放之后。** 由 P2、P5，B 提交后磁盘代际号是 B 的新 UUID。EE 来自 B 提交之前的快照，对应该快照时的认证状态。该状态之后经过了 B 的提交，代际号已更换；即使 B 与 A 是同一账号，代际号也不同。因此 E ≠ EE，返回 state_changed，不删除。身份不同时 I ≠ EI，同样拒绝。
+4. **情形二：B 登录获取之前。** 条件清理持有互斥期间完成复核和删除，然后释放；B 登录只能在之后获取互斥。复核匹配时删除的是确认时状态对应的凭证；B 随后正常登录并写入新代际号。复核不匹配时拒绝，不删除。
+5. **情形三：B 登录仍持有互斥。** 条件清理获取失败，返回 busy，不删除。
+6. 所以在条件清理路径上，不存在「B 已提交，携带旧期望值的条件清理随后删除 B」的窗口。
+
+**证明依赖、但当前代码不满足的条件：**
+- P2、P3 当前不成立：60c5064 没有持久化代际号。需要修改冻结的 CryptoStore.kt，并决定是否新增键。
+- P4 当前不成立：现有 jwLogout 不接收期望值，也不复核（Bridge.kt:346-389）。
+- 证明只覆盖**条件清理路径**。rev5 分支 1A 和正常退出按钮仍调用无条件 jwLogout，不在证明范围内。
+- 如果存在不经过 jwAuthBusy 就建立新认证状态的路径，P1 不成立。已核对：persistJwLogin 由 jwLogin 和网页登录调用；putJwAuth 只写 Cookie（F7、F19、F26）。本文没有做穷尽审计。
+- 期望值必须确实来自确认界面依据的那次 getState。如果 JS 在调用前重新读取并替换期望值，就会把新状态当成已确认状态。实施时必须禁止这种替换（验收 N12）。
+
+### 6.4 其他交错
+
+- **Cookie 写回：** 不获取 jwAuthBusy，但在 persistLock 内写入（F7），与条件清理串行。清理事务会推进 gen（CryptoStore.kt:465），旧的写回受 enqueueJwIfCurrent 的 gen 校验约束（CryptoStore.kt:526-534）。这是 A5 既有机制，本文不改变。
+- **网页登录跨回调持有互斥：** 网页登录打开期间一直持有互斥（JwWebLogin.kt:43），条件清理得到 busy。
+
+---
+
+## 7. 持久化协议
+
+### 7.1 apply() 与 commit() 的可靠性边界
+
+| 写入 | 方式 | 位置 | 可靠性 |
+| --- | --- | --- | --- |
+| put / clear（含 JS secureSet / secureDel） | apply() | CryptoStore.kt:71-77、267；Bridge.kt:291、294 | 只保证内存更新，磁盘异步；进程被杀可能丢失（CryptoStore.kt:80-82） |
+| putSync / clearSync | commit() | CryptoStore.kt:84-88 | 同步写入，返回是否成功 |
+| writePending | commit()，persistLock 内 | CryptoStore.kt:115-119 | 同步 |
+| commitLogin | 单 editor 单 commit()，persistLock 内 | CryptoStore.kt:121-135 | 同步；多键同一次提交 |
+| commitClear | 单 editor 单 commit()，persistLock 内 | CryptoStore.kt:137-149 | 同步；多键同一次提交 |
+| writeAuthIfNoPending | commit()，persistLock 内 | CryptoStore.kt:151-163 | 同步 |
+
+commit() 返回 false 或过程中进程被杀时，磁盘的确切结果无法从应用代码观察，**未知**。设计按「不确定」处理。
+
+### 7.2 协议规则
+
+1. 代际号只通过 commit() 写入，并只在与凭证同一 editor 的同一次 commit() 中更新（迁移除外，迁移只新增键）。
+2. 代际号不经 apply() 写入。
+3. 条件清理复核不使用跨重启保留的内存缓存作为证据；重启后只读磁盘。
+4. 任何 commit() 返回 false：沿用现有处理，置 persistenceUnconfirmed=true（CryptoStore.kt:203、480）。条件清理在 U=true 时拒绝。
+5. 重启后 persistenceUnconfirmed 丢失（F14），此时依据磁盘 pending、凭证、代际号判断。
+
+### 7.3 版本与凭证的先后问题
+
+- 「版本已写、凭证未写」「凭证已写、版本未写」「两者之间被杀」：因为凭证与代际号在同一 editor 的同一次 commit() 中写入，按 P5 假设，不存在只有其中一个生效的持久化结果。
+- 如果 P5 假设不成立（平台出现部分写入），重启后可能出现：
+  - 代际号已更新、凭证仍为旧账号：旧确认的 EE 与新 E 不同，拒绝；新确认携带新 E 时，清理的是用户看到并确认的当前磁盘账号。
+  - 凭证已更新为 B、代际号仍为旧值：若 B 与 A 身份不同，I ≠ EI，拒绝；若 B 与 A 是同一账号，无法靠身份区分，可能匹配。**这是 P5 假设失效时的残余风险**，与 A5 现有事务依赖的平台假设相同，列为未解决风险。
+
+### 7.4 不确定状态的 fail-closed
+
+- 代际号缺失且迁移失败：state_unknown。
+- 读取异常：state_unknown。
+- pending 不可读：hasPending() 返回 true（F13），结果为 native_pending。
+- 所有拒绝都不清理、不删除 JS 意图、不解除门控。
+
+---
+
+## 8. 时序图
+
+### 8.1 B 登录在条件清理获取互斥前完成：拒绝
+
+~~~mermaid
+sequenceDiagram
+    participant L as 已开始的 B 登录
+    participant M as jwAuthBusy
+    participant JS as 恢复流程（分支 4 选项 2）
+    participant C as jwConditionalLogout
+    participant S as secure_store
+    L->>M: tryBeginJwAuth 成功
+    JS->>S: getState 快照
+    S-->>JS: I=A，E=e1
+    Note over JS: 用户确认退出 A，期望值 (A, e1)
+    L->>S: commitLogin：写入 B，E=e2（同一 commit）
+    L->>M: endJwAuth
+    JS->>C: jwConditionalLogout(A, e1)
+    C->>M: tryBeginJwAuth 成功
+    C->>S: persistLock 内读取 I=B，E=e2
+    C-->>JS: state_changed（e2 不等于 e1）
+    C->>M: endJwAuth
+    Note over JS,S: B 未被清理；JS 保持门控，重新读取并重新分类
+~~~
+
+### 8.2 条件清理先获取互斥：清理 A，随后 B 登录
+
+~~~mermaid
+sequenceDiagram
+    participant JS as 恢复流程（分支 4 选项 2）
+    participant C as jwConditionalLogout
+    participant M as jwAuthBusy
+    participant S as secure_store
+    participant L as B 登录
+    JS->>C: jwConditionalLogout(A, e1)
+    C->>M: tryBeginJwAuth 成功
+    L--xM: tryBeginJwAuth 失败，返回「教务登录或退出进行中」
+    C->>S: persistLock 内读取 I=A，E=e1，匹配
+    C->>S: 条件清除 A，写入 E=e3（同一 commit）
+    C-->>JS: cleared
+    C->>M: endJwAuth
+    L->>M: 用户再次登录 B，成功获取
+    L->>S: commitLogin：写入 B，E=e4
+    Note over JS,S: 清理发生在 B 提交之前；B 不受影响
+~~~
+
+### 8.3 同账号重新登录
+
+~~~mermaid
+sequenceDiagram
+    participant JS as 恢复流程
+    participant S as secure_store
+    participant L as A 重新登录
+    participant C as jwConditionalLogout
+    JS->>S: getState：I=A，E=e1
+    Note over JS: 用户确认退出 A，期望值 (A, e1)
+    L->>S: commitLogin：写入 A，E=e5（新 UUID）
+    JS->>C: jwConditionalLogout(A, e1)
+    C->>S: 读取 I=A，E=e5
+    C-->>JS: state_changed（身份相同，代际号不同）
+    Note over JS,S: 新登录的 A 未被清理；只比较账号名无法做到这一点
+~~~
+
+### 8.4 持久化失败或强停
+
+~~~mermaid
+sequenceDiagram
+    participant L as B 登录
+    participant S as secure_store
+    participant P as 进程
+    participant C as 条件清理
+    L->>S: commitLogin（B 与新代际号）
+    S-->>L: commit 返回 false（磁盘结果未知）
+    Note over L: persistenceUnconfirmed=true（内存）
+    L->>C: 同一进程内条件清理
+    C-->>L: 按 U=true 拒绝（native_pending）
+    P->>P: 强停
+    Note over S: 重启后 U 丢失；按磁盘 pending、凭证、代际号判断
+    C->>S: 重启后读取磁盘
+    alt pending 仍在
+        C-->>C: native_pending，不清理
+    else 代际号缺失或不可读
+        C-->>C: state_unknown，不清理
+    else 状态完整
+        C-->>C: 按身份与代际号比较
+    end
+~~~
+
+### 8.5 UNKNOWN 或不可读状态
+
+~~~mermaid
+sequenceDiagram
+    participant JS as 恢复流程
+    participant C as jwConditionalLogout
+    participant S as secure_store
+    JS->>C: jwConditionalLogout(EI, EE)
+    C->>S: persistLock 内读取
+    S-->>C: 读取异常，或代际号缺失
+    C-->>JS: state_unknown
+    JS->>JS: 进入分支 1B：保持门控，不调用任何清理，只允许重新读取状态
+    Note over JS,C: 不得降级为无条件 jwLogout
+~~~
+
+---
+
+## 9. 测试与验收
+
+### 9.1 模拟测试与真实原生保证的区别
+
+- **Node 模拟测试**（如 tests/jw-login-recover-ui.js）只能验证 JS 分支、参数传递和结果处理。即使在 Node 中模拟锁或按顺序返回结果，也**不能**证明原生互斥、persistLock 串行或 commit() 原子性。
+- **JVM 单元测试**（app/src/test，JUnit 4，app/build.gradle.kts:52-54）可以测试纯判定逻辑，例如条件清理的状态表判定。SharedPreferences 在 JVM 上需要替身，替身的原子性不代表 Android 平台行为。
+- **真实原生保证**需要 Android 仪器测试或真机：真实 SharedPreferences、真实线程交错、真实强停与重启。60c5064 的文件列表中没有 androidTest 目录，是否新增由实施时决定。
+
+### 9.2 验收项
+
+以下均为未来实施后的验收要求；本文没有执行任何一项。
+
+| 编号 | 验收项 | 源码位置（基线 60c5064；实施后为对应新代码） | 验证方法 |
+| --- | --- | --- | --- |
+| N1 | 代际号不使用内存 authVersion；没有新提交时，强停重启前后 jwAuthEpoch 一致 | CryptoStore.kt:379-381；Bridge.kt:61-63 | 真机：记录代际号，强停重启，再读取比较 |
+| N2 | 密码登录成功提交后，代际号变为新 UUID | Bridge.kt:193-197；CryptoStore.kt:121-135 | 仪器测试或真机；日志只记录代际号是否变化，不记录账号或凭证 |
+| N3 | 网页登录成功提交后，代际号变为新 UUID | JwWebLogin.kt:120-128 | 同上 |
+| N4 | 正常退出、分支 1A 清理、条件清理成功后，代际号变为新 UUID | Bridge.kt:374-385；CryptoStore.kt:137-149 | 同上 |
+| N5 | 登录失败、SUPERSEDED、pending 写入失败时代际号不变 | Bridge.kt:199-200、215-216；CryptoStore.kt:123、417-421 | JVM 单元（判定与存储替身）加仪器测试 |
+| N6 | Cookie 写回后代际号不变 | Bridge.kt:255-258、264-268；KbSync.kt:129-131；CryptoStore.kt:151-163 | 仪器测试或真机 |
+| N7 | A 到 B 交错（密码登录）：B 登录已开始未完成，确认 A 后 B 提交，再调用条件清理，结果为 state_changed，B 凭证仍在 | Bridge.kt:182-218；第 8.1 节 | 仪器测试：用可控延迟或测试钩子让 B 登录停在提交前；真机日志观察结果码。Node 模拟只能验证 JS 收到 state_changed 后的处理 |
+| N8 | A 到 B 交错（网页登录）：同上 | JwWebLogin.kt:44、117-142 | 同上 |
+| N9 | 同账号重新登录：确认 A 后 A 重新登录提交，条件清理返回 state_changed，新会话凭证仍在 | 第 8.3 节 | 仪器测试或真机 |
+| N10 | 条件清理先获取互斥：期间发起的登录被拒绝；清理 A 后登录 B 成功 | 第 8.2 节 | 仪器测试 |
+| N11 | 条件清理期间认证互斥被占用：返回 busy，不清理，门控保持 | CryptoStore.kt:38；Bridge.kt:347-349 | 仪器测试；Node 模拟验证 JS 处理 |
+| N12 | JS 传递的期望值来自确认界面依据的同一次 getState，调用前不被重新读取替换 | index.html（rev5 分支 4 选项 2 确认流程） | Node 单元测试检查调用参数；代码审查 |
+| N13 | 身份不同：返回 state_changed，不清理 | 第 5.4 节 C7 | JVM 单元（判定）加仪器测试 |
+| N14 | 参数为空、代际号缺失、读取异常：返回 state_unknown，不清理，JS 进入分支 1B | 第 5.4 节 C1、C3-C5 | JVM 单元加 Node 单元 |
+| N15 | 原生 pending 或 persistenceUnconfirmed 为 true：返回 native_pending，不在条件清理中清理 | CryptoStore.kt:170-172、384 | JVM 单元加仪器测试 |
+| N16 | 任何拒绝结果之后，JS 都不调用无条件 jwLogout | index.html 恢复流程 | Node 单元测试 |
+| N17 | 强停：在登录 pending 已写、凭证未提交时强停，重启后 pending 存在，条件清理不清理 | CryptoStore.kt:115-119；MainActivity.kt:54-79 | 真机：adb shell am force-stop 后重启，读取状态 |
+| N18 | 强停：凭证与代际号提交后强停，重启后代际号为新值，旧期望值被拒绝 | 第 4.6 节 | 真机 |
+| N19 | 写入中断：注入 commit() 返回 false，同一进程内条件清理拒绝；重启后按磁盘内容处理并记录实际结果 | CryptoStore.kt:131-133、145-147、203、480 | 仪器测试（需要可注入失败的存储替身或故障注入）；真实磁盘失败难以稳定复现，无法复现时如实记录 |
+| N20 | 升级迁移：旧数据无代际号时生成并 commit() 写入；写入失败时条件清理返回 state_unknown | 第 4.5 节 | 仪器测试或真机（安装旧版本数据后升级） |
+| N21 | 凭证与代际号在同一次 commit() 中更新：代码审查确认二者位于同一 editor | CryptoStore.kt:125-131、141-145 | 代码审查；仪器测试比较提交前后两个键 |
+| N22 | 分支 1A、1B、2、3、4 选项 1、正常退出按钮行为与 rev5 一致 | rev5 文档第 13 节 | Node 单元测试加回归 |
+| N23 | 复核在写入退出 pending 之前完成：拒绝时 pending 不被写入 | CryptoStore.kt:451 | 代码审查加仪器测试 |
+| N24 | 验收报告区分 Node 模拟、JVM 单元、仪器测试和真机结果；模拟测试通过不得写成原生并发已保证 | — | 验收记录审查 |
+
+验收限制：rev5 验收第 30 项要求模拟已开始的登录事务与恢复流程交错（rev5 文档第 10 节第 30 项）。本设计实施后，N7、N8 取代其中对残余风险的描述，但只有仪器测试或真机结果可以作为原生原子性的证据。
+
+---
+
+## 10. 未来实施范围（未授权）
+
+| 文件 | 提议改动 | 状态 |
+| --- | --- | --- |
+| CryptoStore.kt | 新增代际号键常量与读写；commitLogin、commitClear 在同一 editor 中写新代际号；新增在 persistLock 内复核并条件清理的方法；迁移 | **当前冻结，未授权修改** |
+| Bridge.kt | getState 返回 jwAuthIdentity、jwAuthEpoch；新增 jwConditionalLogout | 未授权修改 |
+| JwWebLogin.kt | 预计不需要直接改动，因为网页登录经 persistJwLogin 提交；实施时需确认 | 未授权修改 |
+| MainActivity.kt | 预计不需要改动 | 未授权修改 |
+| index.html | 分支 4 选项 2 改为调用条件清理并处理结果码；确认界面记录期望代际号 | 未授权修改 |
+| 测试 | Node 测试、JVM 单元测试、可能新增仪器测试 | 未授权修改 |
+| 持久化键 | 新增 jw_auth_epoch | **需要所有者授权** |
+
+A5 冻结内容（CryptoStore.kt、A5SessionGuardTest.kt、tests/a5-race-test.js、persistLock、AuthSession、PrefsTxPersistence、sd_tx_pending、jw_tx_pending）不得顺带改动；其中对 CryptoStore.kt 内部的改动必须限定在教务代际号与条件清理所需范围，并单独审查。
+
+---
+
+## 11. 未解决风险
+
+1. **P1 风险 7 状态不变：** 在实施并经真实原生并发验证前，仍为「主要顺序时序已防护，跨层并发残余风险仍存在」。
+2. **场景 H：** JS 意图经 apply() 写入未落盘，且原生 pending 尚未写入时强停，重启后没有任何门控信号（rev5 文档第 8 节风险 3）。本设计不解决。
+3. **Cookie best-effort：** 退出清理和网页登录打开前的 clearJwCookies() 都没有完成确认（Bridge.kt:27-36、381；JwWebLogin.kt:50、197-207）。本设计不解决，也不把条件清理成功解释为 Cookie 已清除。
+4. **JS 意图删除不持久：** 仍经 apply()，可能导致保守误拦截（rev5 文档第 8 节风险 2）。本设计不解决。
+5. **persistenceUnconfirmed 不落盘**（CryptoStore.kt:384）。重启后依赖磁盘 pending。
+6. **平台原子性假设：** 单次 editor commit() 多键原子性无法由应用代码证明（第 7.3 节）。
+7. **Activity 销毁时网页登录持有互斥：** 既有行为，运行时表现未知（第 6.2 节）。
+8. **分支 4 用户误选：** 用户在确认界面看到的就是当前账号时误选清理，属于用户显式指令；代际号只能防止确认之后状态变化造成的误删。
+9. **分支 2、3、4 解除门控的跨层并发限制**（rev5 文档 13.9、风险 10）：这些分支不清理凭证，本设计不改变它们；本文不宣称其并发安全已完全证明。
+10. **rev5 复审提出的文案遗漏：** index.html:2182-2201 的登录失败提示在 UNKNOWN 时仍暗示点击会清理。属于 rev5 实施验收条件，本设计不处理。
+
+---
+
+## 12. 需要所有者决定的事项
+
+1. 是否允许修改当前冻结的 CryptoStore.kt（条件清理无法在不修改它的情况下实现，见第 3.4、3.5 节）。
+2. 是否允许新增持久化键 jw_auth_epoch（第 3.6 节）。
+3. 是否允许修改 Bridge.kt、index.html 和测试。
+4. 是否接受平台单次 commit() 多键原子性假设（与 A5 现状相同）。
+5. 是否在未来单独设计用代际号自动区分 D1/D3（第 5.6 节）。
+
+---
+
+## 13. 声明
+
+本文只是设计，未修改任何生产代码、测试、Kotlin、A5 文件或 pending key，未修改 main、60c5064、rev5 文档或 review/jw-cleanup-auto-recovery-design-3890022，未创建 PR，未合并，未构建或安装 APK。本文及后续设计审查通过都不构成实施授权。
