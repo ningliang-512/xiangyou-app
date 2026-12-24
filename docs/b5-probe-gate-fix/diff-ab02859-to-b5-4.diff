@@ -1,0 +1,30 @@
+diff --git a/tests/b5-probes-p1-p4.js b/tests/b5-probes-p1-p4.js
+index 5ed0a77..30dcd08 100755
+--- a/tests/b5-probes-p1-p4.js
++++ b/tests/b5-probes-p1-p4.js
+@@ -2,8 +2,9 @@
+ // Claude P1-P4 probe v4 + B5 dual-mode gate
+ // baseline 0df536d29b4ef9a02fff869fdbc8f0711f3be737 blob c06571598275203bbc996416094202454e70d5a8
+ // P1 fail-closed; P2-b late success defense; P3-b blocking; P4 defense+UNVERIFIED; fix P2b-4; drop P3-b-5; no sdLoginOp dump
+-// baseline exit: 0=forensics done AND known P3-a/P3-b both completed with their designated defect assertions failed and no test execution exception AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra
+-// regression exit: 0=all blocking pass; 1=blocking fail/assert mismatch; 2=infra; defense/low-pri do not block green
++// baseline exit: 0=forensics done AND known P3-a/P3-b both completed with their designated defect assertions failed and no test execution exception AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra or test execution exception
++// regression exit: 0=all blocking pass; 1=blocking fail/assert mismatch; 2=infra or test execution exception; defense/low-pri assertion failures do not block green
++// B5-4: an execution exception in ANY test (every class, both modes) exits 2, ahead of all exit-1 verdicts.
+ 'use strict';
+ const fs = require('fs'), vm = require('vm'), crypto = require('crypto'), path = require('path');
+ const { execFileSync } = require('child_process');
+@@ -734,7 +735,12 @@ async function jwReachableFormWithCacheA() {
+     console.log('  ' + t + ' [' + cls + ']: ' + (!completedTests.includes(t) ? 'NOT RUN' : (failedByTest[t] ? 'FAIL -> ' + failedByTest[t].join('；') : 'PASS')) +
+       (gapByTest[t] ? '  product-gap -> ' + gapByTest[t].join('；') : ''));
+   }
+-  if (!done || !countOk) {
++  // B5-4: a test that threw did not produce a trustworthy result, whatever its class.
++  const exceptionTests = PLANNED_TESTS.filter(t => exceptionByTest[t]);
++  if (exceptionTests.length) {
++    console.log('结论：测试执行异常=' + JSON.stringify(exceptionTests) + '（executed=' + executedAssertions + ' planned=' + plannedAssert + '），结果无效，退出码 2');
++    process.exitCode = 2;
++  } else if (!done || !countOk) {
+     console.log('结论：未完整完成（基础设施/超时/提前返回），退出码非 0');
+     process.exitCode = process.exitCode === 2 ? 2 : 1;
+   } else if (!assertCountOk) {

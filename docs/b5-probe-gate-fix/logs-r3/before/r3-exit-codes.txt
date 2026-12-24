@@ -1,0 +1,16 @@
+P2a baseline EXIT=0 assertions=86 injected_seen=yes
+P2a regression EXIT=1 assertions=86 injected_seen=yes
+P2b baseline EXIT=0 assertions=86 injected_seen=yes
+P2b regression EXIT=1 assertions=86 injected_seen=yes
+P2b2 baseline EXIT=0 assertions=86 injected_seen=yes
+P2b2 regression EXIT=1 assertions=86 injected_seen=yes
+P4b baseline EXIT=0 assertions=86 injected_seen=yes
+P4b regression EXIT=1 assertions=86 injected_seen=yes
+P4c baseline EXIT=0 assertions=86 injected_seen=yes
+P4c regression EXIT=1 assertions=86 injected_seen=yes
+P4d baseline EXIT=0 assertions=86 injected_seen=yes
+P4d regression EXIT=1 assertions=86 injected_seen=yes
+P1 baseline EXIT=1 assertions=86 injected_seen=yes
+P1 regression EXIT=1 assertions=86 injected_seen=yes
+X1 baseline EXIT=1 assertions=86 injected_seen=yes
+X1 regression EXIT=1 assertions=86 injected_seen=yes
