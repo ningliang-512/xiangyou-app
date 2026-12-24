@@ -187,6 +187,11 @@
         <div class="actions"><button class="ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
         <div class="actions" id="jw-recover-wrap" style="display:none">
           <button class="ghost" id="jw-recover-logout">退出并清理旧凭证</button>
+          <div id="jw-recover-choice" style="display:none;width:100%">
+            <div class="hint" id="jw-recover-account"></div>
+            <button class="ghost" id="jw-recover-keep">保留当前账号并解除拦截</button>
+            <button class="ghost" id="jw-recover-logout-current">确认退出并清理当前账号</button>
+          </div>
         </div>
       </div>
     </div>
@@ -421,7 +426,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   let seq = 0; const pending = {};
   window.__nativeCb = (id, json) => {
     const p = pending[id]; if (!p) return; delete pending[id];
-    json && json.ok ? p.resolve(json) : p.reject(new Error((json && json.error) || '未知错误'));
+    if (json && json.ok) p.resolve(json);
+    else {
+      const err = new Error((json && json.error) || (json && json.result) || '未知错误');
+      err.native = json || null;
+      p.reject(err);
+    }
   };
   const callNative = (method, ...args) => new Promise((resolve, reject) => {
     const id = 'cb' + (++seq); pending[id] = { resolve, reject };
@@ -1579,6 +1589,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   let jwRefreshBlocked = jwGateAfter(
     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
   let jwLastNativeState = null;
+  var jwRecoverUiBranch = '';
   let jwRecoverCleaning = false;
   // 启动分类完成前同步阻止登录与旧会话展示；JS 退出意图本身不授权自动清理。
   let jwLoginHold = true;
@@ -1607,7 +1618,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (wrap) wrap.style.display = 'flex';
     if (btn && !jwRecoverCleaning) {
       btn.disabled = false;
-      btn.textContent = '退出并清理旧凭证';
+      btn.textContent = (typeof jwRecoverUiBranch !== 'undefined' && jwRecoverUiBranch === '1B') ? '重新读取状态' : '退出并清理旧凭证';
     }
   }
   function updateJwRecoverUi() {
@@ -1619,7 +1630,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     wrap.style.display = show ? 'flex' : 'none';
     if (!jwRecoverCleaning) {
       btn.disabled = false;
-      btn.textContent = '退出并清理旧凭证';
+      btn.textContent = (typeof jwRecoverUiBranch !== 'undefined' && jwRecoverUiBranch === '1B') ? '重新读取状态' : '退出并清理旧凭证';
     }
   }
   function hideJwResultKeepLogin() {
@@ -2254,7 +2265,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   $('jw-logout').addEventListener('click', async () => {
     if (jwRefreshBlocked) return;  // 防重复点退出
     // 先持久化退出意图再调原生：进程被杀/原生失败后重启，门控仍关闭
-    store.set('jw_logout_pending', { at: Date.now() });
+    store.set('jw_logout_pending', { at: Date.now(), user: (jwOwner && jwOwner !== 'web-unverified') ? jwOwner : null });
     jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
     invalidateJwRequests();
     let logoutError = '';
@@ -2281,14 +2292,108 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       renderHome();
     }
   });
-  async function recoverJwLogout() {
-    // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
-    if (jwRecoverCleaning) return;
-    jwRecoverCleaning = true;
-    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+  let jwRecoverConfirmSnap = null;
+  function jwIntentUser(intent) {
+    if (!intent || typeof intent !== 'object') return null;
+    return (typeof intent.user === 'string') ? intent.user : null;
+  }
+  function jwRewriteLogoutIntent() {
+    const prev = store.get('jw_logout_pending', null);
+    const user = jwIntentUser(prev);
+    store.set('jw_logout_pending', { at: Date.now(), user: user });
+  }
+  function jwDisplayAccount(st) {
+    const shown = (st && typeof st.jwUser === 'string') ? st.jwUser : '';
+    if (shown === 'web-unverified' || shown === '') {
+      return shown === 'web-unverified' ? '网页登录账号（身份未核验）' : '无法识别的账号';
+    }
+    return shown;
+  }
+  function jwDiskIdentityNote(st) {
+    const shown = (st && typeof st.jwUser === 'string') ? st.jwUser : '';
+    const disk = st ? st.jwAuthIdentity : null;
+    if (disk === 'web-unverified' || (shown && disk && shown !== disk)) {
+      return '界面显示账号：' + jwDisplayAccount(st) + '；原生比较用的磁盘身份：' + (disk == null ? '无' : String(disk));
+    }
+    return '当前账号：' + jwDisplayAccount(st);
+  }
+  function hideJwRecoverChoice() {
+    const box = $('jw-recover-choice');
+    if (box) box.style.display = 'none';
+    const keep = $('jw-recover-keep');
+    const cur = $('jw-recover-logout-current');
+    if (keep) keep.style.display = '';
+    if (cur) cur.style.display = '';
+  }
+  function showJwRecoverChoice(st, mode) {
+    const box = $('jw-recover-choice');
+    const acc = $('jw-recover-account');
+    const keep = $('jw-recover-keep');
+    const cur = $('jw-recover-logout-current');
+    if (acc) acc.textContent = jwDiskIdentityNote(st);
+    if (keep) keep.style.display = '';
+    if (cur) cur.style.display = mode === 'branch4' ? '' : 'none';
+    if (box) box.style.display = 'block';
     const btn = $('jw-recover-logout');
-    if (btn) { btn.disabled = true; btn.textContent = '清理中…'; }
-    store.set('jw_logout_pending', { at: Date.now() });
+    if (btn) btn.style.display = 'none';
+  }
+  function classifyJwRecovery(st, readOk) {
+    if (!readOk || !st || typeof st.jwLogoutPending !== 'boolean' || typeof st.persistenceUnconfirmed !== 'boolean') return '1B';
+    if (st.jwLogoutPending === true || st.persistenceUnconfirmed === true) return '1A';
+    if (typeof st.jwLoggedIn !== 'boolean') return '1B';
+    if (st.jwLoggedIn === false) return '2';
+    const intentUser = jwIntentUser(store.get('jw_logout_pending', null));
+    const jwUser = (typeof st.jwUser === 'string') ? st.jwUser : '';
+    const real = (v) => typeof v === 'string' && v !== '' && v !== 'web-unverified';
+    if (real(intentUser) && real(jwUser) && intentUser !== jwUser) return '3';
+    return '4';
+  }
+  async function finishJwAuthoritativeCleanup(logoutError) {
+    if (logoutError) {
+      hideJwResultKeepLogin();
+      showError($('jw-error'), '退出清理失败：' + logoutError);
+      try {
+        const stFail = await callNative('getState');
+        rememberJwNativeState(stFail);
+      } catch (e) { jwLastNativeState = null; }
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+      else updateJwRecoverUi();
+      return false;
+    }
+    let st = null;
+    try { st = await callNative('getState'); }
+    catch (e) {
+      jwLastNativeState = null;
+      hideJwResultKeepLogin();
+      showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+      else updateJwRecoverUi();
+      return false;
+    }
+    rememberJwNativeState(st);
+    if (!jwNativeCleanupConfirmed(st)) {
+      hideJwResultKeepLogin();
+      const reason = (st && st.jwLogoutPending)
+        ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理'
+        : (st && st.persistenceUnconfirmed)
+          ? '凭证持久化未确认，请再次退出并清理'
+          : '原生清理结果无法确认，请再次退出并清理';
+      showError($('jw-error'), reason);
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+      else updateJwRecoverUi();
+      return false;
+    }
+    store.del('jw_logout_pending');
+    hideJwResultKeepLogin();
+    showError($('jw-error'), '');
+    jwRecoverUiBranch = '';
+    hideJwRecoverChoice();
+    if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+    updateJwRecoverUi();
+    return true;
+  }
+  async function runJwAuthoritativeLogout() {
+    jwRewriteLogoutIntent();
     jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
     invalidateJwRequests();
     hideJwResultKeepLogin();
@@ -2297,68 +2402,294 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     store.del('status_jw'); store.del('jw_status');
     jwOwner = ''; store.del('jw_owner');
     clearWidgetData();
-    showError($('jw-error'), '');
     let logoutError = '';
     try { await callNative('jwLogout'); }
     catch (e) { logoutError = e.message || '退出清理失败'; }
-    try {
-      if (logoutError) {
-        hideJwResultKeepLogin();
-        showError($('jw-error'), '退出清理失败：' + logoutError);
-        try {
-          const stFail = await callNative('getState');
-          rememberJwNativeState(stFail);
-        } catch (e) { jwLastNativeState = null; }
-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
-        else updateJwRecoverUi();
+    return finishJwAuthoritativeCleanup(logoutError);
+  }
+  async function applyJwRecoveryBranch(branch, st) {
+    const btn = $('jw-recover-logout');
+    hideJwRecoverChoice();
+    if (btn) btn.style.display = '';
+    if (branch === '1A') {
+      jwRecoverUiBranch = '1A';
+      if (btn) btn.textContent = '退出并清理旧凭证';
+      await runJwAuthoritativeLogout();
+      return;
+    }
+    if (branch === '1B') {
+      jwRecoverUiBranch = '1B';
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+      if (btn) { btn.style.display = ''; btn.textContent = '重新读取状态'; }
+      showError($('jw-error'), '无法确认教务状态，点击只会重新读取教务状态，不会执行退出或清理');
+      return;
+    }
+    if (branch === '2') {
+      jwRecoverUiBranch = '2';
+      let again = null, ok = false;
+      try { again = await callNative('getState'); ok = true; } catch (e) { ok = false; }
+      const next = classifyJwRecovery(again, ok);
+      if (next !== '2' || !again || again.jwLogoutPending !== false || again.persistenceUnconfirmed !== false || again.jwLoggedIn !== false) {
+        if (ok) rememberJwNativeState(again);
+        await applyJwRecoveryBranch(next === '2' ? '1B' : next, again);
         return;
       }
-      let st = null;
-      try { st = await callNative('getState'); }
-      catch (e) {
-        jwLastNativeState = null;
-        hideJwResultKeepLogin();
-        showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
-        else updateJwRecoverUi();
-        return;
-      }
-      rememberJwNativeState(st);
-      if (!jwNativeCleanupConfirmed(st)) {
-        hideJwResultKeepLogin();
-        const reason = (st && st.jwLogoutPending)
-          ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理'
-          : (st && st.persistenceUnconfirmed)
-            ? '凭证持久化未确认，请再次退出并清理'
-            : '原生清理结果无法确认，请再次退出并清理';
-        showError($('jw-error'), reason);
-        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
-        else updateJwRecoverUi();
-        return;
-      }
+      rememberJwNativeState(again);
+      store.del('jw_logout_pending');
       hideJwResultKeepLogin();
       showError($('jw-error'), '');
-      // 本次 jwLogout 未失败，且重新读到两个原生字段均为 false：解除登录阻止。
-      // 不要求 JS 退出意图消失，也不看 jwLocal。
       if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+      jwRecoverUiBranch = '';
+      hideJwRecoverChoice();
       updateJwRecoverUi();
+      return;
+    }
+    if (branch === '3') {
+      jwRecoverUiBranch = '3';
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+      jwRecoverConfirmSnap = { branch: '3', user: st.jwUser, state: st };
+      showJwRecoverChoice(st, 'branch3');
+      showError($('jw-error'), '当前登录账号与旧退出意图所属账号不同。只能保留当前账号，恢复流程不会清理凭证。');
+      return;
+    }
+    // branch 4: D1/D3 仍由用户显式二选一，不自动区分
+    jwRecoverUiBranch = '4';
+    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+    const identity = st && st.jwAuthIdentity;
+    const epoch = st && st.jwAuthEpoch;
+    jwRecoverConfirmSnap = {
+      branch: '4',
+      shown: (st && typeof st.jwUser === 'string') ? st.jwUser : '',
+      expectedIdentity: identity,
+      expectedEpoch: epoch,
+      state: st
+    };
+    showJwRecoverChoice(st, 'branch4');
+    showError($('jw-error'), '无法区分旧凭证残留与当前账号重新登录。请确认是否退出并清理当前账号，或保留当前账号。');
+  }
+  async function recoverJwLogout() {
+    // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
+    // 下列局部实现只在本函数被单独提取、外层分支函数不在作用域时使用；页面完整加载时走外层函数。
+    if (typeof classifyJwRecovery !== 'function' || typeof applyJwRecoveryBranch !== 'function') {
+      const intentUserOf = (intent) => (intent && typeof intent === 'object' && typeof intent.user === 'string') ? intent.user : null;
+      const classify = (st, readOk) => {
+        if (!readOk || !st || typeof st.jwLogoutPending !== 'boolean' || typeof st.persistenceUnconfirmed !== 'boolean') return '1B';
+        if (st.jwLogoutPending === true || st.persistenceUnconfirmed === true) return '1A';
+        if (typeof st.jwLoggedIn !== 'boolean') return '1B';
+        if (st.jwLoggedIn === false) return '2';
+        const intentUser = intentUserOf(store.get('jw_logout_pending', null));
+        const jwUser = (typeof st.jwUser === 'string') ? st.jwUser : '';
+        const real = (v) => typeof v === 'string' && v !== '' && v !== 'web-unverified';
+        if (real(intentUser) && real(jwUser) && intentUser !== jwUser) return '3';
+        return '4';
+      };
+      const finishCleanup = async (logoutError) => {
+        if (logoutError) {
+          hideJwResultKeepLogin();
+          showError($('jw-error'), '退出清理失败：' + logoutError);
+          try { rememberJwNativeState(await callNative('getState')); } catch (e) { jwLastNativeState = null; }
+          return;
+        }
+        let st2 = null;
+        try { st2 = await callNative('getState'); }
+        catch (e) {
+          jwLastNativeState = null;
+          hideJwResultKeepLogin();
+          showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
+          return;
+        }
+        rememberJwNativeState(st2);
+        if (!jwNativeCleanupConfirmed(st2)) {
+          hideJwResultKeepLogin();
+          showError($('jw-error'), (st2 && st2.jwLogoutPending) ? '旧凭证清理未确认，原生 pending 仍在，请再次退出并清理' : '原生清理结果无法确认，请再次退出并清理');
+          return;
+        }
+        store.del('jw_logout_pending');
+        hideJwResultKeepLogin();
+        showError($('jw-error'), '');
+        if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+        updateJwRecoverUi();
+      };
+      if (jwRecoverCleaning) return;
+      jwRecoverCleaning = true;
+      try {
+        let st = null, readOk = false;
+        try { st = await callNative('getState'); readOk = true; } catch (e) { readOk = false; }
+        if (readOk) rememberJwNativeState(st);
+        const branch = classify(st, readOk);
+        if (branch === '1A') {
+          const prev = store.get('jw_logout_pending', null);
+          store.set('jw_logout_pending', { at: Date.now(), user: intentUserOf(prev) });
+          jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
+          invalidateJwRequests();
+          hideJwResultKeepLogin();
+          let logoutError = '';
+          try { await callNative('jwLogout'); }
+          catch (e) { logoutError = e.message || '退出清理失败'; }
+          await finishCleanup(logoutError);
+        } else if (branch === '1B') {
+          showError($('jw-error'), '无法确认教务状态，点击只会重新读取教务状态，不会执行退出或清理');
+        } else if (branch === '2') {
+          let again = null, ok = false;
+          try { again = await callNative('getState'); ok = true; } catch (e) { ok = false; }
+          if (classify(again, ok) === '2' && again && again.jwLogoutPending === false && again.persistenceUnconfirmed === false && again.jwLoggedIn === false) {
+            store.del('jw_logout_pending');
+            if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+            updateJwRecoverUi();
+          }
+        } else {
+          showError($('jw-error'), '无法区分旧凭证残留与当前账号重新登录。请确认是否退出并清理当前账号，或保留当前账号。');
+        }
+      } finally {
+        jwRecoverCleaning = false;
+        renderHome();
+      }
+      return;
+    }
+    if (jwRecoverCleaning) return;
+    jwRecoverCleaning = true;
+    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+    const btn = $('jw-recover-logout');
+    if (btn) { btn.disabled = true; }
+    showError($('jw-error'), '');
+    try {
+      let st = null, readOk = false;
+      try { st = await callNative('getState'); readOk = true; } catch (e) { readOk = false; }
+      if (readOk) rememberJwNativeState(st);
+      else jwLastNativeState = null;
+      const branch = classifyJwRecovery(st, readOk);
+      await applyJwRecoveryBranch(branch, st);
     } finally {
       jwRecoverCleaning = false;
-      if (btn) { btn.disabled = false; btn.textContent = '退出并清理旧凭证'; }
+      if (btn) btn.disabled = false;
       if (typeof jwLoginHold !== 'undefined' && jwLoginHold) {
         if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
-        else {
-          updateJwRecoverUi();
-          const wrap = $('jw-recover-wrap');
-          if (wrap) wrap.style.display = 'flex';
-        }
+        const wrap = $('jw-recover-wrap');
+        if (wrap) wrap.style.display = 'flex';
       } else {
         updateJwRecoverUi();
       }
       renderHome();
     }
   }
+  async function jwRecoverKeepCurrent() {
+    if (jwRecoverCleaning) return;
+    const snap = jwRecoverConfirmSnap;
+    if (!snap || (snap.branch !== '3' && snap.branch !== '4')) return;
+    jwRecoverCleaning = true;
+    try {
+      let st = null, ok = false;
+      try { st = await callNative('getState'); ok = true; } catch (e) { ok = false; }
+      const branch = classifyJwRecovery(st, ok);
+      if (!ok || !st || st.jwLogoutPending !== false || st.persistenceUnconfirmed !== false || st.jwLoggedIn !== true) {
+        await applyJwRecoveryBranch(branch, st);
+        return;
+      }
+      if (snap.branch === '3' && st.jwUser !== snap.user) {
+        await applyJwRecoveryBranch(branch, st);
+        return;
+      }
+      rememberJwNativeState(st);
+      store.del('jw_logout_pending');
+      hideJwRecoverChoice();
+      hideJwResultKeepLogin();
+      showError($('jw-error'), '');
+      if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+      updateJwRecoverUi();
+    } finally {
+      jwRecoverCleaning = false;
+      renderHome();
+    }
+  }
+  async function jwRecoverConfirmLogoutCurrent() {
+    if (jwRecoverCleaning) return;
+    const snap = jwRecoverConfirmSnap;
+    if (!snap || snap.branch !== '4') return;
+    const shown = snap.shown;
+    const expectedIdentity = snap.expectedIdentity;
+    const expectedEpoch = snap.expectedEpoch;
+    const label = jwDisplayAccount(snap.state);
+    const diskNote = (expectedIdentity === 'web-unverified' || (shown && expectedIdentity && shown !== expectedIdentity))
+      ? '界面显示「' + label + '」，原生将按磁盘身份「' + expectedIdentity + '」比较。'
+      : '';
+    const confirmed = (typeof confirm === 'function')
+      ? confirm('确认退出并清理当前账号「' + label + '」？' + diskNote)
+      : false;
+    if (!confirmed) return;
+    if (typeof expectedIdentity !== 'string' || !expectedIdentity || typeof expectedEpoch !== 'string' || !expectedEpoch) {
+      await applyJwRecoveryBranch('1B', snap.state);
+      return;
+    }
+    jwRecoverCleaning = true;
+    try {
+      let st = null, ok = false;
+      try { st = await callNative('getState'); ok = true; } catch (e) { ok = false; }
+      // 确认后复读只用于提前发现可见变化；期望身份与代际号仍取确认界面依据的那一次 getState，不替换。
+      const recheckOk = ok && st
+        && st.jwLogoutPending === false
+        && st.persistenceUnconfirmed === false
+        && st.jwLoggedIn === true
+        && typeof st.jwUser === 'string'
+        && st.jwUser === shown;
+      if (!recheckOk) {
+        const branch = classifyJwRecovery(st, ok);
+        await applyJwRecoveryBranch(branch === '4' ? '4' : branch, st);
+        return;
+      }
+      jwRewriteLogoutIntent();
+      jwRefreshBlocked = jwGateAfter('logout-start', jwRefreshBlocked);
+      invalidateJwRequests();
+      hideJwResultKeepLogin();
+      let result = '';
+      let logoutError = '';
+      try {
+        const cleared = await callNative('jwConditionalLogout', expectedIdentity, expectedEpoch);
+        result = (cleared && cleared.result) || 'cleared';
+      } catch (e) {
+        result = (e && e.native && e.native.result) || '';
+        logoutError = (e && e.message) || '条件清理失败';
+      }
+      if (result === 'cleared' && !logoutError) {
+        await finishJwAuthoritativeCleanup('');
+        return;
+      }
+      if (result === 'state_unknown') {
+        await applyJwRecoveryBranch('1B', st);
+        return;
+      }
+      if (result === 'native_pending') {
+        await applyJwRecoveryBranch('1A', st);
+        return;
+      }
+      if (result === 'no_credentials') {
+        await applyJwRecoveryBranch('2', st);
+        return;
+      }
+      if (result === 'state_changed' || result === 'busy') {
+        let again = null, againOk = false;
+        try { again = await callNative('getState'); againOk = true; } catch (e2) { againOk = false; }
+        if (result === 'busy') {
+          if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+          showError($('jw-error'), '教务登录或退出进行中，请稍后重新读取状态');
+          return;
+        }
+        const branch = classifyJwRecovery(again, againOk);
+        await applyJwRecoveryBranch(branch, again);
+        if (branch === '4') showError($('jw-error'), '账号或登录状态已变化，请重新确认当前账号');
+        return;
+      }
+      // 清理失败、入队失败或被取代：保留意图和门控。任何拒绝都不得改调无条件 jwLogout。
+      hideJwResultKeepLogin();
+      showError($('jw-error'), '退出清理失败：' + (logoutError || result || '条件清理未完成'));
+      if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+    } finally {
+      jwRecoverCleaning = false;
+      renderHome();
+    }
+  }
   $('jw-recover-logout').addEventListener('click', () => recoverJwLogout());
+  if ($('jw-recover-keep')) $('jw-recover-keep').addEventListener('click', () => jwRecoverKeepCurrent());
+  if ($('jw-recover-logout-current')) $('jw-recover-logout-current').addEventListener('click', () => jwRecoverConfirmLogoutCurrent());
 
 
   // ---------- 乐校通个人余额（只读） ----------

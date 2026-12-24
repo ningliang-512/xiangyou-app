@@ -43,6 +43,11 @@ class Bridge(
         } catch (e: Exception) {
             "?"
         }
+        val jwAuthSnap = try {
+            store.jwAuthSnapshot()
+        } catch (_: Exception) {
+            JwAuthSnapshot(null, true, null, false, true, false)
+        }
         reply(
             cbId, JSONObject()
                 .put("ok", true)
@@ -62,6 +67,9 @@ class Bridge(
                 .put("jwOwner", CryptoStore.jwState().owner ?: JSONObject.NULL)
                 .put("authVersion", CryptoStore.jwState().version)
                 .put("persistenceUnconfirmed", CryptoStore.persistenceUnconfirmed)
+                // 磁盘身份与可信代际号。迁移失败或代际号不可信时 jwAuthEpoch 为 null。
+                .put("jwAuthIdentity", jwAuthSnap.identity ?: JSONObject.NULL)
+                .put("jwAuthEpoch", jwAuthSnap.epoch ?: JSONObject.NULL)
                 .put("sdAuthPending", store.hasSdPending())
                 .put("sdPersistenceUnconfirmed", CryptoStore.sdPersistenceUnconfirmed)
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
@@ -383,6 +391,55 @@ class Bridge(
                 }
                 r
             }, { result -> finish(result) })
+        } catch (e: Exception) {
+            finish("submit_failed")
+        }
+    }
+
+    /**
+     * 条件清理：仅供恢复流程在用户显式确认退出当前账号后调用。
+     * expectedIdentity / expectedEpoch 必须来自确认界面所依据的同一次 getState。
+     * 任何拒绝都不清理，也不降级为无条件 jwLogout。
+     */
+    @JavascriptInterface
+    fun jwConditionalLogout(cbId: String, expectedIdentity: String, expectedEpoch: String) {
+        if (expectedIdentity.isEmpty() || expectedEpoch.isEmpty()) {
+            reply(cbId, JSONObject().put("ok", false).put("result", "state_unknown"))
+            return
+        }
+        if (!store.tryBeginJwAuth()) {
+            reply(cbId, JSONObject().put("ok", false).put("result", "busy"))
+            return
+        }
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish(result: String) {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    reply(cbId, when (result) {
+                        "success" -> JSONObject().put("ok", true).put("result", "cleared")
+                        "superseded" -> JSONObject().put("ok", false).put("result", "superseded")
+                        "submit_failed" -> JSONObject().put("ok", false).put("result", "submit_failed")
+                        "failed" -> JSONObject().put("ok", false).put("result", "failed")
+                        "cleanup_failed" -> JSONObject().put("ok", false).put("result", "cleanup_failed")
+                        else -> JSONObject().put("ok", false).put("result", result)
+                    })
+                } finally {
+                    store.endJwAuth()
+                }
+            }
+        }
+        try {
+            val sync = store.jwConditionalLogout(expectedIdentity, expectedEpoch, { tx ->
+                val r = store.clearJwCredentials(tx)
+                if (r == TxCommitResult.COMMITTED) {
+                    CryptoStore.jwSession.runIfCurrent(tx.gen) {
+                        chaoxing.restore(null, null)
+                        try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+                    }
+                }
+                r
+            }, { result -> finish(result) })
+            if (sync != null) finish(sync)
         } catch (e: Exception) {
             finish("submit_failed")
         }

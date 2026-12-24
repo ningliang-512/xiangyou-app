@@ -10,10 +10,11 @@ const html = fs.readFileSync(htmlPath, 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 const REJECT = '旧凭证清理未确认，请先退出后重试';
-const pendingState = { ok: true, jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
-const unconfirmedState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: true, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
-const cleanState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
-const liveSession = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: true, jwUser: '2026001' };
+const pendingState = { ok: true, jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
+const unconfirmedState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: true, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
+const cleanState = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '', jwAuthIdentity: null, jwAuthEpoch: 'epoch-cleared' };
+const liveSession = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
+const branch4State = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: false, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
 
 const oldKb = {
   owner: '2026001', updatedAt: Date.now() - 40 * 60000, quality: 'fresh',
@@ -29,7 +30,7 @@ const oldSessionSeed = {
 
 function makeEnv(native, seed = {}) {
   const secure = new Map(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)]));
-  const els = {}, listeners = {}, docListeners = {}, calls = [];
+  const els = {}, listeners = {}, docListeners = {}, calls = [], condCalls = [];
   const mk = id => ({ id, style: {}, dataset: {}, value: '', checked: false, textContent: '', innerHTML: '', disabled: false,
     classList: { _s: new Set(), add(c){ this._s.add(c); }, remove(c){ this._s.delete(c); }, toggle(){}, contains(c){ return this._s.has(c); } },
     addEventListener(ev, fn) { (listeners[id + ':' + ev] ||= []).push(fn); },
@@ -56,14 +57,28 @@ function makeEnv(native, seed = {}) {
     },
     jwLogin: id => { calls.push('jwLogin'); return reply(id, opt.login === 'ok' ? { ok: true } : { ok: false, error: opt.login === 'reject-cleanup' ? REJECT : opt.login.slice(5) }); },
     jwWebLogin: id => { calls.push('jwWebLogin'); return reply(id, opt.web === 'ok' ? { ok: true, unverified: true } : { ok: false, error: opt.web === 'reject-cleanup' ? REJECT : opt.web.slice(5) }); },
-    jwLogout: id => { calls.push('jwLogout'); return reply(id, opt.logout === 'ok' ? { ok: true } : { ok: false, error: '凭证清理未完成' }); },
+    jwLogout: id => {
+      calls.push('jwLogout');
+      if (opt.logout === 'ok') opt.state = cleanState;
+      return reply(id, opt.logout === 'ok' ? { ok: true } : { ok: false, error: '凭证清理未完成' });
+    },
+    jwConditionalLogout: (id, identity, epoch) => {
+      calls.push('jwConditionalLogout');
+      condCalls.push({ identity, epoch, stateAtCall: opt.state });
+      const planned = opt.conditional || 'cleared';
+      if (planned === 'cleared') {
+        opt.state = cleanState;
+        return reply(id, { ok: true, result: 'cleared' });
+      }
+      return reply(id, { ok: false, result: planned });
+    },
     jwFetch: id => { calls.push('jwFetch'); return reply(id, { ok: false, error: 'unused' }); },
     jwRenderFetch: id => { calls.push('jwRenderFetch'); return reply(id, { ok: false, error: 'unused' }); },
   };
   const Native = new Proxy(impl, { get: (t, k) => t[k] || ((id) => { if (typeof id === 'string' && /^cb\d+$/.test(id)) reply(id, { ok: false, error: 'unused' }); }) });
   const ls = new Map();
   ctx = { Native, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, setImmediate, URLSearchParams,
-    navigator: { onLine: true }, confirm: () => true,
+    navigator: { onLine: true }, confirm: () => opt.confirm !== false,
     localStorage: { get length() { return ls.size; }, key: i => [...ls.keys()][i], getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k) },
     document: { hidden: false, getElementById: $, querySelectorAll: () => [], querySelector: () => null,
       addEventListener(ev, fn) { (docListeners[ev] ||= []).push(fn); }, createElement: mk, body: mk('body') },
@@ -85,14 +100,15 @@ function makeEnv(native, seed = {}) {
   const cacheKept = () => secure.has('cache_jw_kb');
   const refreshCalls = () => calls.filter(c => c === 'jwFetch' || c === 'jwRenderFetch').length;
   const logoutCalls = () => calls.filter(c => c === 'jwLogout').length;
+  const conditionalCalls = () => calls.filter(c => c === 'jwConditionalLogout').length;
   const releaseBoot = () => { if (opt.heldBoot) { const fn = opt.heldBoot; opt.heldBoot = null; fn(); } };
   const foreground = async () => { ctx.document.hidden = false; await Promise.all((docListeners.visibilitychange || []).map(f => f())); await tick(); };
   const network = async () => { if (typeof ctx.__networkOnline === 'function') ctx.__networkOnline(); await tick(); };
   const syncPages = async () => { if (typeof ctx.syncLoginStates === 'function') await ctx.syncLoginStates(); await tick(); };
   const manualRefresh = async () => { if (typeof ctx.refreshJw === 'function') await ctx.refreshJw(false); await tick(); };
   const partitionRefresh = async () => { if (typeof ctx.refreshJw === 'function') await ctx.refreshJw(false, ['kb']); await tick(); };
-  return { $, opt, calls, tick, click, login, webLogin, recoverVisible, err, btnRestored, loginHeld, resultHidden,
-    homeShowsOld, cacheKept, refreshCalls, logoutCalls, releaseBoot, foreground, network, syncPages, manualRefresh,
+  return { $, opt, calls, condCalls, tick, click, login, webLogin, recoverVisible, err, btnRestored, loginHeld, resultHidden,
+    homeShowsOld, cacheKept, refreshCalls, logoutCalls, conditionalCalls, releaseBoot, foreground, network, syncPages, manualRefresh,
     partitionRefresh, secure, ctx };
 }
 
@@ -193,9 +209,10 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
       const E = makeEnv({ boot: cleanState, state: pendingState }); await E.tick();
       await E[run]();
       const shownAfterReject = E.recoverVisible();
-      E.opt.state = cleanState; E.opt[key] = 'ok';
+      E.opt[key] = 'ok';
       await E.click('jw-recover-logout'); await E.tick();
-      ok(label + ' / recovery: cleanup called native jwLogout', E.calls.includes('jwLogout'));
+      ok(label + ' / recovery: branch 1A cleanup called native jwLogout', E.calls.includes('jwLogout'));
+      ok(label + ' / recovery: branch 1A did not call conditional logout', !E.calls.includes('jwConditionalLogout'));
       ok(label + ' / recovery: entry hidden and error cleared after successful cleanup', !E.recoverVisible() && E.err() === '', 'display=' + E.$('jw-recover-wrap').style.display + ' error=' + E.err());
       await E[run]();
       ok(label + ' / recovery: shown after rejection, then login succeeds after cleanup', shownAfterReject && E.$('jw-result').style.display === 'block', 'shownAfterReject=' + shownAfterReject + ' result=' + E.$('jw-result').style.display + ' error=' + E.err());
@@ -224,16 +241,16 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
   }
 
   {
-    const E = makeEnv({ boot: pendingState, state: cleanState, logout: 'ok' }, oldSessionSeed); await E.tick();
+    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }, oldSessionSeed); await E.tick();
     ok('r2/r4 native pending: auto cleanup attempted once', E.logoutCalls() === 1, 'logout=' + E.logoutCalls() + ' calls=' + E.calls.join(','));
-    ok('r3 pending auto recovery success: login hold released even if JS intent remains', E.secure.has('jw_logout_pending') && !E.loginHeld(), 'intent=' + E.secure.has('jw_logout_pending') + ' disabled=' + E.$('jw-login-btn').disabled);
+    ok('r3 pending auto recovery success: confirmed cleanup deletes JS intent and releases hold', !E.secure.has('jw_logout_pending') && !E.loginHeld(), 'intent=' + E.secure.has('jw_logout_pending') + ' disabled=' + E.$('jw-login-btn').disabled);
     E.opt.login = 'ok';
     await E.login();
     ok('r3 pending auto recovery success: user can login afterwards', E.calls.includes('jwLogin') && E.$('jw-result').style.display === 'block', 'result=' + E.$('jw-result').style.display + ' calls=' + E.calls.join(','));
   }
 
   {
-    const E = makeEnv({ boot: unconfirmedState, state: cleanState, logout: 'ok' }); await E.tick();
+    const E = makeEnv({ boot: unconfirmedState, state: unconfirmedState, logout: 'ok' }); await E.tick();
     ok('r4 persistenceUnconfirmed true with both fields boolean: auto cleanup attempted', E.logoutCalls() === 1, 'logout=' + E.logoutCalls());
   }
 
@@ -295,12 +312,17 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
   }
 
   {
-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwSessionReady: false, jwUser: '2026001' };
-    const E = makeEnv({ boot: localClean, state: cleanState, logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: false, jwUser: '2026001', jwAuthIdentity: '2026001', jwAuthEpoch: 'epoch-a' };
+    const E = makeEnv({ boot: localClean, state: localClean, logout: 'ok', conditional: 'cleared' }, { jw_logout_pending: { at: 1 } }); await E.tick();
     ok('r3 manual recovery setup: JS intent keeps hold', E.loginHeld() && E.recoverVisible());
     await E.click('jw-recover-logout'); await E.tick();
-    ok('r3 manual recovery success: JS intent remains', E.secure.has('jw_logout_pending'));
-    ok('r3 manual recovery success: hold released without requiring intent to disappear', !E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
+    ok('r3 branch 4 click does not call jwLogout or conditional logout before choice', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
+    ok('r3 branch 4 keeps hold until explicit choice', E.loginHeld());
+    await E.click('jw-recover-logout-current'); await E.tick();
+    ok('r3 branch 4 option 2 calls jwConditionalLogout with snapshot identity and epoch', E.condCalls.length === 1 && E.condCalls[0].identity === '2026001' && E.condCalls[0].epoch === 'epoch-a', JSON.stringify(E.condCalls));
+    ok('r3 branch 4 option 2 does not call unconditional jwLogout', E.logoutCalls() === 0, 'logout=' + E.logoutCalls());
+    ok('r3 manual recovery success: JS intent deleted after confirmed cleanup', !E.secure.has('jw_logout_pending'));
+    ok('r3 manual recovery success: hold released after confirmed cleanup', !E.loginHeld(), 'disabled=' + E.$('jw-login-btn').disabled);
     await E.syncPages();
     ok('r3 leftover JS intent after confirmed recovery does not re-apply hold', !E.loginHeld());
     ok('r5 recovery confirm does not treat unlock as login success', E.resultHidden());
@@ -310,30 +332,32 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
   }
 
   {
-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
-    const E = makeEnv({ boot: localClean, state: cleanState, logout: 'fail' }, { jw_logout_pending: { at: 1 } }); await E.tick();
+    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'fail' }, { jw_logout_pending: { at: 1 } }); await E.tick();
     await E.click('jw-recover-logout'); await E.tick();
     ok('r3 manual recovery logout failure: hold kept', E.loginHeld());
     ok('r3 manual recovery logout failure: recovery entry kept', E.recoverVisible());
+    ok('r3 manual recovery logout failure: did not fall back to conditional logout', E.conditionalCalls() === 0);
   }
   {
-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
+    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '' };
     const E = makeEnv({ boot: localClean, state: 'fail', logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
     await E.click('jw-recover-logout'); await E.tick();
     ok('r3 manual recovery re-read failure: hold kept', E.loginHeld());
     ok('r3 manual recovery re-read failure: recovery entry kept', E.recoverVisible());
+    ok('r3 branch 1B re-read failure: no cleanup call', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
   }
   {
-    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwSessionReady: false, jwUser: '' };
+    const localClean = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwLoggedIn: false, jwSessionReady: false, jwUser: '' };
     const bad = { ok: true, jwLogoutPending: false, jwLocal: false };
     const E = makeEnv({ boot: localClean, state: bad, logout: 'ok' }, { jw_logout_pending: { at: 1 } }); await E.tick();
     await E.click('jw-recover-logout'); await E.tick();
     ok('r3 manual recovery invalid fields: hold kept', E.loginHeld());
     ok('r3 manual recovery invalid fields: recovery entry kept', E.recoverVisible());
+    ok('r3 branch 1B invalid fields: no cleanup call', E.logoutCalls() === 0 && E.conditionalCalls() === 0, 'calls=' + E.calls.join(','));
   }
 
   {
-    const E = makeEnv({ boot: pendingState, state: cleanState, logout: 'ok' }); await E.tick();
+    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }); await E.tick();
     ok('r2 cookie best-effort: auto recovery success does not require a cookie API', E.logoutCalls() === 1 && !E.loginHeld());
   }
 
@@ -349,6 +373,71 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
     ok('clean startup with live session: login hold released', !E.loginHeld());
     ok('clean startup with live session: recovery hidden', !E.recoverVisible());
     ok('clean startup with live session: old result may restore', E.$('jw-result').style.display === 'block', 'result=' + E.$('jw-result').style.display);
+  }
+
+  // ----- native conditional cleanup: JS result handling and argument passing only.
+  // These Node checks do not prove native lock ordering, persistLock serialisation, or commit atomicity.
+  {
+    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'cleared' }, { jw_logout_pending: { at: 1, user: '2026001' } });
+    await E.tick();
+    await E.click('jw-recover-logout'); await E.tick();
+    const shown = String(E.$('jw-recover-account').textContent || '');
+    ok('N26 branch 4 shows current account before choice', shown.includes('2026001'), 'account=' + shown);
+    E.opt.state = Object.assign({}, branch4State, { jwAuthEpoch: 'epoch-later' });
+    await E.click('jw-recover-logout-current'); await E.tick();
+    ok('N12/N25 option 2 passes identity and epoch from the confirmation getState, not a later read',
+      E.condCalls.length === 1 && E.condCalls[0].identity === '2026001' && E.condCalls[0].epoch === 'epoch-a',
+      JSON.stringify(E.condCalls));
+    ok('N16 option 2 success does not call unconditional jwLogout', E.logoutCalls() === 0);
+  }
+  {
+    const web = { ok: true, jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwLoggedIn: true, jwSessionReady: true, jwUser: '2026001', jwAuthIdentity: 'web-unverified', jwAuthEpoch: 'epoch-web' };
+    const E = makeEnv({ boot: web, state: web, conditional: 'cleared' }, { jw_logout_pending: { at: 1 } });
+    await E.tick();
+    await E.click('jw-recover-logout'); await E.tick();
+    const shown = String(E.$('jw-recover-account').textContent || '');
+    ok('N26 web-unverified UI distinguishes displayed identity from disk identity',
+      shown.includes('2026001') && shown.includes('web-unverified'), 'account=' + shown);
+    await E.click('jw-recover-logout-current'); await E.tick();
+    ok('N26 expectedIdentity is disk jwAuthIdentity, not displayed jwUser',
+      E.condCalls.length === 1 && E.condCalls[0].identity === 'web-unverified' && E.condCalls[0].epoch === 'epoch-web',
+      JSON.stringify(E.condCalls));
+  }
+  for (const code of ['state_changed', 'state_unknown', 'busy', 'native_pending', 'no_credentials', 'cleanup_failed', 'submit_failed', 'superseded', 'failed']) {
+    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: code }, { jw_logout_pending: { at: 1, user: '2026001' } });
+    await E.tick();
+    await E.click('jw-recover-logout'); await E.tick();
+    if (code === 'no_credentials') E.opt.state = cleanState;
+    if (code === 'state_changed') E.opt.state = Object.assign({}, branch4State, { jwUser: '2026002', jwAuthIdentity: '2026002', jwAuthEpoch: 'epoch-b' });
+    await E.click('jw-recover-logout-current'); await E.tick();
+    if (code === 'native_pending') ok('N15 native_pending reclassifies to branch 1A authoritative jwLogout', E.logoutCalls() === 1 && E.conditionalCalls() === 1, 'calls=' + E.calls.join(','));
+    else ok('N16 ' + code + ': rejection does not fall back to unconditional jwLogout', E.logoutCalls() === 0, 'calls=' + E.calls.join(','));
+    ok('N16 ' + code + ': hold kept or reclassified without claiming cleanup', E.loginHeld() || code === 'no_credentials' || code === 'native_pending', 'held=' + E.loginHeld());
+    if (code === 'state_unknown') ok('N14/N20 state_unknown enters branch 1B and does not clean', E.logoutCalls() === 0 && E.conditionalCalls() === 1 && E.loginHeld() && /不会执行退出或清理/.test(E.err()), 'error=' + E.err());
+    if (code === 'busy') ok('N11 busy keeps hold and does not retry cleanup', E.loginHeld() && E.conditionalCalls() === 1 && /重新读取状态/.test(E.err()), 'error=' + E.err());
+  }
+  {
+    const E = makeEnv({ boot: branch4State, state: branch4State, conditional: 'cleared', confirm: false }, { jw_logout_pending: { at: 1, user: '2026001' } });
+    await E.tick();
+    await E.click('jw-recover-logout'); await E.tick();
+    await E.click('jw-recover-logout-current'); await E.tick();
+    ok('branch 4 option 2 without explicit confirm does not call conditional logout', E.conditionalCalls() === 0 && E.loginHeld());
+  }
+  {
+    const missingEpoch = Object.assign({}, branch4State, { jwAuthEpoch: null });
+    const E = makeEnv({ boot: missingEpoch, state: missingEpoch }, { jw_logout_pending: { at: 1, user: '2026001' } });
+    await E.tick();
+    await E.click('jw-recover-logout'); await E.tick();
+    await E.click('jw-recover-logout-current'); await E.tick();
+    ok('N20a untrusted/null epoch does not call conditional logout or jwLogout', E.conditionalCalls() === 0 && E.logoutCalls() === 0 && E.loginHeld(), 'calls=' + E.calls.join(','));
+  }
+  {
+    const E = makeEnv({ boot: liveSession, state: liveSession }); await E.tick();
+    ok('N22 clean startup still releases hold', !E.loginHeld() && !E.recoverVisible());
+  }
+  {
+    const E = makeEnv({ boot: pendingState, state: pendingState, logout: 'ok' }); await E.tick();
+    ok('N22 startup auto recovery still uses authoritative jwLogout', E.logoutCalls() === 1 && E.conditionalCalls() === 0);
   }
 
   done = true;

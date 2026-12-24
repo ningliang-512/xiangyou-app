@@ -128,7 +128,15 @@ class CryptoStore(context: Context) {
                     }
                     ed.remove(pendingKey)
                     if (legacyKey != null) ed.remove(legacyKey)
-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
+                    // 教务登录提交：新代际号与凭证、pending 清除同一 editor、同一次 commit()。
+                    // 水电事务不写 jw_auth_epoch。
+                    if (pendingKey == KEY_JW_TX_PENDING) {
+                        ed.putString(KEY_JW_AUTH_EPOCH, UUID.randomUUID().toString())
+                    }
+                    if (ed.commit()) {
+                        if (pendingKey == KEY_JW_TX_PENDING) clearJwEpochMigrationFailed()
+                        TxCommitResult.COMMITTED
+                    } else TxCommitResult.FAILED
                 } catch (_: Exception) {
                     TxCommitResult.FAILED // pending 保留，冷启动 fail-closed
                 }
@@ -142,7 +150,14 @@ class CryptoStore(context: Context) {
                     keys.forEach { ed.remove(it) }
                     ed.remove(pendingKey)
                     if (legacyKey != null) ed.remove(legacyKey)
-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
+                    // 教务退出清理：新代际号与凭证删除、pending 删除同一 editor、同一次 commit()。
+                    if (pendingKey == KEY_JW_TX_PENDING) {
+                        ed.putString(KEY_JW_AUTH_EPOCH, UUID.randomUUID().toString())
+                    }
+                    if (ed.commit()) {
+                        if (pendingKey == KEY_JW_TX_PENDING) clearJwEpochMigrationFailed()
+                        TxCommitResult.COMMITTED
+                    } else TxCommitResult.FAILED
                 } catch (_: Exception) {
                     TxCommitResult.FAILED
                 }
@@ -170,6 +185,141 @@ class CryptoStore(context: Context) {
     fun hasPending(): Boolean = try {
         prefs.contains(KEY_JW_TX_PENDING) || prefs.contains(KEY_JW_LOGOUT_PENDING)
     } catch (_: Exception) { true }
+
+    /**
+     * 读取磁盘教务身份与可信代际号。getState 与条件清理共用。
+     * 迁移失败标记置位时 epoch 返回 null，即使内存中可能已有该键。
+     * 本方法可触发迁移；迁移失败不置 persistenceUnconfirmed、不写 pending、不改凭证。
+     */
+    fun jwAuthSnapshot(): JwAuthSnapshot = persistLock.withLock { readJwAuthSnapshotLocked(migrate = true) }
+
+    /**
+     * 条件退出准入（方案 B）。调用方须已持有 jwAuthBusy。
+     * 锁顺序 admissionLock → persistLock。在同一 persistLock 临界区内复核身份与代际号，
+     * 匹配后写入退出 pending、推进 gen/owner，并在释放 persistLock 前确认 FIFO 清理任务已入队。
+     * 不调用 writePending()，也不走先写 pending 的 jwLogoutTx。
+     * 返回非 null 表示同步拒绝或准入失败（未进入异步清理，或 pending 失败/入队失败已终态）；
+     * 返回 null 表示已入队，终态经 onResult 恰好一次，调用方须保持 jwAuthBusy 直到该回调。
+     */
+    fun jwConditionalLogout(
+        expectedIdentity: String,
+        expectedEpoch: String,
+        cleanup: (AuthTx) -> TxCommitResult,
+        onResult: (String) -> Unit
+    ): String? = CryptoStore.jwSession.withAdmission {
+        persistLock.withLock {
+            val txId = UUID.randomUUID().toString()
+            val reject = checkAndWriteConditionalPendingLocked(expectedIdentity, expectedEpoch, txId)
+            if (reject != null) return@withLock reject
+            // 仍持有 persistLock：推进 gen/owner 并确认 FIFO 入队，然后才释放 persistLock。
+            CryptoStore.jwSession.enqueueLogoutAfterPending(txId, cleanup, onResult)
+        }
+    }
+
+    /** 调用方须已持有 admissionLock 与 persistLock。匹配时在本临界区内写入退出 pending。 */
+    private fun checkAndWriteConditionalPendingLocked(
+        expectedIdentity: String,
+        expectedEpoch: String,
+        txId: String
+    ): String? {
+        val snap = readJwAuthSnapshotLocked(migrate = true)
+        val pendingRead = try {
+            PendingRead(false, hasPending())
+        } catch (_: Exception) {
+            PendingRead(true, true)
+        }
+        val decision = jwConditionalDecide(
+            expectedIdentity = expectedIdentity,
+            expectedEpoch = expectedEpoch,
+            migrationFailed = CryptoStore.jwEpochMigrationFailed(),
+            pendingReadFailed = pendingRead.failed,
+            pending = pendingRead.pending,
+            persistenceUnconfirmed = CryptoStore.persistenceUnconfirmed,
+            identityReadFailed = snap.identityReadFailed,
+            identityPresent = snap.identity != null,
+            identity = snap.identity,
+            epochReadFailed = snap.epochReadFailed,
+            epochPresent = snap.epochPresent,
+            epoch = snap.epoch,
+            epochTrusted = snap.epochTrusted
+        )
+        if (decision != "match") return decision
+        val pendingOk = try {
+            prefs.edit().putString(KEY_JW_TX_PENDING, txId).commit()
+        } catch (_: Exception) { false }
+        if (!pendingOk) {
+            CryptoStore.jwSession.markPersistenceUnconfirmed()
+            return "failed"
+        }
+        return null
+    }
+
+    private data class PendingRead(val failed: Boolean, val pending: Boolean)
+
+    /** 调用方须已持有 persistLock。 */
+    private fun readJwAuthSnapshotLocked(migrate: Boolean): JwAuthSnapshot {
+        val identityRead = readJwIdentityLocked()
+        if (migrate) migrateJwEpochLocked(identityRead)
+        val epochRead = readJwEpochLocked()
+        val trusted = !CryptoStore.jwEpochMigrationFailed() &&
+            epochRead.status == ReadStatus.FOUND && !epochRead.value.isNullOrEmpty()
+        return JwAuthSnapshot(
+            identity = if (identityRead.status == ReadStatus.FOUND) identityRead.value else null,
+            identityReadFailed = identityRead.status == ReadStatus.ERROR,
+            epoch = if (trusted) epochRead.value else null,
+            epochPresent = epochRead.status == ReadStatus.FOUND,
+            epochReadFailed = epochRead.status == ReadStatus.ERROR,
+            epochTrusted = trusted
+        )
+    }
+
+    private fun readJwIdentityLocked(): ReadResult {
+        return try {
+            if (!prefs.contains("jiaowu_user")) ReadResult(ReadStatus.NOT_FOUND, null)
+            else {
+                val v = get("jiaowu_user")
+                if (v == null) ReadResult(ReadStatus.ERROR, null) else ReadResult(ReadStatus.FOUND, v)
+            }
+        } catch (_: Exception) {
+            ReadResult(ReadStatus.ERROR, null)
+        }
+    }
+
+    private fun readJwEpochLocked(): ReadResult {
+        return try {
+            if (!prefs.contains(KEY_JW_AUTH_EPOCH)) ReadResult(ReadStatus.NOT_FOUND, null)
+            else {
+                val v = prefs.getString(KEY_JW_AUTH_EPOCH, null)
+                if (v.isNullOrEmpty()) ReadResult(ReadStatus.ERROR, null) else ReadResult(ReadStatus.FOUND, v)
+            }
+        } catch (_: Exception) {
+            ReadResult(ReadStatus.ERROR, null)
+        }
+    }
+
+    /**
+     * 升级迁移：旧数据没有代际号且磁盘身份存在时，生成 UUID 并用 commit() 写入。
+     * 标记置位期间不依据 contains() 判断是否需要重试，每次重新生成并 commit()。
+     * 只有本次 commit() 返回 true 才清除标记。
+     */
+    private fun migrateJwEpochLocked(identityRead: ReadResult) {
+        val marker = CryptoStore.jwEpochMigrationFailed()
+        if (!marker) {
+            val epochRead = readJwEpochLocked()
+            if (epochRead.status == ReadStatus.FOUND) return
+            if (epochRead.status == ReadStatus.ERROR) return
+            if (identityRead.status != ReadStatus.FOUND) return
+        } else {
+            // 标记置位：身份仍在或读取失败时都允许重试；身份确认不存在则不必迁移。
+            if (identityRead.status == ReadStatus.NOT_FOUND) return
+        }
+        val uuid = UUID.randomUUID().toString()
+        val ok = try {
+            prefs.edit().putString(KEY_JW_AUTH_EPOCH, uuid).commit()
+        } catch (_: Exception) { false }
+        if (ok) CryptoStore.clearJwEpochMigrationFailed()
+        else CryptoStore.markJwEpochMigrationFailed()
+    }
 
     fun hasSdPending(): Boolean =
         try { prefs.contains(KEY_SD_TX_PENDING) } catch (_: Exception) { true }
@@ -278,6 +428,12 @@ class CryptoStore(context: Context) {
         /** 水电事务 pending 标记（语义同教务）。 */
         const val KEY_SD_TX_PENDING = "sd_tx_pending"
 
+        /**
+         * 教务持久化认证代际号：随机 UUID 明文。不是 pending 键，不参与 hasPending()。
+         * 只经 commit() 写入，且除升级迁移外只与凭证同一 editor 的同一次 commit() 更新。
+         */
+        const val KEY_JW_AUTH_EPOCH = "jw_auth_epoch"
+
         /** 单一进程级单线程 FIFO：认证与持久化任务顺序域，不随 Activity 销毁关闭。 */
         val io = Executors.newSingleThreadExecutor()
 
@@ -292,6 +448,19 @@ class CryptoStore(context: Context) {
 
         val persistenceUnconfirmed: Boolean get() = jwSession.persistenceUnconfirmed
         val sdPersistenceUnconfirmed: Boolean get() = sdSession.persistenceUnconfirmed
+
+        /**
+         * 进程内代际号迁移失败标记。不落盘，重启后为 false。
+         * 与 persistenceUnconfirmed 独立：迁移失败不置后者、不写 pending、不改凭证。
+         * 置位期间即使内存中存在 jw_auth_epoch 也不得当作可信。
+         */
+        private val jwEpochMigrationFailed = AtomicBoolean(false)
+
+        fun jwEpochMigrationFailed(): Boolean = jwEpochMigrationFailed.get()
+
+        fun clearJwEpochMigrationFailed() { jwEpochMigrationFailed.set(false) }
+
+        fun markJwEpochMigrationFailed() { jwEpochMigrationFailed.set(true) }
 
         fun addObserver(o: (AuthState) -> Unit) = jwSession.addObserver(o)
         fun removeObserver(o: (AuthState) -> Unit) = jwSession.removeObserver(o)
@@ -320,6 +489,48 @@ class CryptoStore(context: Context) {
         /** 无条件入队（清理任务等权威顺序任务）。 */
         fun enqueue(task: () -> Unit) { io.execute(task) }
     }
+}
+
+/** getState / 条件清理使用的磁盘身份与代际号快照。epoch 在不可信时为 null。 */
+data class JwAuthSnapshot(
+    val identity: String?,
+    val identityReadFailed: Boolean,
+    val epoch: String?,
+    val epochPresent: Boolean,
+    val epochReadFailed: Boolean,
+    val epochTrusted: Boolean
+)
+
+/**
+ * 条件清理状态表判定（C1–C9、C12、C13）。纯函数，供生产路径与 JVM 单元测试共用。
+ * 不覆盖 C0 busy，也不覆盖匹配后的清理终态 C10/C11。
+ * C12 优先于 C2：迁移失败标记置位时返回 state_unknown，即使同时存在 pending 或 persistenceUnconfirmed。
+ */
+fun jwConditionalDecide(
+    expectedIdentity: String?,
+    expectedEpoch: String?,
+    migrationFailed: Boolean,
+    pendingReadFailed: Boolean,
+    pending: Boolean,
+    persistenceUnconfirmed: Boolean,
+    identityReadFailed: Boolean,
+    identityPresent: Boolean,
+    identity: String?,
+    epochReadFailed: Boolean,
+    epochPresent: Boolean,
+    epoch: String?,
+    epochTrusted: Boolean
+): String {
+    if (expectedIdentity.isNullOrEmpty() || expectedEpoch.isNullOrEmpty()) return "state_unknown"
+    if (migrationFailed) return "state_unknown"
+    if (pendingReadFailed) return "state_unknown"
+    if (pending || persistenceUnconfirmed) return "native_pending"
+    if (identityReadFailed) return "state_unknown"
+    if (!epochTrusted || epochReadFailed || !epochPresent || epoch.isNullOrEmpty()) return "state_unknown"
+    if (!identityPresent || identity == null) return "no_credentials"
+    if (identity != expectedIdentity) return "state_changed"
+    if (epoch != expectedEpoch) return "state_changed"
+    return "match"
 }
 
 /** 一次被接受的认证事务。txId 非敏感（随机 UUID，不含账号/Cookie）。 */
@@ -411,6 +622,57 @@ class AuthSession(private val io: ExecutorService) {
      * 置未确认、抛 TxSubmitException，旧事务仍不得复活）。
      * task 在 FIFO 线程执行，拿到不可变 AuthTx。
      */
+    /** 条件清理准入：与 accept/logout 同一把 admissionLock，保证 admissionLock → persistLock。 */
+    fun <T> withAdmission(block: () -> T): T = admissionLock.withLock(block)
+
+    /**
+     * 条件退出在 pending 已于 persistLock 内写成功之后调用。
+     * 调用方须已持有 admissionLock，且此时仍持有 persistLock。
+     * 推进 gen/owner 后把清理任务放入 FIFO；入队失败则 pending 保留、终态 submit_failed。
+     * 返回 null 表示入队成功；返回 submit_failed 表示入队失败，由调用方交付终态。
+     */
+    fun enqueueLogoutAfterPending(
+        txId: String,
+        cleanup: (AuthTx) -> TxCommitResult,
+        onResult: (String) -> Unit
+    ): String? {
+        val done = AtomicBoolean(false)
+        fun terminal(result: String) {
+            if (done.compareAndSet(false, true)) {
+                try { onResult(result) } catch (_: Exception) {}
+            }
+        }
+        synchronized(guard) {
+            gen++; owner = null; stateVersion++; notifyObserversLocked()
+            val tx = AuthTx(gen, txId, stateVersion)
+            try {
+                io.execute {
+                    if (state().gen != tx.gen) {
+                        terminal("superseded")
+                    } else {
+                        val r = try { cleanup(tx) } catch (_: Exception) { TxCommitResult.FAILED }
+                        when {
+                            r == TxCommitResult.SUPERSEDED -> terminal("superseded")
+                            r == TxCommitResult.COMMITTED -> {
+                                persistenceUnconfirmed = false
+                                terminal("success")
+                            }
+                            else -> {
+                                persistenceUnconfirmed = true
+                                terminal("cleanup_failed")
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                persistenceUnconfirmed = true
+                // 入队失败：pending 保留。终态由调用方根据返回值交付，避免与 onResult 重复。
+                return "submit_failed"
+            }
+        }
+        return null
+    }
+
     fun accept(persistence: TxPersistence, task: (AuthTx) -> Unit): AuthTx =
         admissionLock.withLock {
             val txId = UUID.randomUUID().toString()
