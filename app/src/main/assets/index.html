@@ -585,10 +585,22 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       rememberJwNativeState(st);
       const jwPending = jwLogoutPending(store.get('jw_logout_pending', null), st.jwLogoutPending);
       if (jwPending) jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
-      const jwIn = !jwPending && (st.jwSessionReady || st.jwLocal);
-      $('jw-login').style.display = jwIn ? 'none' : 'block';
-      $('jw-result').style.display = jwIn ? 'block' : 'none';
-      updateJwRecoverUi();
+      // 未完成清理 / UNKNOWN 期间不得因 sync 重新展示旧教务会话。
+      // 本进程已确认恢复后，残留 JS 意图不得把登录阻止加回去。
+      if (typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) {
+        hideJwResultKeepLogin();
+        if (typeof jwLoginHold !== 'undefined' && jwLoginHold) {
+          const wrap = $('jw-recover-wrap');
+          if (wrap) wrap.style.display = 'flex';
+        } else {
+          updateJwRecoverUi();
+        }
+      } else {
+        const jwIn = !jwPending && (st.jwSessionReady || st.jwLocal);
+        $('jw-login').style.display = jwIn ? 'none' : 'block';
+        $('jw-result').style.display = jwIn ? 'block' : 'none';
+        updateJwRecoverUi();
+      }
     } catch(e) { /* coordinateSync 已按通道 fail-closed */ }
     try {
       const lx = await callNative('lxtState');
@@ -1568,14 +1580,42 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
   let jwLastNativeState = null;
   let jwRecoverCleaning = false;
+  // 启动分类完成前同步阻止登录与旧会话展示；JS 退出意图本身不授权自动清理。
+  let jwLoginHold = true;
+  let jwSessionDataBlocked = true;
+  let jwAutoRecoveryAttempted = false;
+  let jwRecoveryUnlockedThisProcess = false;
   function rememberJwNativeState(st) {
     if (st && ('jwLogoutPending' in st)) jwLastNativeState = st;
+  }
+  function jwNativeCleanupFieldsValid(st) {
+    return !!(st && typeof st.jwLogoutPending === 'boolean' && typeof st.persistenceUnconfirmed === 'boolean');
+  }
+  function applyJwLoginHoldButtons() {
+    const hold = !!jwLoginHold;
+    const loginBtn = $('jw-login-btn');
+    const webBtn = $('jw-web-login-btn');
+    if (loginBtn) {
+      if (hold) loginBtn.disabled = true;
+      else if (!loginBtn.classList.contains('loading')) loginBtn.disabled = false;
+    }
+    if (webBtn) webBtn.disabled = hold;
+  }
+  function showJwRecoverEntryExplicit() {
+    const wrap = $('jw-recover-wrap');
+    const btn = $('jw-recover-logout');
+    if (wrap) wrap.style.display = 'flex';
+    if (btn && !jwRecoverCleaning) {
+      btn.disabled = false;
+      btn.textContent = '退出并清理旧凭证';
+    }
   }
   function updateJwRecoverUi() {
     const wrap = $('jw-recover-wrap');
     const btn = $('jw-recover-logout');
     if (!wrap || !btn) return;
-    const show = jwRecoverLogoutNeeded(store.get('jw_logout_pending', null), jwLastNativeState);
+    const show = jwRecoverLogoutNeeded(store.get('jw_logout_pending', null), jwLastNativeState)
+      || (typeof jwLoginHold !== 'undefined' && jwLoginHold);
     wrap.style.display = show ? 'flex' : 'none';
     if (!jwRecoverCleaning) {
       btn.disabled = false;
@@ -1586,7 +1626,22 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('jw-result').style.display = 'none';
     $('jw-login').style.display = 'block';
   }
+  function keepJwHoldAndBlockOldSession() {
+    jwLoginHold = true;
+    jwSessionDataBlocked = true;
+    hideJwResultKeepLogin();
+    applyJwLoginHoldButtons();
+    showJwRecoverEntryExplicit();
+  }
+  function releaseJwHoldAfterConfirmedRecovery() {
+    // 解除的是未完成清理 / UNKNOWN 门控，不是登录成功，也不清除 JS 退出意图或刷新门控。
+    jwLoginHold = false;
+    jwSessionDataBlocked = false;
+    jwRecoveryUnlockedThisProcess = true;
+    applyJwLoginHoldButtons();
+  }
   const jwCache = kind => {
+    if (typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) return null;
     const c = store.get('cache_jw_' + kind, null);
     return jwCacheVisible(c, jwOwner) ? c : null;
   };
@@ -1737,6 +1792,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       : '未校准（手工锚点推算周次）';
   }
   async function syncCalendar() {
+    if (typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) { $('cal-state').textContent = '已退出教务，重新登录后再同步校历'; return; }
     if (!jwCanRefresh(jwRefreshBlocked)) { $('cal-state').textContent = '已退出教务，重新登录后再同步校历'; return; }
     setBtnLoading('btn-cal-sync', true, '同步中…');
     try {
@@ -1936,7 +1992,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   function renderAcademic() {
     const rawAc = store.get('cache_academic', null);
-    const c = cacheVisible(rawAc, jwOwner) ? rawAc : null;
+    const c = (!(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) && cacheVisible(rawAc, jwOwner)) ? rawAc : null;
     $('jw-body').innerHTML =
       (c ? `<div class="card"><div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(c.text)}</div></div>`
          : '<div class="empty">暂无学业进程数据，点下面刷新获取（毕业学分完成度）。</div>') +
@@ -2009,6 +2065,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   async function refreshJw(silent, kinds) {
+    if (typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) return;  // UNKNOWN / 未完成清理期间禁止刷新旧会话
     if (!jwCanRefresh(jwRefreshBlocked)) return;  // 退出期间/退出后禁止以旧账号启动新请求
     kinds = kinds || ['kb','exam','grades'];
     if (kinds.some(k => jwSyncing[k])) return;
@@ -2099,7 +2156,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         b.classList.toggle('active', b === btn));
       JW_RENDER[jwTab]();
     }));
+  applyJwLoginHoldButtons();
+  showJwRecoverEntryExplicit();
   $('jw-login-btn').addEventListener('click', async () => {
+    if (typeof jwLoginHold !== 'undefined' && jwLoginHold) return;
     const user = $('jw-user').value.trim(), pass = $('jw-pass').value;
     showError($('jw-error'), '');
     if (!user || !pass) { showError($('jw-error'), '学号和密码都要填'); return; }
@@ -2140,9 +2200,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         updateJwRecoverUi();
         showError($('jw-error'), '旧凭证清理未确认，当前原生状态无法确认，请点击下方『退出并清理旧凭证』重试清理后再登录');
       })(); }
-    finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并同步课表'; }
+    finally {
+      btn.classList.remove('loading'); btn.textContent = '登录并同步课表';
+      btn.disabled = typeof jwLoginHold !== 'undefined' && jwLoginHold;
+    }
   });
   $('jw-web-login-btn').addEventListener('click', async () => {
+    if (typeof jwLoginHold !== 'undefined' && jwLoginHold) return;
     const user = $('jw-user').value.trim();
     showError($('jw-error'), '');
     if (!user) { showError($('jw-error'), '先填学号'); return; }
@@ -2221,6 +2285,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     // 独立恢复入口：不受 jwRefreshBlocked 阻挡；用 jwRecoverCleaning 防重复点击
     if (jwRecoverCleaning) return;
     jwRecoverCleaning = true;
+    if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
     const btn = $('jw-recover-logout');
     if (btn) { btn.disabled = true; btn.textContent = '清理中…'; }
     store.set('jw_logout_pending', { at: Date.now() });
@@ -2244,7 +2309,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           const stFail = await callNative('getState');
           rememberJwNativeState(stFail);
         } catch (e) { jwLastNativeState = null; }
-        updateJwRecoverUi();
+        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+        else updateJwRecoverUi();
         return;
       }
       let st = null;
@@ -2253,7 +2319,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         jwLastNativeState = null;
         hideJwResultKeepLogin();
         showError($('jw-error'), '无法确认原生清理状态：' + (e.message || 'getState 失败'));
-        updateJwRecoverUi();
+        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+        else updateJwRecoverUi();
         return;
       }
       rememberJwNativeState(st);
@@ -2265,16 +2332,29 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
             ? '凭证持久化未确认，请再次退出并清理'
             : '原生清理结果无法确认，请再次退出并清理';
         showError($('jw-error'), reason);
-        updateJwRecoverUi();
+        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+        else updateJwRecoverUi();
         return;
       }
       hideJwResultKeepLogin();
       showError($('jw-error'), '');
+      // 本次 jwLogout 未失败，且重新读到两个原生字段均为 false：解除登录阻止。
+      // 不要求 JS 退出意图消失，也不看 jwLocal。
+      if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
       updateJwRecoverUi();
     } finally {
       jwRecoverCleaning = false;
       if (btn) { btn.disabled = false; btn.textContent = '退出并清理旧凭证'; }
-      updateJwRecoverUi();
+      if (typeof jwLoginHold !== 'undefined' && jwLoginHold) {
+        if (typeof keepJwHoldAndBlockOldSession === 'function') keepJwHoldAndBlockOldSession();
+        else {
+          updateJwRecoverUi();
+          const wrap = $('jw-recover-wrap');
+          if (wrap) wrap.style.display = 'flex';
+        }
+      } else {
+        updateJwRecoverUi();
+      }
       renderHome();
     }
   }
@@ -2497,12 +2577,38 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     // 跨重启退出意图：JS 意图或原生标记任一存在，门控关闭并补完 JS 侧清理，
     // 不因 getState 返回旧用户/旧凭证而恢复归属或自动刷新；仅新登录成功解除
     const jwPending = applyJwStartupAuth(state);
+    // 启动分类：自动清理只在 getState 成功且两个原生字段都是布尔值、且至少一个为 true 时尝试一次。
+    // JS 退出意图不授权自动清理。字段缺失/非布尔或读取失败一律 UNKNOWN。
+    if (typeof jwNativeCleanupFieldsValid === 'function') {
+      const jsIntent = store.get('jw_logout_pending', null);
+      const fieldsOk = jwNativeStateKnown && jwNativeCleanupFieldsValid(state);
+      const autoCleanup = fieldsOk && (state.jwLogoutPending === true || state.persistenceUnconfirmed === true);
+      const allowLogin = fieldsOk && state.jwLogoutPending === false && state.persistenceUnconfirmed === false && !jsIntent
+        && !jwRecoveryUnlockedThisProcess;
+      if (allowLogin) {
+        jwLoginHold = false;
+        jwSessionDataBlocked = false;
+        applyJwLoginHoldButtons();
+        updateJwRecoverUi();
+      } else if (jwRecoveryUnlockedThisProcess && fieldsOk
+          && state.jwLogoutPending === false && state.persistenceUnconfirmed === false) {
+        releaseJwHoldAfterConfirmedRecovery();
+        updateJwRecoverUi();
+      } else {
+        keepJwHoldAndBlockOldSession();
+        if (autoCleanup && !jwAutoRecoveryAttempted) {
+          jwAutoRecoveryAttempted = true;
+          await recoverJwLogout();
+        }
+      }
+    }
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
     if (cacheVisible(conductCache, ywtbSess.owner)) renderConduct(conductCache.records, true);
     renderHome();
     if (sdStartupApplied && !sdRefreshBlockedByLogin() && (state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
-    if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh) refreshJw(true);
+    if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh
+        && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);
     pushBgSync(); pushWidget();
   }
   bootApp();
