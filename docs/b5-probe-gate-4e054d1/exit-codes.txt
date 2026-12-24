@@ -1,0 +1,3 @@
+baseline-mode exit: 0
+regression-mode exit: 1
+See mutation-results.md for mutation and infra exit codes.

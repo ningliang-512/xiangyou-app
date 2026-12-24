@@ -1,0 +1,47 @@
+### M1 drop login-during refresh intercept
+m1-drop-login-refresh-intercept_EXIT:2
+GATE-FAIL 工作区 index.html 与目标 commit 不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### M2 drop owner/session confirmation
+m2-drop-native-auth-confirmed_EXIT:2
+GATE-FAIL 工作区 index.html 与目标 commit 不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### M3 drop P1 fail-closed on pending
+m3-drop-p1-fail-closed_EXIT:2
+GATE-FAIL 工作区 index.html 与目标 commit 不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### M4 force async hang / timeout
+m4-async-timeout_EXIT:2
+TIMEOUT 探针整体超时 2500ms：completedTests=0/15 已完成=[] 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### M5 forced assertion failure on pass-expected
+m5-forced-assert-fail_EXIT:1
+B5_MODE=baseline BASELINE=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 16；阻断失败断言数 failures(blocking) = 4；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b","X1"]；产品缺口(product-gap)未闭合数 = 1
+结论：baseline 取证出现意外阻断失败=["X1"]，退出码 1
+----
+### M6 defense all fail but blocking pass => exit 0
+m6-defense-fail-blocking-pass_EXIT:0
+B5_MODE=regression TARGET=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 0；纵深防御失败测试 = ["P2-b","P2-b2","P3-a","P3-b","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = []；产品缺口(product-gap)未闭合数 = 1
+结论：regression 门禁转绿（阻断项全过）；纵深防御失败=["P2-b","P2-b2","P3-a","P3-b","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1
+----
+### INFRA wrong target SHA
+infra-wrong-target_EXIT:2
+GATE-FAIL HEAD 与锁定目标不一致，结果无效
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### INFRA modified index.html vs HEAD
+infra-modified-html_EXIT:2
+GATE-FAIL 工作区 index.html 与目标 commit 不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+### INFRA early return without forced exit code
+infra-early-return_EXIT:1
+GATE-FAIL [beforeExit] 探针未完整完成：done=true completedTests=1/15 未完成=[P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+GATE-FAIL [exit] 探针未完整完成：done=true completedTests=1/15 未完成=[P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----

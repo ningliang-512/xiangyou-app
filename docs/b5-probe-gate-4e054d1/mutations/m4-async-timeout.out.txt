@@ -1,0 +1,9 @@
+repo = /workspace/xy-probe-0df536d/v4/mutations/m4-async-timeout-repo
+B5 mode = baseline locked-baseline=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+HEAD = 0df536d29b4ef9a02fff869fdbc8f0711f3be737 (== 锁定 HEAD)
+index.html git blob SHA = c06571598275203bbc996416094202454e70d5a8 (== 锁定基线 blob)
+HEAD:app/src/main/assets/index.html = c06571598275203bbc996416094202454e70d5a8 (工作区文件 == HEAD 提交内文件)
+生产 <script> 原样加载：长度=94452 sha256=069be57ac4c951af298d24f318f75bcf8dfc102f281a12a8579b6704dc7d1711
+探针版本 = v4（B5 双模式；P3-b 阻断；P4 纵深防御；桩对齐 Kotlin）
+TIMEOUT 探针整体超时 2500ms：completedTests=0/15 已完成=[] 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]

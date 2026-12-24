@@ -1,0 +1,22 @@
+--- /workspace/xy-probe-0df536d/repo/app/src/main/assets/index.html	2026-12-24 12:29:11.636255429 +0800
++++ /workspace/xy-probe-0df536d/v4/mutations/m1b-drop-login-refresh-all-repo/app/src/main/assets/index.html	2026-12-24 13:10:32.720578698 +0800
+@@ -842,8 +842,7 @@
+       && ('sdPersistenceUnconfirmed' in st) && st.sdPersistenceUnconfirmed === false);
+   }
+   function sdRefreshBlockedByLogin() {
+-    if (sdLoginOpActive()) return true;
+-    if (typeof sdAuthPendingHold !== 'undefined' && sdAuthPendingHold) return true;
++    // MUTATION m1b never block
+     return false;
+   }
+   // 写入 cache/history/status 前证明 cap 仍对应当前账号。登录在途时刷新结果一律拒绝。
+@@ -975,7 +974,8 @@
+     try {
+       const res = await callNative('shuidianBalance');
+       if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+-      if (sdLoginOpActive() || sdRefreshBlockedByLogin()) return;
++      // MUTATION m1b removed refreshWater login intercept
++
+       // JS 序号不能证明原生 FIFO 里这次查询用的是哪个账号，必须再核 getState
+       if (!(await sdConfirmNativeOwner(cap.owner))) return;
+       if (!sessValid(cap, sdSess, reqSeq.sd)) return;

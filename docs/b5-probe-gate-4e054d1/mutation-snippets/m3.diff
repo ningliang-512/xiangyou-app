@@ -1,0 +1,23 @@
+--- /workspace/xy-probe-0df536d/repo/app/src/main/assets/index.html	2026-12-24 12:29:11.636255429 +0800
++++ /workspace/xy-probe-0df536d/v4/mutations/m3-drop-p1-fail-closed-repo/app/src/main/assets/index.html	2026-12-24 13:10:10.524569278 +0800
+@@ -478,19 +478,8 @@
+     }
+     if (!stale.sd) {
+       if (st.sdAuthPending) {
++        // MUTATION m3: pending no longer fail-closes display
+         sdNotePending(true);
+-        // 无当前登录时 pending 必须 fail-closed 并清会话。
+-        // 当前登录在途时，JS 看不到 pending txId，不能证明它是否由本次操作产生；
+-        // 不得 sessInvalidate / 推进 reqSeq，否则会误杀当前登录。展示仍 fail-closed。
+-        if (!sdLoginOpActive()) {
+-          sessInvalidate(sdSess); reqSeq.sd++;
+-          if (typeof releaseSdRefresh === 'function') releaseSdRefresh();
+-          sdBlockEpoch++;
+-        }
+-        sdDisplayBlocked = true;
+-        $('water-result').style.display = 'none';
+-        $('history-card').style.display = 'none';
+-        renderHome();
+       } else if (!sdNativeAuthConfirmed(st)) {
+         // sdPersistenceUnconfirmed 或字段缺失/非布尔：与 pending 同一 fail-closed。
+         // 登录在途时不得误杀当前登录操作，但展示和刷新仍阻断。

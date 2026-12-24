@@ -1,0 +1,5 @@
+repo = /workspace/xy-probe-0df536d/v4/mutations/infra-wrong-target-repo
+B5 mode = regression target=d91a409cc1e4b35e67a76d3c26e8b611eb95dee9
+HEAD = 0df536d29b4ef9a02fff869fdbc8f0711f3be737 (MISMATCH! 期望 d91a409cc1e4b35e67a76d3c26e8b611eb95dee9)
+GATE-FAIL HEAD 与锁定目标不一致，结果无效
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]

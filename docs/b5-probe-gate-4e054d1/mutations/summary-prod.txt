@@ -1,0 +1,39 @@
+### M1 retry
+m1-drop-login-refresh-intercept_EXIT:1
+===== P2-b [defense]: B2 纵深防御：旧成功 getState 响应迟到（登录期间发出的 pending 快照在 B 登录完成后才返回；窄窗口，非阻断） =====
+===== P2-b2 [defense-unreachable]: B2 纵深防御/现有桥下不可达：登录前发出的 A 快照在 B 登录成功后才返回 =====
+  现有桥下「登录前发出的回复晚于登录成功」需人工 holdState 才能构造，故标为不可达纵深防御。
+===== P4-b [defense]: B1 纵深防御：启动 getState 失败路径下 B 网页登录成功应清 A 缓存/小组件（不声称真实用户主路径已验证） =====
+===== P4-c [defense]: B1 纵深防御：表单与 A 缓存并存时 B 网页登录失败，不得展示 A 课表 =====
+===== P4-d [defense]: B1 纵深防御：B 登录成功后 A 在途 jwFetch 迟到不得写回（函数层在途；真实连续同步失败见 UNVERIFIED） =====
+B5_MODE=regression TARGET=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b"]；产品缺口(product-gap)未闭合数 = 1
+已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+结论：regression 门禁未通过（阻断失败 3 / 测试 ["P3-a","P3-b"]），退出码 1
+----
+### M2 retry
+m2-drop-native-auth-confirmed_EXIT:1
+===== P2-b [defense]: B2 纵深防御：旧成功 getState 响应迟到（登录期间发出的 pending 快照在 B 登录完成后才返回；窄窗口，非阻断） =====
+===== P2-b2 [defense-unreachable]: B2 纵深防御/现有桥下不可达：登录前发出的 A 快照在 B 登录成功后才返回 =====
+  现有桥下「登录前发出的回复晚于登录成功」需人工 holdState 才能构造，故标为不可达纵深防御。
+===== P4-b [defense]: B1 纵深防御：启动 getState 失败路径下 B 网页登录成功应清 A 缓存/小组件（不声称真实用户主路径已验证） =====
+===== P4-c [defense]: B1 纵深防御：表单与 A 缓存并存时 B 网页登录失败，不得展示 A 课表 =====
+===== P4-d [defense]: B1 纵深防御：B 登录成功后 A 在途 jwFetch 迟到不得写回（函数层在途；真实连续同步失败见 UNVERIFIED） =====
+B5_MODE=regression TARGET=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 21；阻断失败断言数 failures(blocking) = 9；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b","P3-c2","P3-d"]；产品缺口(product-gap)未闭合数 = 1
+已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = ["P3-c2","P3-d"]
+结论：regression 门禁未通过（阻断失败 9 / 测试 ["P3-a","P3-b","P3-c2","P3-d"]），退出码 1
+----
+### M3 retry
+m3-drop-p1-fail-closed_EXIT:1
+===== P2-b [defense]: B2 纵深防御：旧成功 getState 响应迟到（登录期间发出的 pending 快照在 B 登录完成后才返回；窄窗口，非阻断） =====
+===== P2-b2 [defense-unreachable]: B2 纵深防御/现有桥下不可达：登录前发出的 A 快照在 B 登录成功后才返回 =====
+  现有桥下「登录前发出的回复晚于登录成功」需人工 holdState 才能构造，故标为不可达纵深防御。
+===== P4-b [defense]: B1 纵深防御：启动 getState 失败路径下 B 网页登录成功应清 A 缓存/小组件（不声称真实用户主路径已验证） =====
+===== P4-c [defense]: B1 纵深防御：表单与 A 缓存并存时 B 网页登录失败，不得展示 A 课表 =====
+===== P4-d [defense]: B1 纵深防御：B 登录成功后 A 在途 jwFetch 迟到不得写回（函数层在途；真实连续同步失败见 UNVERIFIED） =====
+B5_MODE=regression TARGET=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 13；阻断失败断言数 failures(blocking) = 4；纵深防御失败测试 = ["P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P1","P3-a","P3-b"]；产品缺口(product-gap)未闭合数 = 1
+已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = ["P1"]
+结论：regression 门禁未通过（阻断失败 4 / 测试 ["P1","P3-a","P3-b"]），退出码 1
+----

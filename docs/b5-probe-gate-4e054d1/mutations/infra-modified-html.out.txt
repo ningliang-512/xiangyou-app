@@ -1,0 +1,6 @@
+repo = /workspace/xy-probe-0df536d/v4/mutations/infra-modified-html-repo
+B5 mode = regression target=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+HEAD = 0df536d29b4ef9a02fff869fdbc8f0711f3be737 (== 锁定 HEAD)
+index.html git blob SHA = 9083fdb2c04a39d3ded41c49479d744296ba08f6 (regression：须等于目标 commit 内文件 c06571598275203bbc996416094202454e70d5a8)
+GATE-FAIL 工作区 index.html 与目标 commit 不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]

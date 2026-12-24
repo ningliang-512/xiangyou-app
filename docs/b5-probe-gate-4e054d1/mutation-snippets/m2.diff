@@ -1,0 +1,14 @@
+--- /workspace/xy-probe-0df536d/repo/app/src/main/assets/index.html	2026-12-24 12:29:11.636255429 +0800
++++ /workspace/xy-probe-0df536d/v4/mutations/m2-drop-native-auth-confirmed-repo/app/src/main/assets/index.html	2026-12-24 13:10:10.244569120 +0800
+@@ -837,9 +837,8 @@
+   // 只有原生明确返回两个布尔字段均为 false，才视为水电认证状态已确认。
+   // 字段缺失、非布尔、pending 或 persistenceUnconfirmed 一律 fail-closed。
+   function sdNativeAuthConfirmed(st) {
+-    return !!(st
+-      && ('sdAuthPending' in st) && st.sdAuthPending === false
+-      && ('sdPersistenceUnconfirmed' in st) && st.sdPersistenceUnconfirmed === false);
++    // MUTATION m2: always confirm
++    return true;
+   }
+   function sdRefreshBlockedByLogin() {
+     if (sdLoginOpActive()) return true;
