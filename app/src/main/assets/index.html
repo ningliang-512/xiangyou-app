@@ -2116,7 +2116,27 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
-    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); showError($('jw-error'), e.message); }
+    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); await (async () => {
+        // 仅当原生以「旧凭证清理未确认」拒绝（persistenceUnconfirmed / hasPending）时处理恢复入口；
+        // 普通登录失败保持原样。只改展示层，不改原生文案，不解除 fail-closed 门控。
+        if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
+        let st = null, read = false;
+        try { st = await callNative('getState'); read = true; } catch (e2) { read = false; }
+        if (read && st && ('jwLogoutPending' in st)) {
+          rememberJwNativeState(st);
+          updateJwRecoverUi();
+          // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录
+          showError($('jw-error'), jwNativeCleanupConfirmed(st)
+            ? '登录未成功：旧凭证清理未确认，请重新尝试登录'
+            : '旧凭证清理未确认，请点击下方『退出并清理旧凭证』完成清理后再登录');
+          return;
+        }
+        // getState 失败或返回缺少关键字段：状态未知，不宣称已清理，仍显示恢复入口。
+        // 占位状态只用于显示按钮，不写入任何存储，不改变门控。
+        jwLastNativeState = Object.assign({}, jwLastNativeState || {}, { jwLogoutPending: true });
+        updateJwRecoverUi();
+        showError($('jw-error'), '旧凭证清理未确认，当前原生状态无法确认，请点击下方『退出并清理旧凭证』重试清理后再登录');
+      })(); }
     finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '登录并同步课表'; }
   });
   $('jw-web-login-btn').addEventListener('click', async () => {
@@ -2138,7 +2158,27 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
-    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); showError($('jw-error'), e.message); }
+    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); await (async () => {
+        // 仅当原生以「旧凭证清理未确认」拒绝（persistenceUnconfirmed / hasPending）时处理恢复入口；
+        // 普通登录失败保持原样。只改展示层，不改原生文案，不解除 fail-closed 门控。
+        if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
+        let st = null, read = false;
+        try { st = await callNative('getState'); read = true; } catch (e2) { read = false; }
+        if (read && st && ('jwLogoutPending' in st)) {
+          rememberJwNativeState(st);
+          updateJwRecoverUi();
+          // 重读时原生已确认清理完成：按钮按既有规则隐藏，提示可重新登录
+          showError($('jw-error'), jwNativeCleanupConfirmed(st)
+            ? '登录未成功：旧凭证清理未确认，请重新尝试登录'
+            : '旧凭证清理未确认，请点击下方『退出并清理旧凭证』完成清理后再登录');
+          return;
+        }
+        // getState 失败或返回缺少关键字段：状态未知，不宣称已清理，仍显示恢复入口。
+        // 占位状态只用于显示按钮，不写入任何存储，不改变门控。
+        jwLastNativeState = Object.assign({}, jwLastNativeState || {}, { jwLogoutPending: true });
+        updateJwRecoverUi();
+        showError($('jw-error'), '旧凭证清理未确认，当前原生状态无法确认，请点击下方『退出并清理旧凭证』重试清理后再登录');
+      })(); }
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
   $('jw-logout').addEventListener('click', async () => {
