@@ -1,0 +1,6 @@
+FAIL P1-3 门控关闭时恢复退出仍调用jwLogout got 0 want 1
+FAIL P1-6 清理中重复点击尚未完成首次调用 got 0 want 1
+FAIL P1-6 清理期间重复点击只一次jwLogout got 0 want 1
+FAIL P1-9 凭证残留时恢复退出调用原生jwLogout got 0 want 1
+FAIL P1-9 恢复成功后JS退出意图仍保留到下次登录成功 got false want true
+tests2: 609 pass, 5 fail
