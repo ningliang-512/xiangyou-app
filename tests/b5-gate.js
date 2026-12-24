@@ -27,20 +27,29 @@ if (mode !== 'baseline' && mode !== 'regression') { console.error('GATE-FAIL nee
 if (mode === 'regression' && !/^[0-9a-f]{40}$/.test(target)) { console.error('GATE-FAIL regression needs full --target SHA'); process.exit(2); }
 
 const repo = process.env.XY_REPO || path.resolve(__dirname, '..');
-const probeCandidates = [
-  process.env.XY_PROBE,
-  path.join(__dirname, 'b5-probes-p1-p4.js'),
-  path.join(__dirname, '..', '..', 'claude-probes-0df536d-v4.js'),
-  path.resolve('/workspace/xy-probe-0df536d/claude-probes-0df536d-v4.js'),
-].filter(Boolean);
-const probe = probeCandidates.find(p => fs.existsSync(p));
-if (!probe) { console.error('GATE-FAIL probe not found; set XY_PROBE'); process.exit(2); }
+// B5-3: default probe is only the repo file next to this wrapper. No fallback to older probes.
+// An external probe runs only when XY_PROBE is explicitly set (and must exist).
+let probe;
+if (process.env.XY_PROBE) {
+  probe = path.resolve(process.env.XY_PROBE);
+  if (!fs.existsSync(probe)) { console.error('GATE-FAIL XY_PROBE not found: ' + probe + ' (no fallback)'); process.exit(2); }
+  console.log('B5-GATE probe source = XY_PROBE (explicit)');
+} else {
+  probe = path.join(__dirname, 'b5-probes-p1-p4.js');
+  if (!fs.existsSync(probe)) { console.error('GATE-FAIL default probe missing: ' + probe + ' (no fallback)'); process.exit(2); }
+  console.log('B5-GATE probe source = default repo file');
+}
+// B5-3: independent wrapper timeout, well above the probe's 20s watchdog, so a synchronous
+// infinite loop in the child (which cannot run the watchdog) is still killed. Timeout => exit 2.
+const WRAPPER_TIMEOUT_MS = 45000;
 
 const nodeArgs = [probe, '--mode=' + mode];
 if (mode === 'regression') nodeArgs.push('--target=' + target);
 
-console.log('B5-GATE launching', { mode, target: target || null, repo, probe });
+console.log('B5-GATE launching', { mode, target: target || null, repo, probe, wrapperTimeoutMs: WRAPPER_TIMEOUT_MS });
 const env = Object.assign({}, process.env, { XY_REPO: repo });
-const r = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', env, cwd: repo });
+const r = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', env, cwd: repo, timeout: WRAPPER_TIMEOUT_MS, killSignal: 'SIGKILL' });
+if (r.error && r.error.code === 'ETIMEDOUT') { console.error('GATE-FAIL probe exceeded wrapper timeout ' + WRAPPER_TIMEOUT_MS + 'ms; killed. exit 2'); process.exit(2); }
 if (r.error) { console.error('GATE-FAIL spawn', r.error); process.exit(2); }
+if (r.signal) { console.error('GATE-FAIL probe terminated by signal ' + r.signal + '. exit 2'); process.exit(2); }
 process.exit(r.status == null ? 2 : r.status);

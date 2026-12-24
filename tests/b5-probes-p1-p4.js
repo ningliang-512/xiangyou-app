@@ -2,7 +2,7 @@
 // Claude P1-P4 probe v4 + B5 dual-mode gate
 // baseline 0df536d29b4ef9a02fff869fdbc8f0711f3be737 blob c06571598275203bbc996416094202454e70d5a8
 // P1 fail-closed; P2-b late success defense; P3-b blocking; P4 defense+UNVERIFIED; fix P2b-4; drop P3-b-5; no sdLoginOp dump
-// baseline exit: 0=forensics done blocking-fails subseteq known; 1=unexpected/assert mismatch; 2=infra
+// baseline exit: 0=forensics done AND known P3-a/P3-b both completed and reproduced AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra
 // regression exit: 0=all blocking pass; 1=blocking fail/assert mismatch; 2=infra; defense/low-pri do not block green
 'use strict';
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto'), path = require('path');
@@ -676,8 +676,10 @@ async function jwReachableFormWithCacheA() {
   const blockingFailTests = PLANNED_TESTS.filter(t => (TEST_CLASS[t] === 'blocking' || TEST_CLASS[t] === 'pass-expected') && failedByTest[t]);
   const unexpectedBlocking = blockingFailTests.filter(t => !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
   const knownBlockingReproduced = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => failedByTest[t]);
-  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !failedByTest[t] && completedTests.includes(t));
-  const plannedAssert = Number(process.env.XY_PLANNED_ASSERTIONS || PLANNED_ASSERTIONS_LOCKED);
+  // B5-1: a known baseline defect is "missing" if its test did not complete OR completed without failing.
+  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !completedTests.includes(t) || !failedByTest[t]);
+  // B5-2: expected assertion count comes only from the committed constant; no environment override.
+  const plannedAssert = PLANNED_ASSERTIONS_LOCKED;
   const assertCountOk = executedAssertions === plannedAssert;
   console.log('\n===== 汇总 =====');
   console.log('B5_MODE=' + ARGS.mode + (ARGS.mode === 'regression' ? (' TARGET=' + LOCK_HEAD) : (' BASELINE=' + EXPECTED_HEAD)));
@@ -708,7 +710,11 @@ async function jwReachableFormWithCacheA() {
   } else if (ARGS.mode === 'baseline') {
     const passExpectedFails = blockingFailTests.filter(t => TEST_CLASS[t] === 'pass-expected');
     const realUnexpected = unexpectedBlocking.filter(t => TEST_CLASS[t] === 'blocking' && !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
-    if (realUnexpected.length === 0 && passExpectedFails.length === 0) {
+    if (knownBlockingMissing.length !== 0) {
+      console.log('结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成或未失败）=' + JSON.stringify(knownBlockingMissing) +
+        '；意外阻断失败=' + JSON.stringify(realUnexpected.concat(passExpectedFails)) + '，退出码 1');
+      process.exitCode = 1;
+    } else if (realUnexpected.length === 0 && passExpectedFails.length === 0) {
       console.log('结论：baseline 取证完成；已知阻断缺陷已复现=' + JSON.stringify(knownBlockingReproduced) +
         '；纵深防御失败（不阻止取证转绿）=' + JSON.stringify(defenseFailTests) +
         '；低优先级失败=' + JSON.stringify(lowPriFailTests) +
