@@ -18,6 +18,12 @@
 > 2. 更新第 8 节风险 7、场景 A/B/B′/D 中对风险 7 的引用、5.2 表中相关行、第 2、4.2、9、10、11、12 节，使全文一致。场景 H 与 CookieManager best-effort 边界保持 rev2 原文不变。
 > 3. rev3 同样**只是设计**，不是实施授权；不批准 `60c5064` 合并 `main`。
 
+> **修订记录 rev4（基于 `21a2e6664016e1879a48f37f1e666e4a9155f338`）**：按负责人转达的 GPT 对 rev3 的复审意见，只做三项文档修订，不修改生产代码、测试、Kotlin、A5 或任何 pending key。
+> 1. **P1：UNKNOWN 不再作为清理授权。** 手动恢复的 rev3 分支 1 拆为 **分支 1A**（原生 `P === true` 或 `U === true`：保留现有权威清理路径）和 **分支 1B**（UNKNOWN：`getState` 失败、抛错、超时，`P` 或 `U` 缺失或非布尔，或 `P === false && U === false` 但 `jwLoggedIn` 缺失或非布尔）。分支 1B 保持 fail-closed 门控，**不自动调用 `jwLogout`**，**不提供「保留当前账号并解除拦截」**，只允许重新读取 `getState`；读到有效状态后重新分类为 1A、2、3 或 4。同步修改 2、4.2、8 风险 5 与风险 7、10 第 9/17/22 项及新增第 25/26 项、11、12、13.2、13.3、13.4、13.5、13.6、13.7 时序 5，并新增时序 6。
+> 2. **分支 4 选项 2 的防竞态复核。** 用户显式确认之后、调用 `jwLogout` 之前，再次 `getState`，必须同时满足 `P === false`、`U === false`、`jwLoggedIn === true`、当前账号与确认界面展示的账号严格一致（真实学号、`"web-unverified"`、空或无法识别均按展示时的值精确比较）。任一不满足或 UNKNOWN：立即中止，不执行 `jwLogout`，按复读结果重新分类。新增时序 7 和验收第 27 项。
+> 3. **解除门控的并发安全分析（新增 13.9）。** 核对 `60c5064` 的 `Bridge.kt`、`CryptoStore.kt`、`JwWebLogin.kt`、`KbSync.kt`、`MainActivity.kt` 和 `index.html`，分析分支 2、3、4 中「`getState` 复读 → `store.del` → 解除门控」之间的窗口。结论：JS 单飞和按钮禁用只能阻止同一 WebView 内由 JS 点击发起的并发操作；现有机制**没有**跨越这三个步骤的跨调用事务、原生锁或 CAS，跨层并发安全**未被完全证明**。新增时序 8 和验收第 28 项，并把该限制写入第 8 节风险 10 和第 10 节验收限制。
+> 4. D1/D3 不可区分的结论（13.4）、场景 H、Cookie best-effort 边界、r5 UNKNOWN 启动规则和其余 r6 安全边界保持不变。rev4 仍**只是设计**，不是实施授权；不批准 `60c5064` 合并 `main`。
+
 ## 0. 结论摘要
 
 1. r6 只调整 JS 退出意图 `jw_logout_pending` 的清除时点：正常退出的原生 `jwLogout` 成功返回，并且随后重新读取 `getState`、两个原生字段都存在、都是布尔值、都为 `false` 时，才删除 JS 意图。自动恢复和手动恢复在同样的确认通过后，也删除 JS 意图。其他任何情况都保留意图和门控。
@@ -116,7 +122,7 @@
 | 自动清理授权 | 只来自有效的原生 `jwLogoutPending` 或 `persistenceUnconfirmed` 为 `true` | 不变 |
 | UNKNOWN | 不自动清理，保持门控，阻止旧数据 | 不变 |
 | CookieManager | best-effort | 不变，并明确它不在确认条件内 |
-| 手动恢复（rev3） | 点击恢复入口即调用 `jwLogout`（`index.html:2302`） | 先复读 `getState`，按第 13 节四分支处理；两字段为 `false` 时不凭 JS 意图调用 `jwLogout`。启动分类不变 |
+| 手动恢复（rev3，rev4 修正） | 点击恢复入口即调用 `jwLogout`（`index.html:2302`） | 先复读 `getState`，按第 13 节分支 1A、1B、2、3、4 处理；两字段为 `false` 时不凭 JS 意图调用 `jwLogout`；UNKNOWN（分支 1B）不调用 `jwLogout`，只重新读取状态（rev4）。启动分类不变 |
 | 登录按钮禁用时的说明 | 未规定 | 新增展示层说明，不改变门控 |
 | 新登录成功时删除意图（`index.html:2171`、`2221`） | 保留 | 保留 |
 
@@ -168,7 +174,7 @@ r6 把「正常退出成功」定义为同时满足以下条件：
 
 ### 4.2 自动恢复与手动恢复
 
-rev3 说明：本节描述的是**实际执行了 `jwLogout` 并确认成功**之后的 JS 意图删除。rev3 之后，手动恢复在两个原生字段都为 `false` 时不一定调用 `jwLogout`，而是按第 13 节分支处理；其中分支 2、分支 3 的保留和分支 4 的选项 1 只删除 JS 意图，不调用 `jwLogout`，删除前必须重新读取 `getState`。
+rev3 说明：本节描述的是**实际执行了 `jwLogout` 并确认成功**之后的 JS 意图删除。rev3 之后，手动恢复在两个原生字段都为 `false` 时不一定调用 `jwLogout`，而是按第 13 节分支处理；其中分支 2、分支 3 的保留和分支 4 的选项 1 只删除 JS 意图，不调用 `jwLogout`，删除前必须重新读取 `getState`。rev4：分支 1B（UNKNOWN）既不调用 `jwLogout`，也不删除 JS 意图。
 
 `recoverJwLogout()` 在 `index.html:2341-2343` 解除门控的同一确认通过后，追加删除 JS 意图。
 
@@ -449,6 +455,7 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
    - UNKNOWN：「无法确认旧凭证清理状态，教务登录暂不可用。请点击下方『退出并清理旧凭证』重试。」
 4. 文案不得宣称已清理，不得提示用户通过其他方式绕过登录阻止。
 5. 恢复失败时已有的 `#jw-error` 文案（`index.html:2307`、`2321`、`2334`）保留，提示元素不替代它们。
+   - rev4 说明：上面 UNKNOWN 文案中的「重试」指重新读取状态。rev4 分支 1B 下，点击恢复入口只重新 `getState` 并重新分类，不自动调用 `jwLogout`（见 13.4）。若以后实施，建议把该文案改为「请点击下方按钮重新确认状态」，避免暗示点击会执行清理。
 6. 提示只是展示，不读取或写入任何存储，不调用原生。
 
 ## 8. 未解决风险
@@ -457,7 +464,7 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 2. **删除不持久。** JS 意图删除走 `apply()`，强停可能丢失，导致保守误拦截。
 3. **写入也不持久（场景 H，未解决的验收限制）。** JS 意图写入同样走 `apply()`。如果退出开始后、意图落盘前强停，且原生 pending 尚未写入成功，重启后 `P=false`、`U=false`、无 JS 意图，而旧凭证可能仍在；r5 启动表此时允许登录。这是明确的 fail-closed 缺口。这是现有实现的限制，r6 不解决，也不能通过修改 Kotlin 解决（不在授权范围）。「调用过 `store.set`」不能当作「意图已经持久化」。r6 通过不代表退出中断场景已经全部安全。
 4. **`persistenceUnconfirmed` 不落盘**（`CryptoStore.kt:384`）。重启后只能依靠磁盘 pending 和 JS 意图。
-5. **pending 写入前被中断的退出**，重启后只剩 JS 意图，仍需手动恢复。r6 不扩大自动恢复覆盖范围。rev3：这次手动恢复按第 13 节处理；若旧账号凭证仍在且账号相同，进入分支 4，由用户显式二选一，不再盲目调用 `jwLogout`。
+5. **pending 写入前被中断的退出**，重启后只剩 JS 意图，仍需手动恢复。r6 不扩大自动恢复覆盖范围。rev3：这次手动恢复按第 13 节处理；若旧账号凭证仍在且账号相同，进入分支 4，由用户显式二选一，不再盲目调用 `jwLogout`。rev4：若此时手动恢复的复读为 UNKNOWN，进入分支 1B，保持门控，不调用 `jwLogout`，只重新读取状态。
 6. **C 项真机原因仍未知。** 真机报告没有记录原生字段。如果 C 项是原生 pending 仍在而自动恢复没有完成，r6 不处理这一类问题。
 7. **P1 风险 7：手动恢复可能清除新账号凭证（rev3：盲目误删窗口已关闭）。** rev2 记录的过程如下：
    1. 旧账号退出成功。
@@ -471,11 +478,15 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
    - D2（已登录的是不同的新账号，且新旧账号都不是 `web-unverified`）：自动识别为残留旧意图，禁止清理，只提供「解除旧退出拦截并保留当前账号」。
    - D1/D3（同一账号重新登录，与旧账号在 `writePending` 前被杀）、`web-unverified` 和旧格式 `{ at }`：没有 Kotlin 持久化代际号，纯 JS 无法自动区分，改为保持门控并强制用户显式二选一。
    - 残留限制（明确记录）：如果用户自己在分支 4 中误选「确认退出并清理当前账号」，则按用户的显式指令执行退出。彻底免询问地区分 D1/D3 需要未来原生持久化登录代际号，不在本期范围。
-   - 原生 pending、`persistenceUnconfirmed` 或 UNKNOWN 时，保持 r5/r6 行为，「保留当前账号」不显示也不允许。
+   - 原生 pending 或 `persistenceUnconfirmed` 为 `true`（rev4 分支 1A）时，保持 r5/r6 权威清理行为，「保留当前账号」不显示也不允许。
+   - **rev4 修正（P1）**：rev3 把 UNKNOWN（`getState` 失败、字段缺失或非布尔，或两字段为 `false` 但 `jwLoggedIn` 缺失或非布尔）也归入分支 1，并让手动恢复调用 `jwLogout`。这等于把 UNKNOWN 当成清理授权，与「UNKNOWN 不得授权清理」冲突。rev4 将其拆为**分支 1B**：保持 fail-closed 门控（`jwLoginHold = true`、`jwSessionDataBlocked = true`、隐藏 `#jw-result`、登录禁用），**不自动调用 `jwLogout`**，**不提供「保留当前账号并解除拦截」**，不删除 JS 意图；只允许重新读取 `getState`，读到有效状态后重新分类为 1A、2、3 或 4。**UNKNOWN 在任何情况下都不是原生清理授权。**
+   - rev4 补充：分支 4 选项 2 在用户显式确认后、调用 `jwLogout` 前再次 `getState` 复核四项条件，不满足则中止并重新分类（13.4）。
    - 「手动恢复可用」仍不等于「手动恢复在所有状态下都无副作用」；验收须按第 13 节分支逐项核对。
+   - rev4 并发限制：分支 2、3、4 的「复读 → 删除 J → 解除门控」之间没有跨层原子性保证，见风险 10 和 13.9。
 
 8. **学业进程刷新按钮缺少显式门控检查**：已记录为后续防御性改进项，不在 r6 范围。
 9. **B1 测试与 r5 行为冲突**：不在本轮范围。
+10. **rev4 新增：解除门控的跨层并发限制（未完全证明）。** 分支 2、3、4 在删除 J 之前复读 `getState`，但 `60c5064` 没有跨越「`getState` 复读 → `Native.secureDel` → JS 解除门控」的事务、锁或 CAS。`getState`（`Bridge.kt:39-76`）在 JS 桥线程上直接读取并同步回调；`secureDel`（`Bridge.kt:293-294`）经 `put` 用 `apply()`（`CryptoStore.kt:71-77`、`267`），不经过 `persistLock`；登录、退出事务由 `tryBeginJwAuth`、`admissionLock`、进程级 FIFO `io` 和 `persistLock` 各自保护，但这些保护都不覆盖 `getState` 与 `secureDel` 之间的间隔。JS 单飞（`jwRecoverCleaning`）和 `jwLoginHold` 下的登录按钮禁用只能阻止同一 WebView 内由 JS 点击发起的并发操作，不能阻止非 JS 触发或已在进行中的原生认证事务插入。详见 13.9。**本文不宣称跨层并发安全已经完全证明、无竞态。** 关闭这一窗口需要原生提供条件删除或跨调用锁，须改 Kotlin，不在本期范围。
 
 ## 9. 必要前提
 
@@ -485,6 +496,7 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 4. 删除 JS 意图只发生在第 3 节条件全部满足之后，或现有的新登录成功路径。
 5. 审查接受：确认条件只覆盖原生持久化凭证清理已提交，不覆盖 Cookie 清理。
 6. rev3：手动恢复不得仅凭可能残留的 JS 意图对当前账号执行 `jwLogout`；JS 意图仍使用现有键 `jw_logout_pending`，只在同一键的载荷中增加 `user`。
+7. rev4：手动恢复不得把 UNKNOWN 当作清理授权；UNKNOWN 时只保持门控并重新读取状态。分支 4 选项 2 在显式确认后、调用 `jwLogout` 前必须复核状态与账号。
 
 ## 10. 验收条件（若以后获批实施）
 
@@ -496,7 +508,7 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 6. 复读字段缺失、非布尔或 UNKNOWN：意图保留。
 7. 两个字段有效且至少一个为 `true`：启动自动恢复行为与 r5 相同。
 8. 两个字段有效且都为 `false`，只有 JS 意图：不自动清理，保持门控，显示恢复入口。
-9. 自动或手动恢复确认成功：解除门控，并删除 JS 意图；恢复失败：保留意图和门控。
+9. 自动或手动恢复确认成功：解除门控，并删除 JS 意图；恢复失败：保留意图和门控。rev4：本条只适用于实际执行了 `jwLogout` 的路径（分支 1A，或分支 4 选项 2 复核通过后）。分支 1B（UNKNOWN）不调用 `jwLogout`，不删除意图，不解除门控。
 10. 启动 UNKNOWN：不自动清理，保持门控，显示恢复入口，不展示旧数据。
 11. 登录按钮因门控禁用时，显示原因和恢复指引；解除门控后提示隐藏。
 12. 现有 `jw-login-recover-ui.js` 中断言「只有 JS 意图时保持门控」的用例（`tests/jw-login-recover-ui.js:279-288`）仍应通过，因为启动规则不变；断言正常退出后意图保留的用例若存在，需要按 r6 更新。
@@ -504,14 +516,25 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 14. 验收限制：场景 H（JS 意图未落盘且原生 pending 未写入）是未解决的 fail-closed 缺口，不作为 r6 已覆盖的场景；验收结论必须注明这一限制。
 15. 验收限制：风险 7 在 rev3 中的状态是「盲目误删窗口已关闭」。验收不得把「手动恢复可用」写成无副作用；分支 4 中用户误选「确认退出并清理当前账号」时按用户显式指令执行，这一残留限制必须如实记录。
 16. Cookie：验收只能确认原生持久化凭证清理已提交；后续网页登录的 `clearJwCookies()` 重试是 best-effort，不能据此宣称所有 Cookie 已清除。
-17. rev3 分支 1（单元）：两个原生字段至少一个为 `true`，或 `getState` 失败、字段缺失、非布尔，或 `jwLoggedIn` 缺失、非布尔：手动恢复仍调用 `jwLogout`，确认规则与 r5/r6 相同；界面不出现「保留当前账号」。
+17. rev4 分支 1A / 1B（单元），取代 rev3 第 17 项：
+    - 17a 分支 1A：手动恢复前置复读中 `jwLogoutPending === true` 或 `persistenceUnconfirmed === true`：调用 `jwLogout`，确认规则与 r5/r6 相同；界面不出现「保留当前账号」。
+    - 17b 分支 1B：手动恢复前置复读 `getState` 失败、抛错或超时，`jwLogoutPending` 或 `persistenceUnconfirmed` 缺失或非布尔，或两字段为 `false` 但 `jwLoggedIn` 缺失或非布尔：**不调用 `jwLogout`**，不删除 JS 意图，保持 `jwLoginHold = true`、`jwSessionDataBlocked = true`、隐藏 `#jw-result`、登录禁用；界面不出现「保留当前账号并解除拦截」，也不出现「确认退出并清理当前账号」；只提供重新读取状态。
+    - 17c 分支 1B 恢复：重新读取后若状态有效，按结果重新分类为 1A、2、3 或 4；若仍为 UNKNOWN，继续保持 17b 的状态。任何 UNKNOWN 结果都不得触发 `jwLogout`。
 18. rev3 分支 2（单元）：两字段为 `false`、`jwLoggedIn=false`、只有 J：点击恢复入口不调用 `jwLogout`；再次复读确认后删除 J 并解除门控。
 19. rev3 分支 3 / D2（单元与真机）：按时序 1 构造 A 退出、B 登录、两次删除未落盘、强停重启；点击恢复入口后不调用 `jwLogout`，显示当前账号 B，只提供保留 B；点击保留后复读并只删除 J，B 的凭证仍在。
 20. rev3 分支 4 / D1 与 D3（单元与真机）：按时序 2 分别构造两种情形；两者都应保持门控、不盲目调用 `jwLogout`、显示当前账号 A，并要求显式二选一。选项 1 只删除 J；选项 2 只有显式确认后才调用 `jwLogout`，且确认文字写明账号 A。
 21. rev3 `web-unverified` 与旧格式 `{ at }`（单元）：`jwUser="web-unverified"`、`jwUser=""`、意图无 `user` 或 `user=null` 时进入分支 4，不盲目调用 `jwLogout`，要求二选一。
-22. rev3 防绕过（单元）：在分支 2、3、4 的删除前复读中注入 `P=true`、`U=true`、读取失败或字段无效，必须拒绝删除 J、拒绝解除门控；分支 3 复读 `jwUser` 不再是 B 时同样拒绝。
+22. rev3 防绕过（单元，rev4 修正转入目标）：在分支 2、3、4 的删除前复读中注入 `P=true`、`U=true`、读取失败或字段无效，必须拒绝删除 J、拒绝解除门控；分支 3 复读 `jwUser` 不再是 B 时同样拒绝。rev4：复读出现 `P=true` 或 `U=true` 时转入分支 1A；复读失败、字段缺失或非布尔、或 `jwLoggedIn` 缺失或非布尔时转入分支 1B，**不调用 `jwLogout`**。
 23. rev3 重复 `apply()` 丢失（单元）：分支 2、3、4 删除 J 后模拟删除未落盘并重启，应再次进入同一非破坏性分支，期间不调用 `jwLogout`。
 24. rev3 载荷兼容（单元）：旧格式 `{ at }` 意图在启动分类中仍按「存在」处理；恢复重写意图时保留 `user`。
+
+25. rev4 分支 4 选项 2 确认后复核（单元）：记录确认界面展示的账号 `shown`。用户显式确认之后、调用 `jwLogout` 之前必须再次 `getState`。只有 `P === false`、`U === false`、`jwLoggedIn === true` 且 `st.jwUser` 与 `shown` 严格一致时才允许调用 `jwLogout`。分别注入：`P=true`；`U=true`；`getState` 失败或字段缺失、非布尔；`jwLoggedIn=false`；`jwLoggedIn` 缺失或非布尔；`jwUser` 变为另一学号；`shown` 为 `"web-unverified"` 而复读为学号或空；`shown` 为空而复读为学号或 `"web-unverified"`。每一种都必须**不调用 `jwLogout`**，不删除 J，保持门控，并按复读结果重新分类（`P=true` 或 `U=true` → 1A；UNKNOWN 或 `jwLoggedIn` 无效 → 1B；`jwLoggedIn=false` → 2；账号变化 → 按 3/4 重新判断并刷新确认界面）。
+26. rev4 分支 1B 不重写意图（单元）：分支 1B 中点击恢复入口或重新读取状态，不得调用 `store.set('jw_logout_pending', ...)` 覆盖意图，原有 `user` 保持不变。
+27. rev4 确认界面账号记录（单元）：分支 4 的确认界面展示的账号与之后复核所用的 `shown` 必须来自同一次前置复读；复核比较使用严格相等，不做大小写、空白或类型转换。
+28. rev4 并发（单元）与限制（验收记录）：
+    - 28a：恢复流程进行中（含前置复读、删除前复读、选项 2 确认后复核的 `await getState` 期间），重复点击恢复入口、分支 3/4 的保留按钮、分支 4 的选项按钮和确认按钮都不得再次进入流程；`jwLoginHold === true` 时密码登录和网页登录按钮禁用且点击直接返回。
+    - 28b：验收报告必须写明：JS 单飞和按钮禁用只覆盖同一 WebView 内由 JS 点击发起的操作；`60c5064` 没有跨越「`getState` 复读 → `store.del` → 解除门控」的跨调用事务、原生锁或 CAS；跨层并发安全未被完全证明（第 8 节风险 10、13.9）。不得写成「无竞态」或「已证明并发安全」。
+29. 验收限制（rev4）：分支 4 选项 2 的确认后复核缩小了确认界面展示与调用 `jwLogout` 之间的窗口，但复核返回到 `jwLogout` 准入之间仍有间隔，同样没有跨层原子性保证（13.9.4）。
 
 以上测试均未编写或执行。本文只是设计。
 
@@ -525,12 +548,14 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 - 不新增 pending key，不修改 Kotlin，不改变 A5 冻结机制。
 - 不处理 B1 回调丢失，不扩展到其他业务。
 - rev3：手动恢复不凭 JS 意图调用 `jwLogout`；原生 pending、`persistenceUnconfirmed` 的 fail-closed 门控和 r5 UNKNOWN 保护不变；只有 JS 意图时启动仍不自动清理。
+- rev4：手动恢复中，UNKNOWN 不是清理授权。手动恢复调用 `jwLogout` 只发生在两种情况：复读到有效的 `P === true` 或 `U === true`（分支 1A）；或分支 4 中用户显式确认退出，且确认后的复核四项全部通过。UNKNOWN 时保持门控，不调用 `jwLogout`，不提供保留当前账号，不删除 JS 意图。
+- rev4：解除门控的跨层并发安全未被完全证明（风险 10、13.9），不作为已保证的边界。
 
 ## 12. 是否建议实施
 
 本轮只修订设计，不实施，也不构成实施授权。
 
-请 GPT 独立只读审查，重点核对：第 3 节确认条件、第 4.3 节删除持久性限制、第 5.1 节场景 G 的裁决，以及第 8 节风险 3（场景 H）和风险 7（手动恢复误删新账号凭证，未解决的 P1）。rev2 另请核对场景 D 的当前进程与重启后区分、强停场景中 J 已落盘与未落盘的区分，以及 1.5、4.4 补充的 `JwWebLogin.open()` Cookie 清理事实。rev3 请重点核对第 13 节：代码证据行号、四分支判定、D1/D3 不可区分的论证、五个时序证明，以及风险 7 残留限制的表述。rev3 仍不构成实施授权。在得到明确实施授权之前，不改生产代码和测试，不动 `60c5064`，不推 `main`，不合并，不创建 PR。
+请 GPT 独立只读审查，重点核对：第 3 节确认条件、第 4.3 节删除持久性限制、第 5.1 节场景 G 的裁决，以及第 8 节风险 3（场景 H）和风险 7（手动恢复误删新账号凭证，未解决的 P1）。rev2 另请核对场景 D 的当前进程与重启后区分、强停场景中 J 已落盘与未落盘的区分，以及 1.5、4.4 补充的 `JwWebLogin.open()` Cookie 清理事实。rev3 请重点核对第 13 节：代码证据行号、四分支判定、D1/D3 不可区分的论证、五个时序证明，以及风险 7 残留限制的表述。rev3 仍不构成实施授权。rev4 请重点核对：分支 1A/1B 拆分是否覆盖全文所有提及手动恢复分支 1 或 UNKNOWN 的位置；13.6 决策表；分支 4 选项 2 确认后复核的四项条件与中止后的重新分类；13.9 并发分析的代码行号，以及「跨层并发安全未完全证明」的限制表述；D1/D3 不可区分结论是否保持。rev4 仍不构成实施授权。在得到明确实施授权之前，不改生产代码和测试，不动 `60c5064`，不推 `main`，不合并，不创建 PR。
 
 ## 13. P1 风险 7 的解决方案与时序证明（rev3）
 
@@ -559,7 +584,8 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 ### 13.2 核心保证
 
 1. **手动恢复不得仅凭可能残留的 JS `jw_logout_pending` 意图，就执行 `callNative('jwLogout')`。** 在两个原生字段都有效且都为 `false` 时，恢复入口的任何动作都先复读 `getState`，再按 13.4 分支处理。
-2. 原生 `jwLogoutPending` 或 `persistenceUnconfirmed` 为 `true`，或状态为 UNKNOWN 时，保持 r5/r6 行为不变；「保留当前账号」在这种状态下既不显示也不允许执行。
+2. 原生 `jwLogoutPending` 或 `persistenceUnconfirmed` 为 `true` 时（rev4 分支 1A），保持 r5/r6 权威清理行为不变；「保留当前账号」在这种状态下既不显示也不允许执行。
+2a. **rev4：状态为 UNKNOWN 时（分支 1B），保持 fail-closed 门控，不自动调用 `jwLogout`，不提供「保留当前账号并解除拦截」，不删除 JS 意图，只允许重新读取 `getState`。UNKNOWN 不是原生清理授权。** rev3 第 2 条把 UNKNOWN 与原生权威信号并列、沿用调用 `jwLogout` 的处理，rev4 予以更正。
 3. 只有 JS 意图时，启动仍不自动清理，仍保持门控，仍不展示旧数据。rev3 不放宽任何门控。
 4. 任何「保留当前账号并解除拦截」的动作只删除 JS 意图，不调用 `jwLogout`，并且删除前必须重新读取 `getState`。
 
@@ -571,24 +597,34 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
   - 仅当 `jwOwner` 是非空字符串且不等于 `"web-unverified"` 时，`user` 取该值；否则（为空或 `"web-unverified"`）`user` 为 `null`。
   - 如果 `jwOwner` 与原生实际账号不一致，分支判断可能在分支 3 和分支 4 之间偏移。两个分支都不盲目调用 `jwLogout`：分支 3 只提供保留当前账号，分支 4 要求用户显式二选一。因此偏移最多改变是否需要询问，不会造成盲目删除凭证。
 - 旧格式 `{ at }`（没有 `user` 字段）、`user` 不是字符串、或值无法解析为对象时，一律按 `user: null` 处理。`store.get` 只判断意图是否存在，因此启动分类不受载荷格式影响。
-- 恢复流程在执行权威 `jwLogout`（分支 1，或分支 4 中用户显式确认退出）之前重写意图时（`index.html:2291`），必须保留原有的 `user`，不得覆盖为只有 `{ at }`。
+- 恢复流程在执行权威 `jwLogout`（rev4 分支 1A，或分支 4 中用户显式确认退出且确认后复核通过）之前重写意图时（`index.html:2291`），必须保留原有的 `user`，不得覆盖为只有 `{ at }`。rev4：分支 1B（UNKNOWN）不调用 `jwLogout`，因此也不重写意图；`60c5064` 的 `recoverJwLogout()` 在 `index.html:2291` 于读取任何状态之前就重写意图，若以后实施，重写必须移到分类之后，只在确定要调用 `jwLogout` 的分支执行。
 - 新登录成功时删除意图的现有路径（`index.html:2171`、`2221`）不变。
 - `user` 只用于手动恢复时的分支判断，不参与启动分类，不授权自动清理，也不作为「已清理」的证明。
 
-### 13.4 设计变更二：手动恢复的强制前置复读与四分支
+### 13.4 设计变更二：手动恢复的强制前置复读与分支（rev3 四分支，rev4 拆为 1A、1B、2、3、4）
 
-用户点击恢复入口（`index.html:2361`）后，先保持现有的门控（`keepJwHoldAndBlockOldSession()`），然后**重新调用 `getState`**，再按以下顺序判断。启动自动恢复（`index.html:2599-2601`）只在原生字段有效且至少一个为 `true` 时发生，进入后同样先复读：若仍属于分支 1，行为与 r5/r6 相同。
+用户点击恢复入口（`index.html:2361`）后，先保持现有的门控（`keepJwHoldAndBlockOldSession()`），然后**重新调用 `getState`**，再按以下顺序判断。启动自动恢复（`index.html:2599-2601`）只在原生字段有效且至少一个为 `true` 时发生，进入后同样先复读。rev4：启动自动恢复发生时原生字段有效且至少一个为 `true`，因此复读若仍如此则属于分支 1A，行为与 r5/r6 相同；若复读变为 UNKNOWN，属于分支 1B，不调用 `jwLogout`，保持门控。启动分类本身（5.3）不变。
 
-**分支 1：权威原生信号或 UNKNOWN。** 条件：`getState` 失败；或 `jwLogoutPending`、`persistenceUnconfirmed` 缺失或不是布尔值；或 `jwLogoutPending === true`；或 `persistenceUnconfirmed === true`。另外，两个原生字段都为 `false`，但 `jwLoggedIn` 缺失或不是布尔值时，也按本分支处理（无法判断原生是否持有账号）。
+**分支 1A（rev4）：权威原生信号。** 条件：`getState` 成功，`jwLogoutPending` 和 `persistenceUnconfirmed` 都存在且都是布尔值，并且 `jwLogoutPending === true` 或 `persistenceUnconfirmed === true`。
 
 - 行为与 r5/r6 相同：重写意图（保留 `user`），执行 `callNative('jwLogout')`，按现有恢复确认规则（`index.html:2304-2343`）处理；确认通过后按 r6 4.2 删除 JS 意图。
 - 本分支不显示、也不允许「保留当前账号」。
+- 清理授权来自有效的原生 `jwLogoutPending` 或 `persistenceUnconfirmed` 为 `true`，与 r5 自动清理授权条件一致。
+
+**分支 1B（rev4）：UNKNOWN。** 条件：`getState` 失败、抛错或超时；或 `jwLogoutPending`、`persistenceUnconfirmed` 缺失或不是布尔值；或两个原生字段都有效且都为 `false`，但 `jwLoggedIn` 缺失或不是布尔值（无法判断原生是否持有账号）。
+
+- **保持 fail-closed 门控**：`jwLoginHold = true`、`jwSessionDataBlocked = true`、隐藏 `#jw-result`、登录按钮禁用。
+- **不自动调用 `jwLogout`。** **不得把 UNKNOWN 当作原生清理授权。**
+- **不提供「保留当前账号并解除拦截」**，也不提供「确认退出并清理当前账号」。
+- 不删除 JS 意图，不重写 JS 意图。
+- 只允许重新读取 `getState`（用户再次点击恢复入口，或点击「重新确认状态」）。读到有效状态后，按结果重新分类为分支 1A、2、3 或 4；仍为 UNKNOWN 时继续保持本分支。
+- 界面提示只说明「无法确认教务状态，请重新确认」，不宣称已清理，不暗示点击会执行清理。
 
 **分支 2：两个原生字段为 `false`，且原生没有账号。** 条件：两字段有效且都为 `false`，并且 `jwLoggedIn === false`（即 `jwLocal === false && jwSessionReady === false`）。
 
 - 原生没有可被误删的账号凭证，也不需要清理。**不调用 `jwLogout`。**
 - 再次读取 `getState()`，确认 `jwLogoutPending === false && persistenceUnconfirmed === false && jwLoggedIn === false` 后，调用 `store.del('jw_logout_pending')`，然后解除门控（沿用 `releaseJwHoldAfterConfirmedRecovery()` 的解除动作，回到登录页）。
-- 复读不满足时不删除意图，保持门控；若出现原生 pending、`persistenceUnconfirmed` 或 UNKNOWN，转入分支 1。
+- 复读不满足时不删除意图，保持门控。rev4：若复读出现有效的原生 pending 或 `persistenceUnconfirmed` 为 `true`，转入分支 1A；若复读为 UNKNOWN（读取失败、字段缺失或非布尔，或 `jwLoggedIn` 缺失或非布尔），转入分支 1B，不调用 `jwLogout`。
 
 **分支 3：可证明是不同的新账号（子情形 D2）。** 条件：两字段有效且都为 `false`，`jwLoggedIn === true`，`intent.user` 与 `st.jwUser` 都是非空字符串且都不等于 `"web-unverified"`，并且 `intent.user !== st.jwUser`。
 
@@ -603,8 +639,16 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 - **禁止在点击恢复入口时盲目调用 `jwLogout`。**
 - 显示当前原生账号：`st.jwUser` 为真实学号时显示该学号；为 `"web-unverified"` 时显示「网页登录账号（身份未核验）」；为空时显示「无法识别的账号」。
 - 要求用户显式二选一：
-  - **选项 1「保留当前账号并解除拦截」**：重新读取 `getState()`；若出现原生 pending、`persistenceUnconfirmed` 或 UNKNOWN，中止，不删除意图，不解除门控，转入分支 1；若仍为两字段 `false` 且 `jwLoggedIn === true`，只调用 `store.del('jw_logout_pending')`，解除门控，**从不调用 `jwLogout`**。
-  - **选项 2「确认退出并清理当前账号」**：按钮和确认文字必须写明将被退出的当前账号；只有用户显式确认后，才重写意图（保留 `user`）并执行 `callNative('jwLogout')`，之后按 r6 正常退出与恢复的确认规则处理（成功且复读两字段有效并为 `false` 后删除意图）。
+  - **选项 1「保留当前账号并解除拦截」**：重新读取 `getState()`；若不满足删除条件，中止，不删除意图，不解除门控。rev4：复读出现有效的 `P === true` 或 `U === true` 时转入分支 1A；复读为 UNKNOWN 或 `jwLoggedIn` 缺失、非布尔时转入分支 1B，不调用 `jwLogout`；复读 `jwLoggedIn === false` 时转入分支 2。若仍为两字段 `false` 且 `jwLoggedIn === true`，只调用 `store.del('jw_logout_pending')`，解除门控，**从不调用 `jwLogout`**。
+  - **选项 2「确认退出并清理当前账号」**：按钮和确认文字必须写明将被退出的当前账号。展示确认界面时，记录这次前置复读的账号 `shown = st.jwUser`（真实学号、`"web-unverified"` 或 `""`）。
+    - **rev4 确认后复核**：用户显式确认之后、重写意图和调用 `callNative('jwLogout')` 之前，**再次调用 `getState`**，必须同时满足以下四项：
+      1. `jwLogoutPending === false`（`P === false`）；
+      2. `persistenceUnconfirmed === false`（`U === false`）；
+      3. `jwLoggedIn === true`；
+      4. 当前 `st.jwUser` 与确认界面展示的账号严格一致：`typeof st.jwUser === 'string'` 且 `st.jwUser === shown`，包括 `shown` 为真实学号、`"web-unverified"` 或 `""`（无法识别）的情况，均按展示时的原值精确比较，不做转换。
+    - 四项全部满足：重写意图（保留 `user`），执行 `callNative('jwLogout')`，之后按 r6 正常退出与恢复的确认规则处理（成功且复读两字段有效并为 `false` 后删除意图）。
+    - **任一不满足，或 `getState` 失败、字段无效（UNKNOWN）：立即中止，不执行 `jwLogout`，不重写意图**，按复读结果重新分类并刷新界面：有效的 `P === true` 或 `U === true` → 分支 1A；UNKNOWN 或 `jwLoggedIn` 缺失、非布尔 → 分支 1B；两字段 `false` 且 `jwLoggedIn === false` → 分支 2；`jwLoggedIn === true` 但账号变化 → 按新的 `jwUser` 重新判断分支 3 或分支 4，分支 4 时重新展示账号并要求用户重新确认。
+    - 限制：复核通过到 `jwLogout` 准入之间仍有间隔，这一步缩小窗口但不构成跨层原子性保证（13.9.4）。
 - 在用户作出选择之前，不删除意图，不解除门控，不调用 `jwLogout`。
 
 #### 为什么纯 JS 无法区分 D1 和 D3
@@ -618,26 +662,31 @@ r6 展示层规格（独立小项，不参与任何门控判断）：
 ### 13.5 设计变更三：防绕过复读与重复 `apply()` 丢失
 
 - 每一处「保留当前账号并解除拦截」（分支 3 的解除、分支 4 的选项 1）以及分支 2 的删除，都必须在删除 `jw_logout_pending` 之前重新读取 `getState()`。
-- 若复读失败，或 `jwLogoutPending !== false`，或 `persistenceUnconfirmed !== false`（包括字段缺失、非布尔），**拒绝删除意图，拒绝解除门控**，并按分支 1 处理。
+- 若复读失败，或 `jwLogoutPending !== false`，或 `persistenceUnconfirmed !== false`（包括字段缺失、非布尔），**拒绝删除意图，拒绝解除门控**。rev4：复读出现有效的 `P === true` 或 `U === true` 时转入分支 1A；复读失败、字段缺失或非布尔、或 `jwLoggedIn` 缺失或非布尔时转入分支 1B，不调用 `jwLogout`。
+- rev4：本节的复读只能发现复读时刻之前发生的状态变化。复读返回之后到 `store.del` 和解除门控之间仍有窗口，其并发边界见 13.9。
 - 分支 3 还要求复读的 `jwUser` 仍等于 B；分支 2 还要求 `jwLoggedIn === false`。
 - 如果这次 `store.del('jw_logout_pending')`（`apply()`）之后立即强停且删除未落盘，下次重启磁盘上仍有旧意图，两个原生字段仍为 `false`，于是再次进入同一个分支 2、3 或 4。这些分支都不会盲目删除凭证，所以重复丢失删除只会重复出现同样的非破坏性处理。
 - 「保留当前账号并解除拦截」解除的只是登录门控，返回登录页或当前账号的正常入口；它不宣称已清理任何凭证。
 
-### 13.6 手动恢复决策表（rev3）
+### 13.6 手动恢复决策表（rev3，rev4 修订）
 
-前提：启动分类已完成，恢复入口可见。`P` = `jwLogoutPending`，`U` = `persistenceUnconfirmed`，`J` = JS 意图。
+前提：启动分类已完成，恢复入口可见。`P` = `jwLogoutPending`，`U` = `persistenceUnconfirmed`，`J` = JS 意图。rev4 按五个分支列出：1A、1B、2、3、4；R4′、R4″ 是分支 4 的子情形，R5、R6、R7 是后续动作中的复核结果。
 
-| 编号 | 复读 `getState` | 原生账号 | 意图 `user` 与 `st.jwUser` | 调用 `jwLogout` | 删除 J | 解除门控 | 用户选择 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| R1 | 失败、字段缺失或非布尔（UNKNOWN） | 不判断 | 不判断 | 是（沿用 r5/r6） | 仅确认通过后，按 r6 4.2 | 仅确认通过后 | 不提供「保留当前账号」 |
-| R1′ | `P=true` 或 `U=true` | 不判断 | 不判断 | 是（沿用 r5/r6） | 仅确认通过后 | 仅确认通过后 | 不提供「保留当前账号」 |
-| R1″ | `P=false`、`U=false`，`jwLoggedIn` 缺失或非布尔 | 未知 | 不判断 | 是（按 UNKNOWN 处理） | 仅确认通过后 | 仅确认通过后 | 不提供「保留当前账号」 |
-| R2 | `P=false`、`U=false` | `jwLoggedIn=false` | 不判断 | **否** | 复读确认后删除 | 是，回到登录页 | 无需选择 |
-| R3（D2） | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser=B` 为真实学号 | `user=A` 为真实学号，且 `A !== B` | **否** | 用户点击「解除旧退出拦截并保留当前账号」且复读仍为 B 后删除 | 同上 | 只提供保留 B |
-| R4（D1/D3） | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser=A` | `user=A` | 仅选项 2 显式确认后 | 选项 1：复读后删除；选项 2：确认清理成功后按 r6 删除 | 选项 1 或选项 2 确认成功后 | **必须显式二选一** |
-| R4′（`web-unverified`） | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser="web-unverified"` 或 `""` | 任意 | 仅选项 2 显式确认后 | 同上 | 同上 | **必须显式二选一** |
-| R4″（旧格式 `{ at }` 或 `user=null`） | `P=false`、`U=false` | `jwLoggedIn=true` | `user=null` | 仅选项 2 显式确认后 | 同上 | 同上 | **必须显式二选一** |
-| R5 | 用户选择之后、删除之前复读出现 `P=true`、`U=true` 或 UNKNOWN | — | — | 不因「保留」而调用；转入 R1 | 否 | 否 | 「保留」被拒绝 |
+| 编号 | 分支 | 复读 `getState` | 原生账号 | 意图 `user` 与 `st.jwUser` | 调用 `jwLogout` | 删除 J | 解除门控 | 用户选择 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| R1A | **1A** | 字段有效，`P=true` 或 `U=true` | 不判断 | 不判断 | 是（权威清理，沿用 r5/r6） | 仅确认通过后，按 r6 4.2 | 仅确认通过后 | 不提供「保留当前账号」 |
+| R1B | **1B** | UNKNOWN：读取失败、抛错、超时，`P` 或 `U` 缺失或非布尔 | 不判断 | 不判断 | **否** | **否** | **否**，保持 fail-closed 门控 | 只允许重新读取 `getState`；不提供「保留当前账号并解除拦截」，不提供「确认退出并清理当前账号」 |
+| R1B′ | **1B** | `P=false`、`U=false`，`jwLoggedIn` 缺失或非布尔 | 未知 | 不判断 | **否** | **否** | **否**，保持 fail-closed 门控 | 同 R1B |
+| R1B″ | **1B** → 重新分类 | 重新读取后状态有效 | 按结果 | 按结果 | 按重新分类结果 | 按重新分类结果 | 按重新分类结果 | 按 1A、2、3、4 处理 |
+| R2 | **2** | `P=false`、`U=false` | `jwLoggedIn=false` | 不判断 | **否** | 复读确认后删除 | 是，回到登录页 | 无需选择 |
+| R3（D2） | **3** | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser=B` 为真实学号 | `user=A` 为真实学号，且 `A !== B` | **否** | 用户点击「解除旧退出拦截并保留当前账号」且复读仍为 B 后删除 | 同上 | 只提供保留 B |
+| R4（D1/D3） | **4** | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser=A` | `user=A` | 仅选项 2 显式确认**且确认后复核四项全部通过**后 | 选项 1：复读后删除；选项 2：确认清理成功后按 r6 删除 | 选项 1 或选项 2 确认成功后 | **必须显式二选一** |
+| R4′（`web-unverified`） | **4** | `P=false`、`U=false` | `jwLoggedIn=true`，`jwUser="web-unverified"` 或 `""` | 任意 | 同 R4 | 同 R4 | 同 R4 | **必须显式二选一** |
+| R4″（旧格式 `{ at }` 或 `user=null`） | **4** | `P=false`、`U=false` | `jwLoggedIn=true` | `user=null` | 同 R4 | 同 R4 | 同 R4 | **必须显式二选一** |
+| R5 | 2、3、4 的删除前复读 | 出现有效的 `P=true` 或 `U=true` | — | — | 不因「保留」而调用；转入 1A，由 1A 按权威路径处理 | 否 | 否 | 「保留」被拒绝 |
+| R5′ | 2、3、4 的删除前复读 | UNKNOWN，或 `jwLoggedIn` 缺失、非布尔 | — | — | **否**，转入 1B | 否 | 否 | 「保留」被拒绝 |
+| R6 | 4 选项 2 确认后复核（rev4） | `P=false`、`U=false`、`jwLoggedIn=true`、`jwUser === shown` | 与确认界面一致 | — | 是 | 确认清理成功后按 r6 删除 | 确认成功后 | 已显式确认 |
+| R7 | 4 选项 2 确认后复核（rev4） | 任一条件不满足，或 UNKNOWN | — | — | **否，中止** | 否 | 否 | 按复读结果重新分类为 1A、1B、2、3 或 4，分支 4 时重新展示账号并要求重新确认 |
 
 ### 13.7 时序证明
 
@@ -700,7 +749,7 @@ D1：
 5. 用户点击恢复入口，前置复读进入分支 4。**不调用 `jwLogout`。**
 6. 显示当前账号 A，要求二选一。
 7. 选项 1：复读后只删除 J，解除门控，A 的凭证保留。D3 中这是正确结果；D1 中 A 的旧凭证保留，但用户是在看到当前账号 A 后明确选择保留的，之后仍可正常退出。
-8. 选项 2：用户显式确认退出 A 后才调用 `jwLogout`。D1 中这是正确结果；D3 中 A 会被退出，但这是用户看到账号 A 后的显式指令。
+8. 选项 2：用户显式确认退出 A 后，rev4 先再次 `getState`，只有 `P=false`、`U=false`、`jwLoggedIn=true` 且 `jwUser` 仍为确认界面展示的 A 时才调用 `jwLogout`；否则中止并重新分类。D1 中这是正确结果；D3 中 A 会被退出，但这是用户看到账号 A 后的显式指令。
 
 ```mermaid
 sequenceDiagram
@@ -723,9 +772,14 @@ sequenceDiagram
         JS->>JS: store.del(J)，解除门控，不调用 jwLogout
     else 确认退出并清理当前账号 A
         U->>JS: 显式确认退出 A
-        JS->>JS: 重写 J（保留 user=A）
-        JS->>N: jwLogout
-        N-->>JS: 成功后复读，按 r6 确认规则删除 J
+        JS->>N: rev4 确认后复核 getState
+        alt 复核 P=false U=false，jwLoggedIn=true，jwUser 仍为 A
+            JS->>JS: 重写 J（保留 user=A）
+            JS->>N: jwLogout
+            N-->>JS: 成功后复读，按 r6 确认规则删除 J
+        else 任一条件不满足或 UNKNOWN
+            JS->>JS: 中止，不调用 jwLogout，按复读结果重新分类
+        end
     end
 ```
 
@@ -775,11 +829,13 @@ sequenceDiagram
     JS->>JS: store.del(J)，解除门控，回到登录页
 ```
 
-#### 时序 5（防绕过 / UNKNOWN / 原生 pending）
+#### 时序 5（防绕过 / 原生 pending；rev4 修订）
 
-1. 重启后 `P=true`，或 `U=true`，或启动 `getState` 为 UNKNOWN：启动按 r5 保持门控；`P=true` 或 `U=true` 且字段有效时自动恢复一次。
-2. 用户点击恢复入口，前置复读属于分支 1：执行 `callNative('jwLogout')`，按现有确认规则处理。「保留当前账号」不显示。
-3. 如果用户在分支 3 或分支 4 的界面上选择「保留」，但在删除前的复读中出现 `P=true`、`U=true` 或 UNKNOWN：拒绝删除 J，拒绝解除门控，转入分支 1。
+1. 重启后 `P=true`，或 `U=true`，或启动 `getState` 为 UNKNOWN：启动按 r5 保持门控；`P=true` 或 `U=true` 且字段有效时自动恢复一次（启动分类不变）。
+2. 用户点击恢复入口，前置复读为有效的 `P=true` 或 `U=true`：进入分支 1A，执行 `callNative('jwLogout')`，按现有确认规则处理。「保留当前账号」不显示。
+3. 用户点击恢复入口，前置复读为 UNKNOWN：rev4 进入分支 1B，**不调用 `jwLogout`**，保持门控，见时序 6。rev3 在此调用 `jwLogout`，rev4 予以更正。
+4. 如果用户在分支 2、3 或分支 4 的界面上选择「保留」，但在删除前的复读中出现有效的 `P=true` 或 `U=true`：拒绝删除 J，拒绝解除门控，转入分支 1A。
+5. 如果删除前复读为 UNKNOWN：拒绝删除 J，拒绝解除门控，转入分支 1B，**不调用 `jwLogout`**。
 
 ```mermaid
 sequenceDiagram
@@ -788,11 +844,80 @@ sequenceDiagram
     participant N as 原生 CryptoStore
     U->>JS: 点击恢复入口
     JS->>N: 前置复读 getState
-    N-->>JS: P=true 或 U=true 或读取失败/字段无效
-    JS->>JS: 分支 1：不提供「保留当前账号」
-    JS->>N: jwLogout（沿用 r5/r6）
-    N-->>JS: 按现有恢复确认规则处理
-    Note over JS: 在分支 3/4 选择保留后，删除前复读若出现原生信号或 UNKNOWN，则拒绝删除并转入分支 1
+    alt 有效的 P=true 或 U=true
+        N-->>JS: P=true 或 U=true
+        JS->>JS: 分支 1A：不提供「保留当前账号」
+        JS->>N: jwLogout（沿用 r5/r6）
+        N-->>JS: 按现有恢复确认规则处理
+    else UNKNOWN
+        N-->>JS: 读取失败或字段无效
+        JS->>JS: 分支 1B：保持门控，不调用 jwLogout，不提供保留（见时序 6）
+    end
+    Note over JS: 分支 2/3/4 删除前复读：原生信号为 true 转 1A；UNKNOWN 转 1B，均拒绝删除 J
+```
+
+#### 时序 6（rev4 新增，分支 1B）：手动恢复时状态 UNKNOWN
+
+1. 重启后只有 J（或启动 `getState` 为 UNKNOWN），启动保持门控，显示恢复入口。
+2. 用户点击恢复入口，前置复读 `getState` 失败、抛错、超时，或 `P`/`U` 缺失或非布尔，或 `P=false`、`U=false` 但 `jwLoggedIn` 缺失或非布尔。
+3. 进入分支 1B：`jwLoginHold = true`、`jwSessionDataBlocked = true`、`#jw-result` 隐藏、登录禁用。**不调用 `jwLogout`，不删除 J，不重写 J，不提供「保留当前账号并解除拦截」。**
+4. 用户点击「重新确认状态」（或再次点击恢复入口），只重新读取 `getState`。
+5. 仍为 UNKNOWN：继续保持分支 1B。
+6. 状态有效：重新分类。有效的 `P=true` 或 `U=true` → 1A；`jwLoggedIn=false` → 2；`jwLoggedIn=true` 且账号可证明不同 → 3；其余已登录 → 4。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant JS as index.html
+    participant N as 原生 CryptoStore
+    U->>JS: 点击恢复入口
+    JS->>N: 前置复读 getState
+    N-->>JS: 失败/超时，或 P、U 缺失或非布尔，或 jwLoggedIn 无效
+    JS->>JS: 分支 1B：jwLoginHold=true，jwSessionDataBlocked=true，隐藏旧结果，登录禁用
+    JS->>JS: 不调用 jwLogout，不删除 J，不重写 J
+    JS-->>U: 只提供「重新确认状态」，不提供保留当前账号
+    loop 直到读到有效状态
+        U->>JS: 点击重新确认状态
+        JS->>N: 重新读取 getState
+        alt 仍为 UNKNOWN
+            N-->>JS: 仍无效
+            JS->>JS: 继续分支 1B，保持门控
+        else 状态有效
+            N-->>JS: 字段有效
+            JS->>JS: 重新分类为 1A / 2 / 3 / 4
+        end
+    end
+```
+
+#### 时序 7（rev4 新增，分支 4 选项 2）：显式确认后、调用 `jwLogout` 前的复核
+
+1. 前置复读进入分支 4，确认界面展示账号 `shown`（真实学号、`"web-unverified"` 或「无法识别的账号」对应 `""`）。
+2. 用户选择「确认退出并清理当前账号」并显式确认。
+3. 调用 `jwLogout` 之前再次 `getState`。
+4. 四项全部满足（`P=false`、`U=false`、`jwLoggedIn=true`、`jwUser === shown`）：重写 J（保留 `user`），调用 `jwLogout`，按 r6 确认规则处理。
+5. 任一不满足或 UNKNOWN：中止，不调用 `jwLogout`，不重写 J，保持门控，按复读结果重新分类；若仍属分支 4，重新展示账号并要求重新确认。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant JS as index.html
+    participant N as 原生 CryptoStore
+    JS->>N: 前置复读 getState
+    N-->>JS: P=false U=false，jwLoggedIn=true，jwUser=shown
+    JS-->>U: 分支 4：展示账号 shown，要求二选一
+    U->>JS: 选择「确认退出并清理当前账号」并显式确认
+    JS->>N: 确认后复核 getState
+    alt 四项全部满足
+        N-->>JS: P=false U=false，jwLoggedIn=true，jwUser===shown
+        JS->>JS: 重写 J（保留 user）
+        JS->>N: jwLogout
+        N-->>JS: 成功后复读，按 r6 确认规则删除 J
+    else 状态变化或账号不一致或 UNKNOWN
+        N-->>JS: P=true / U=true / UNKNOWN / jwLoggedIn=false / jwUser!==shown
+        JS->>JS: 中止，不调用 jwLogout，不重写 J，保持门控
+        JS->>JS: 重新分类为 1A / 1B / 2 / 3 / 4
+        JS-->>U: 刷新界面；仍为分支 4 时重新展示账号并要求重新确认
+    end
 ```
 
 ### 13.8 rev3 后仍然保留的限制
@@ -802,3 +927,77 @@ sequenceDiagram
 3. **Cookie 边界不变。** 退出复核只证明原生持久化凭证清理已提交；Cookie 清理是 best-effort，不能证明所有 Cookie 已清除。
 4. **删除仍不持久。** 分支 2、3、4 中的 `store.del` 仍走 `apply()`，丢失后只会再次进入同样的非破坏性分支。
 5. 分支 4 的选项 1 在 D1 中会保留本应清理的旧账号 A 凭证。这是用户在看到账号 A 后的显式选择；门控在用户选择前一直保持，旧数据不展示。
+6. **rev4：分支 1B 可能长期停留。** 如果 `getState` 持续失败或字段持续无效，手动恢复会一直保持门控并只允许重新读取状态，不会通过调用 `jwLogout` 尝试恢复。这是 fail-closed 的代价，与 r5「UNKNOWN 不自动清理」一致。
+7. **rev4：解除门控的跨层并发安全未被完全证明。** 见 13.9 和第 8 节风险 10。
+
+### 13.9 解除门控操作的并发安全分析（rev4 新增）
+
+分析对象：分支 2 的自动删除、分支 3 的「解除旧退出拦截并保留当前账号」、分支 4 选项 1 的「保留当前账号并解除拦截」。三者都是：**再次 `await callNative('getState')` 复读 → 判断通过 → `store.del('jw_logout_pending')` → 解除 `jwLoginHold` / `jwSessionDataBlocked`**。问题是：复读返回之后，到删除 J 和解除门控之间，是否可能有其他原生认证事务插入。行号按 `60c5064`。
+
+#### 13.9.1 `60c5064` 代码事实
+
+| 位置 | 事实 | 含义 |
+| --- | --- | --- |
+| `Bridge.kt:39-76` | `getState` 是同步 `@JavascriptInterface`，在调用线程（JS 桥线程）直接读取内存与存储并调用 `reply`，不使用 `runAsync`，不加 `persistLock`，不检查 `jwAuthBusy` | 读到的是读取时刻的快照；读取本身不与登录、退出事务互斥 |
+| `MainActivity.kt:168-176` | `reply` 通过 `runOnUiThread` 投递 `window.__nativeCb` | `getState` 的结果经 UI 线程回到 JS，JS 在 `await` 期间让出事件循环 |
+| `Bridge.kt:293-294`、`CryptoStore.kt:267`、`71-77` | `secureDel` 同步调用 `store.clear` → `put(name, null)` → `apply()`；`put` 不获取 `persistLock` | 删除 J 与原生凭证写入不在同一把锁下 |
+| `Bridge.kt:286-291` | `secureGet`、`secureSet` 同样同步、不经 `persistLock` | JS 业务键读写与认证事务之间没有共同锁 |
+| `index.html:397-410` | `store.set` / `store.del` 同步调用 `Native.secureSet` / `Native.secureDel`，没有回调 | JS 侧删除是同步的，但落盘是异步 `apply()` |
+| `Bridge.kt:176-227` | `jwLogin` 在桥线程先检查 `persistenceUnconfirmed` 和 `hasPending()`（178），再 `tryBeginJwAuth()`（182），然后 `jwAcceptTx`（187） | 密码登录由 JS 调用发起 |
+| `Bridge.kt:282-284`、`JwWebLogin.kt:36-47` | `jwWebLogin` 转交 `JwWebLogin.open()`，在 UI 线程检查 pending 与 `persistenceUnconfirmed`，再 `tryBeginJwAuth()` | 网页登录由 JS 调用发起 |
+| `Bridge.kt:346-350` | `jwLogout` 先 `tryBeginJwAuth()` | 退出由 JS 调用发起（退出按钮或恢复流程） |
+| `CryptoStore.kt:38-42`、`284-285` | `tryBeginJwAuth` 是进程级 `AtomicBoolean` CAS，忙时直接失败 | 只让登录与退出彼此互斥；不涉及 `getState` 和 `secureDel` |
+| `CryptoStore.kt:281-282`、`414-426` | 认证事务在进程级单线程 FIFO `io` 上执行；`accept` 在 `admissionLock` 内写 pending、推进 gen、入队 | 串行化的是认证事务彼此之间，不是跨桥调用 |
+| `CryptoStore.kt:115-163`、`287-288` | `writePending`、`commitLogin`、`commitClear`、`writeAuthIfNoPending` 在 `persistLock` 内执行 | `persistLock` 只保护单次持久化操作，调用结束后即释放 |
+| `CryptoStore.kt:170-172` | `hasPending()` 不持 `persistLock` | `getState` 中的 pending 读取也不是事务的一部分 |
+| `MainActivity.kt:102-121` | 认证状态变化通过 `__onAuthState` 通知 JS | JS 会收到状态变化通知 |
+| `index.html:366` | `__onAuthState` 只更新 `window.__lastAuthVersion`，不触发登录、退出或门控变化 | 该通知本身不会在窗口内发起认证操作 |
+| `KbSync.kt:91-99`、`129-131` | 后台课表同步在 pending 或 `persistenceUnconfirmed` 时直接返回；写回只经 `enqueueJwIfCurrent` 写 `jiaowu_cookies` 等，不改 `jiaowu_user`，不调用登录或退出事务 | 后台同步不是新的登录或退出事务，但说明原生侧存在不经 JS 的后台任务 |
+| `index.html:2284-2290`、`2345-2347` | `recoverJwLogout()` 用 `jwRecoverCleaning` 防止重复进入，进行中禁用恢复按钮，`finally` 中复位 | 现有的 JS 单飞只保护恢复入口自身 |
+| `index.html:1594-1603`、`2162`、`2209` | `jwLoginHold` 为 `true` 时密码登录和网页登录按钮 `disabled`，点击处理函数开头直接返回 | 门控期间 JS 登录点击不会发起原生登录 |
+| `index.html:206`、`1625-1628`、`2254-2255` | 退出按钮 `#jw-logout` 位于 `#jw-result` 内；门控时 `hideJwResultKeepLogin()` 隐藏结果区；退出处理只检查 `jwRefreshBlocked`，不检查 `jwLoginHold` | 门控期间退出按钮不可见；但它没有基于 `jwLoginHold` 的显式检查 |
+
+#### 13.9.2 JS 单飞能阻止什么
+
+在同一 WebView 的 JS 事件循环内，如果以后实施时满足以下条件，可以阻止由 JS 点击发起的并发操作：
+
+1. 恢复流程（包括分支 2、3、4 的保留操作和分支 4 选项 2）共用一个进行中标志（沿用 `jwRecoverCleaning` 或等价标志）。标志在第一次 `await` 之前同步置位，在流程结束的 `finally` 中复位。进行中时，恢复入口、保留按钮、选项按钮和确认按钮的点击直接返回，并且这些按钮被禁用。
+2. 从复读开始到解除门控之前，`jwLoginHold` 一直保持 `true`。因此密码登录和网页登录按钮保持禁用，点击处理函数在 `index.html:2162`、`2209` 直接返回，即使 `await getState` 期间事件循环可以处理点击，也不会发起原生登录。
+3. 解除门控（`jwLoginHold = false`）是流程的最后一步，并且在 `store.del` 之后同步执行，中间不再 `await`。这样 `store.del` 到解除门控之间不会让出事件循环。
+4. 退出按钮在门控期间位于被隐藏的 `#jw-result` 内。若以后实施，建议在退出处理函数开头增加 `jwLoginHold` 检查，作为显式保护；这只是 JS 层加固，不改变上述结论。
+
+因此，JS 单飞和按钮禁用能够阻止：**同一 WebView 内**，在窗口期间由用户点击发起的重复恢复、密码登录、网页登录，以及（在按钮可见性或显式检查成立时）退出。
+
+#### 13.9.3 现有机制不能保证什么
+
+1. **没有跨调用事务。** `getState`、`secureDel` 和 JS 解除门控是三次独立操作。`getState` 返回后，原生不保留任何与这次读取绑定的凭据、版本号或锁，后续 `secureDel` 也不校验读取时的状态。
+2. **没有跨调用的原生锁或 CAS。** `tryBeginJwAuth` 只互斥登录与退出；`admissionLock` 只串行事务准入；FIFO `io` 只串行事务执行；`persistLock` 只保护单次持久化操作。`getState` 和 `secureDel` 都不进入这些保护范围。
+3. **删除不带条件。** `secureDel` 无条件删除 `biz_jw_logout_pending`，并且用 `apply()` 异步落盘。
+4. **无法排除非 JS 触发的交错。** 如果在复读返回之后、删除 J 或解除门控之前，有不由本次 JS 点击发起的原生认证事务改变状态（例如已经在进行中的原生事务完成，或未来新增的原生入口），JS 的复读结果会过期，而 JS 单飞无法阻止它。`60c5064` 中教务登录和退出都由本 WebView 的 JS 调用发起，后台 `KbSync` 不发起登录或退出事务；但这是对当前代码路径的观察，不是原生层提供的保证。
+5. **后果的边界。** 窗口内若插入一次新的登录，J 会被这次流程删除，门控被解除；新登录本身会写入新账号凭证，因此这一交错本身不直接删除凭证。窗口内若插入一次退出或清理失败，可能出现 J 已删除、但原生 pending 或 `persistenceUnconfirmed` 为 `true` 的状态；此时原生登录仍会被 `Bridge.kt:178` 和 `JwWebLogin.kt:38` 拒绝，重启后原生 pending 仍会触发 r5 的门控，但本进程内 JS 门控是否仍保持，取决于解除时是否再次读取状态。本文没有证明这些交错不可能发生，也没有证明它们在所有情况下都无害。
+
+**结论：现有机制不能保证「`getState` 复读 → `store.del` → 解除门控」的原子性或跨层串行化。本文不宣称跨层并发安全已经完全证明、无竞态。** 要关闭这一窗口，需要原生提供带条件的删除（例如仅当 pending 不存在且账号状态与复读一致时才删除），或提供跨越读取与删除的锁；这需要修改 Kotlin，不在本期范围。
+
+#### 13.9.4 分支 4 选项 2 确认后复核的同类窗口
+
+选项 2 的确认后复核（13.4）同样是「`getState` → 判断 → 调用 `jwLogout`」。复核可以排除复核时刻之前发生的变化，但复核返回到 `jwLogout` 通过 `tryBeginJwAuth` 准入（`Bridge.kt:347`）之间仍有间隔，同样没有跨层原子性保证。`jwLogout` 会清理调用时的当前凭证；如果在这一间隔内账号发生变化，清理对象可能不是确认界面展示的账号。本文同样不宣称这一窗口无竞态。
+
+#### 13.9.5 时序 8（rev4 新增）：复读、删除 J 与解除门控之间的窗口
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant JS as index.html（同一事件循环）
+    participant B as Bridge / CryptoStore
+    participant X as 其他原生认证事务
+    U->>JS: 分支 2/3/4：保留或解除
+    JS->>JS: 置进行中标志，保持 jwLoginHold=true
+    JS->>B: await getState（复读）
+    B-->>JS: P=false U=false，账号符合分支条件
+    Note over JS,B: 窗口开始：没有跨调用事务、锁或 CAS
+    U--xJS: 重复点击恢复/保留/登录：被单飞标志和禁用按钮拦截
+    X-->>B: 可能的非 JS 触发或进行中事务完成（无法由 JS 排除）
+    JS->>B: store.del(J) → secureDel → apply()
+    JS->>JS: 同步解除 jwLoginHold / jwSessionDataBlocked（中间不 await）
+    Note over JS,B: 窗口结束。跨层原子性未证明
+```
