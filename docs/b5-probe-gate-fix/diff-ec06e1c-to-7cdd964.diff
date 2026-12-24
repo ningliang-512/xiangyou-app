@@ -1,0 +1,83 @@
+diff --git a/tests/b5-gate.js b/tests/b5-gate.js
+index 8b68b53..f617424 100755
+--- a/tests/b5-gate.js
++++ b/tests/b5-gate.js
+@@ -27,20 +27,29 @@ if (mode !== 'baseline' && mode !== 'regression') { console.error('GATE-FAIL nee
+ if (mode === 'regression' && !/^[0-9a-f]{40}$/.test(target)) { console.error('GATE-FAIL regression needs full --target SHA'); process.exit(2); }
+ 
+ const repo = process.env.XY_REPO || path.resolve(__dirname, '..');
+-const probeCandidates = [
+-  process.env.XY_PROBE,
+-  path.join(__dirname, 'b5-probes-p1-p4.js'),
+-  path.join(__dirname, '..', '..', 'claude-probes-0df536d-v4.js'),
+-  path.resolve('/workspace/xy-probe-0df536d/claude-probes-0df536d-v4.js'),
+-].filter(Boolean);
+-const probe = probeCandidates.find(p => fs.existsSync(p));
+-if (!probe) { console.error('GATE-FAIL probe not found; set XY_PROBE'); process.exit(2); }
++// B5-3: default probe is only the repo file next to this wrapper. No fallback to older probes.
++// An external probe runs only when XY_PROBE is explicitly set (and must exist).
++let probe;
++if (process.env.XY_PROBE) {
++  probe = path.resolve(process.env.XY_PROBE);
++  if (!fs.existsSync(probe)) { console.error('GATE-FAIL XY_PROBE not found: ' + probe + ' (no fallback)'); process.exit(2); }
++  console.log('B5-GATE probe source = XY_PROBE (explicit)');
++} else {
++  probe = path.join(__dirname, 'b5-probes-p1-p4.js');
++  if (!fs.existsSync(probe)) { console.error('GATE-FAIL default probe missing: ' + probe + ' (no fallback)'); process.exit(2); }
++  console.log('B5-GATE probe source = default repo file');
++}
++// B5-3: independent wrapper timeout, well above the probe's 20s watchdog, so a synchronous
++// infinite loop in the child (which cannot run the watchdog) is still killed. Timeout => exit 2.
++const WRAPPER_TIMEOUT_MS = 45000;
+ 
+ const nodeArgs = [probe, '--mode=' + mode];
+ if (mode === 'regression') nodeArgs.push('--target=' + target);
+ 
+-console.log('B5-GATE launching', { mode, target: target || null, repo, probe });
++console.log('B5-GATE launching', { mode, target: target || null, repo, probe, wrapperTimeoutMs: WRAPPER_TIMEOUT_MS });
+ const env = Object.assign({}, process.env, { XY_REPO: repo });
+-const r = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', env, cwd: repo });
++const r = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', env, cwd: repo, timeout: WRAPPER_TIMEOUT_MS, killSignal: 'SIGKILL' });
++if (r.error && r.error.code === 'ETIMEDOUT') { console.error('GATE-FAIL probe exceeded wrapper timeout ' + WRAPPER_TIMEOUT_MS + 'ms; killed. exit 2'); process.exit(2); }
+ if (r.error) { console.error('GATE-FAIL spawn', r.error); process.exit(2); }
++if (r.signal) { console.error('GATE-FAIL probe terminated by signal ' + r.signal + '. exit 2'); process.exit(2); }
+ process.exit(r.status == null ? 2 : r.status);
+diff --git a/tests/b5-probes-p1-p4.js b/tests/b5-probes-p1-p4.js
+index 673383b..f365ad4 100755
+--- a/tests/b5-probes-p1-p4.js
++++ b/tests/b5-probes-p1-p4.js
+@@ -2,7 +2,7 @@
+ // Claude P1-P4 probe v4 + B5 dual-mode gate
+ // baseline 0df536d29b4ef9a02fff869fdbc8f0711f3be737 blob c06571598275203bbc996416094202454e70d5a8
+ // P1 fail-closed; P2-b late success defense; P3-b blocking; P4 defense+UNVERIFIED; fix P2b-4; drop P3-b-5; no sdLoginOp dump
+-// baseline exit: 0=forensics done blocking-fails subseteq known; 1=unexpected/assert mismatch; 2=infra
++// baseline exit: 0=forensics done AND known P3-a/P3-b both completed and reproduced AND no unexpected blocking fail; 1=known defect not reproduced / unexpected / assert mismatch; 2=infra
+ // regression exit: 0=all blocking pass; 1=blocking fail/assert mismatch; 2=infra; defense/low-pri do not block green
+ 'use strict';
+ const fs = require('fs'), vm = require('vm'), crypto = require('crypto'), path = require('path');
+@@ -676,8 +676,10 @@ async function jwReachableFormWithCacheA() {
+   const blockingFailTests = PLANNED_TESTS.filter(t => (TEST_CLASS[t] === 'blocking' || TEST_CLASS[t] === 'pass-expected') && failedByTest[t]);
+   const unexpectedBlocking = blockingFailTests.filter(t => !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
+   const knownBlockingReproduced = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => failedByTest[t]);
+-  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !failedByTest[t] && completedTests.includes(t));
+-  const plannedAssert = Number(process.env.XY_PLANNED_ASSERTIONS || PLANNED_ASSERTIONS_LOCKED);
++  // B5-1: a known baseline defect is "missing" if its test did not complete OR completed without failing.
++  const knownBlockingMissing = [...KNOWN_BASELINE_BLOCKING_TESTS].filter(t => !completedTests.includes(t) || !failedByTest[t]);
++  // B5-2: expected assertion count comes only from the committed constant; no environment override.
++  const plannedAssert = PLANNED_ASSERTIONS_LOCKED;
+   const assertCountOk = executedAssertions === plannedAssert;
+   console.log('\n===== 汇总 =====');
+   console.log('B5_MODE=' + ARGS.mode + (ARGS.mode === 'regression' ? (' TARGET=' + LOCK_HEAD) : (' BASELINE=' + EXPECTED_HEAD)));
+@@ -708,7 +710,11 @@ async function jwReachableFormWithCacheA() {
+   } else if (ARGS.mode === 'baseline') {
+     const passExpectedFails = blockingFailTests.filter(t => TEST_CLASS[t] === 'pass-expected');
+     const realUnexpected = unexpectedBlocking.filter(t => TEST_CLASS[t] === 'blocking' && !KNOWN_BASELINE_BLOCKING_TESTS.has(t));
+-    if (realUnexpected.length === 0 && passExpectedFails.length === 0) {
++    if (knownBlockingMissing.length !== 0) {
++      console.log('结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成或未失败）=' + JSON.stringify(knownBlockingMissing) +
++        '；意外阻断失败=' + JSON.stringify(realUnexpected.concat(passExpectedFails)) + '，退出码 1');
++      process.exitCode = 1;
++    } else if (realUnexpected.length === 0 && passExpectedFails.length === 0) {
+       console.log('结论：baseline 取证完成；已知阻断缺陷已复现=' + JSON.stringify(knownBlockingReproduced) +
+         '；纵深防御失败（不阻止取证转绿）=' + JSON.stringify(defenseFailTests) +
+         '；低优先级失败=' + JSON.stringify(lowPriFailTests) +

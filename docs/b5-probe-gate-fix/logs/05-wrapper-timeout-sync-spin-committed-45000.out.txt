@@ -1,0 +1,10 @@
+B5-GATE probe source = default repo file
+B5-GATE launching {
+  mode: 'baseline',
+  target: null,
+  repo: '/workspace/xy-probe-0df536d/b5fix/neg/n05',
+  probe: '/workspace/xy-probe-0df536d/b5fix/neg/n05/tests/b5-probes-p1-p4.js',
+  wrapperTimeoutMs: 45000
+}
+THROWAWAY sync spin probe start
+GATE-FAIL probe exceeded wrapper timeout 45000ms; killed. exit 2

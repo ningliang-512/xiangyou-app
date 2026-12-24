@@ -1,0 +1,2 @@
+01-baseline-mode EXIT=0
+02-regression-mode EXIT=1

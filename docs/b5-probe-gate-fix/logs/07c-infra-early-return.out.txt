@@ -1,0 +1,98 @@
+B5-GATE probe source = default repo file
+B5-GATE launching {
+  mode: 'baseline',
+  target: null,
+  repo: '/workspace/xy-probe-0df536d/b5fix/neg/n07d',
+  probe: '/workspace/xy-probe-0df536d/b5fix/neg/n07d/tests/b5-probes-p1-p4.js',
+  wrapperTimeoutMs: 45000
+}
+repo = /workspace/xy-probe-0df536d/b5fix/neg/n07d
+B5 mode = baseline locked-baseline=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+HEAD = 0df536d29b4ef9a02fff869fdbc8f0711f3be737 (== 锁定 HEAD)
+index.html git blob SHA = c06571598275203bbc996416094202454e70d5a8 (== 锁定基线 blob)
+HEAD:app/src/main/assets/index.html = c06571598275203bbc996416094202454e70d5a8 (工作区文件 == HEAD 提交内文件)
+生产 <script> 原样加载：长度=94452 sha256=069be57ac4c951af298d24f318f75bcf8dfc102f281a12a8579b6704dc7d1711
+探针版本 = v4（B5 双模式；P3-b 阻断；P4 纵深防御；桩对齐 Kotlin）
+
+===== P1 [blocking]: B3 切号 B 失败后：按现有原生语义 A 保持阻断，数据保留，重新登录才恢复 =====
+  [初始（生产启动后）A 在线] sdSess.owner="A" reqSeq.sd=1 sdDisplayBlocked=false sdBlockEpoch=0 loginBtn={"disabled":false,"text":""} native={user:A,loggedIn:true,pending:false,unconfirmed:false}
+  [初始（生产启动后）A 在线] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [初始（生产启动后）A 在线] history_water=["A:10","A:10"]
+  [初始（生产启动后）A 在线] #water-result.display="block" #water-login.display="none" #home-water="10.00 元" #sd-error="" #sd-login-btn={"disabled":false,"text":""}
+  PASS P1-pre 前置：生产启动后 sdSess.owner=A 且 cache_water 为 A  -- owner="A" cache="A" blocked=false  [blocking]
+T1 以 B 登录（原生将失败；pending 落盘后保留）
+  [T1 登录 B 在途] sdSess.owner="A" reqSeq.sd=2 sdDisplayBlocked=false sdBlockEpoch=0 loginBtn={"disabled":true,"text":"登录中…"} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T1 登录 B 在途] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T1 登录 B 在途] history_water=["A:10","A:10"]
+  [T1 登录 B 在途] #water-result.display="none" #water-login.display="none" #home-water="10.00 元" #sd-error="" #sd-login-btn={"disabled":true,"text":"登录中…"}
+T2 登录期间同步：getState 返回 sdAuthPending=true，且仍带 A 的 user/loggedIn
+  [T2 登录期间看到 pending] sdSess.owner="A" reqSeq.sd=2 sdDisplayBlocked=true sdBlockEpoch=0 loginBtn={"disabled":true,"text":"登录中…"} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T2 登录期间看到 pending] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T2 登录期间看到 pending] history_water=["A:10","A:10"]
+  [T2 登录期间看到 pending] #water-result.display="none" #water-login.display="block" #home-water="—" #sd-error="" #sd-login-btn={"disabled":true,"text":"登录中…"}
+T3 原生登录 B 失败回调（pending 仍为 true）
+  [T3 登录 B 失败之后] sdSess.owner="A" reqSeq.sd=2 sdDisplayBlocked=true sdBlockEpoch=1 loginBtn={"disabled":false,"text":"登录并查余额"} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T3 登录 B 失败之后] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T3 登录 B 失败之后] history_water=["A:10","A:10"]
+  [T3 登录 B 失败之后] #water-result.display="none" #water-login.display="block" #home-water="—" #sd-error="新账号登录失败：密码错误（旧账号数据已保留，未切换）" #sd-login-btn={"disabled":false,"text":"登录并查余额"}
+T4 失败后同步：原生内存仍为 A，但 pending=true
+  [T4 登录后同步] sdSess.owner="" reqSeq.sd=4 sdDisplayBlocked=true sdBlockEpoch=3 loginBtn={"disabled":false,"text":"登录并查余额"} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T4 登录后同步] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T4 登录后同步] history_water=["A:10","A:10"]
+  [T4 登录后同步] #water-result.display="none" #water-login.display="block" #home-water="—" #sd-error="新账号登录失败：密码错误（旧账号数据已保留，未切换）" #sd-login-btn={"disabled":false,"text":"登录并查余额"}
+  PASS P1-1 sdDisplayBlocked===true（A 保持阻断）  -- blocked=true  [blocking]
+  PASS P1-2 sdSess.owner 应为空（不把 A 当作已确认账号）  -- owner=""  [blocking]
+  PASS P1-3 原生内存仍为 A：native.user===A  -- native.user=A  [blocking]
+  PASS P1-4 原生 pending 仍为 true（登录失败不清除 sd_tx_pending）  -- pending=true  [blocking]
+  PASS P1-5 原生 loggedIn 仍为 true（getState 不因 pending 清空）  -- loggedIn=true  [blocking]
+  PASS P1-6 界面显示登录表单、隐藏余额  -- login=block result=none  [blocking]
+  PASS P1-7 首页显示“—”或不显示 A 余额  -- home-water="—"  [blocking]
+  PASS P1-8 cache_water / history 保留 A 原样，无 B 数据  -- cache={"owner":"A","rooms":["A-101"]} hist=["A:10","A:10"]  [blocking]
+  PASS P1-9 失败后未自动发起 shuidianBalance  -- log 含 balance=2  [blocking]
+  PASS P1-9b 登录开始后无 shuidianBalance  -- afterLoginBal=0  [blocking]
+  PASS P1-10 登录按钮可再点  -- btn={"disabled":false,"text":"登录并查余额"}  [blocking]
+  PASS P1-11 错误提示含 B 失败原因「密码错误」  -- err="新账号登录失败：密码错误（旧账号数据已保留，未切换）"  [blocking]
+  INFO P1-12 当前提示语（记录）  -- current="新账号登录失败：密码错误（旧账号数据已保留，未切换）"
+  GAP-OPEN P1-13 期望提示语含「请重新登录后查看」  -- current="新账号登录失败：密码错误（旧账号数据已保留，未切换）" desired="新账号登录失败：〈原因〉。原账号数据已保留，请重新登录后查看"  [已知产品缺口，不计入探针失败]
+T5 仅切页（showPage home→water），不应解除阻断
+  [T5 切页后] sdSess.owner="" reqSeq.sd=6 sdDisplayBlocked=true sdBlockEpoch=5 loginBtn={"disabled":false,"text":"登录并查余额"} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T5 切页后] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T5 切页后] history_water=["A:10","A:10"]
+  [T5 切页后] #water-result.display="none" #water-login.display="block" #home-water="—" #sd-error="新账号登录失败：密码错误（旧账号数据已保留，未切换）" #sd-login-btn={"disabled":false,"text":"登录并查余额"}
+  PASS P1-14 切页后仍阻断  -- blocked=true  [blocking]
+T6 冷启动模拟：pending=true + 残留 A 缓存
+  [T6 冷启动 pending] sdSess.owner="" reqSeq.sd=0 sdDisplayBlocked=true sdBlockEpoch=1 loginBtn={"disabled":false,"text":""} native={user:A,loggedIn:true,pending:true,unconfirmed:false}
+  [T6 冷启动 pending] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T6 冷启动 pending] history_water=["A:10"]
+  [T6 冷启动 pending] #water-result.display="none" #water-login.display="block" #home-water="—" #sd-error="" #sd-login-btn={"disabled":false,"text":""}
+  PASS P1-15 冷启动 pending 不得建立可展示归属  -- owner="" blocked=true  [blocking]
+  PASS P1-16 冷启动 pending 不显示 A 余额  -- result=none home="—"  [blocking]
+T7 在原环境重新登录 A（成功应清 pending 并恢复显示）
+  [T7 重新登录 A 后] sdSess.owner="A" reqSeq.sd=7 sdDisplayBlocked=false sdBlockEpoch=5 loginBtn={"disabled":false,"text":"登录并查余额"} native={user:A,loggedIn:true,pending:false,unconfirmed:false}
+  [T7 重新登录 A 后] cache_water={"rooms":["A-101/10.00"],"owner":"A"}
+  [T7 重新登录 A 后] history_water=["A:10","A:10"]
+  [T7 重新登录 A 后] #water-result.display="block" #water-login.display="none" #home-water="10.00 元" #sd-error="" #sd-login-btn={"disabled":false,"text":"登录并查余额"}
+  PASS P1-17 重新登录 A 后 pending=false  -- pending=false  [blocking]
+  PASS P1-18 重新登录 A 后应可显示（!blocked 且 owner=A）  -- blocked=false owner="A"  [blocking]
+  --- 事件日志 ---
+   getState 发出 -> {"sdAuthPending":false,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   shuidianBalance 入队 CryptoStore.io
+   setWidgetData("{\"title\":\"第 16 周 · 周四\",\"body\":\"打开 App 同步课表后显示今日课程\",\"footer\":\"\"}")
+   [io] shuidianBalance 使用当前共享客户端账号 A 取数
+   getState 发出 -> {"sdAuthPending":false,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   --- 启动阶段结束，时钟前进 120s ---
+   shuidianLogin(B) 入队 CryptoStore.io；sd_tx_pending=true（accept 已落盘）
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   [io] 登录 B 失败；共享客户端仍为 A；sd_tx_pending=true（失败不清除）
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   getState 发出 -> {"sdAuthPending":true,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+   shuidianLogin(A) 入队 CryptoStore.io；sd_tx_pending=true（accept 已落盘）
+   [io] 登录 A 提交完成；共享客户端已切为 A；sd_tx_pending=false
+   getState 发出 -> {"sdAuthPending":false,"sdPersistenceUnconfirmed":false,"shuidianUser":"A","shuidianLoggedIn":true,"sdSessionReady":true,"sdLocal":true}
+----- P1 结果: PASS -----
+EARLY RETURN AFTER P1
+GATE-FAIL [beforeExit] 探针未完整完成：done=true completedTests=1/15 未完成=[P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+GATE-FAIL [exit] 探针未完整完成：done=true completedTests=1/15 未完成=[P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]

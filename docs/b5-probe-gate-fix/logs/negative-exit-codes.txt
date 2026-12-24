@@ -1,0 +1,106 @@
+### 03 negative baseline: P3-a and P3-b forced to pass (throwaway probe)
+03-neg-baseline-p3a-p3b-pass EXIT=1 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 12；阻断失败断言数 failures(blocking) = 0；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = []；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成或未失败）=["P3-a","P3-b"]；意外阻断失败=[]，退出码 1
+----
+03-old-ec06e1c-neg-baseline-p3a-p3b-pass EXIT=0 elapsed=0s
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 12；阻断失败断言数 failures(blocking) = 0；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = []；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = []；已知缺陷未复现 = ["P3-a","P3-b"]；意外阻断失败 = []
+    结论：baseline 取证完成；已知阻断缺陷已复现=[]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+### 03b negative baseline: only P3-b forced to pass (throwaway probe)
+03b-neg-baseline-p3b-pass EXIT=1 elapsed=1s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 13；阻断失败断言数 failures(blocking) = 1；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a"]；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = ["P3-a"]；已知缺陷未复现 = ["P3-b"]；意外阻断失败 = []
+    结论：baseline 取证失败：已知阻断缺陷未按预期复现（未完成或未失败）=["P3-b"]；意外阻断失败=[]，退出码 1
+----
+### 03c negative baseline: P3-a skipped (not completed), PLANNED_TESTS unchanged
+03c-neg-baseline-p3a-not-completed EXIT=1 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 14；执行断言数 executedAssertions = 82；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = false；原始失败断言数 failures(raw) = 14；阻断失败断言数 failures(blocking) = 2；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-b"]；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = ["P3-b"]；已知缺陷未复现 = ["P3-a"]；意外阻断失败 = []
+    结论：未完整完成（基础设施/超时/提前返回），退出码非 0
+    GATE-FAIL [beforeExit] 探针未完整完成：done=true completedTests=14/15 未完成=[P3-a]
+    GATE-FAIL [exit] 探针未完整完成：done=true completedTests=14/15 未完成=[P3-a]
+----
+### 03d baseline: unexpected blocking failure (X1 forced fail) while P3-a/P3-b reproduced
+03d-neg-baseline-unexpected-x1-fail EXIT=1 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 19；阻断失败断言数 failures(blocking) = 7；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b","X1"]；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = ["X1"]
+    结论：baseline 取证出现意外阻断失败=["X1"]，退出码 1
+----
+### 04 XY_PLANNED_ASSERTIONS override ignored
+04a-baseline-env-planned-1 EXIT=0 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 86；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = true；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b"]；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+    结论：baseline 取证完成；已知阻断缺陷已复现=["P3-a","P3-b"]；纵深防御失败（不阻止取证转绿）=["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败=["P2-a"]；product-gap=1。退出码 0（非修复门禁失败）
+----
+04a-old-ec06e1c-baseline-env-planned-1 EXIT=2 elapsed=0s
+    B5-GATE launching {
+    GATE-FAIL 找不到仓库根目录
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+04b-baseline-two-assertions-dropped-env-84 EXIT=1 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    计划测试数 PLANNED_TESTS = 15；完成测试数 completedTests = 15；执行断言数 executedAssertions = 84；锁定断言数 PLANNED_ASSERTIONS = 86；断言数一致 = false；原始失败断言数 failures(raw) = 15；阻断失败断言数 failures(blocking) = 3；纵深防御失败测试 = ["P2-b","P2-b2","P4-b","P4-d"]；低优先级失败测试 = ["P2-a"]；阻断失败测试 = ["P3-a","P3-b"]；产品缺口(product-gap)未闭合数 = 1
+    已知基线阻断缺陷复现 = ["P3-a","P3-b"]；已知缺陷未复现 = []；意外阻断失败 = []
+    结论：断言数量不一致（executed=84 planned=86），退出码 1
+----
+### 05 wrapper timeout on synchronous infinite loop (throwaway probe)
+05-wrapper-timeout-sync-spin-committed-45000 EXIT=2 elapsed=45s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    GATE-FAIL probe exceeded wrapper timeout 45000ms; killed. exit 2
+----
+### 06 missing default probe
+    old fallback candidate: ls: cannot access '/workspace/xy-probe-0df536d/b5fix/neg/claude-probes-0df536d-v4.js': No such file or directory
+    old fallback candidate: -rw-r--r-- 1 box box 57848 Dec 24 13:09 /workspace/xy-probe-0df536d/claude-probes-0df536d-v4.js
+06-missing-default-probe EXIT=2 elapsed=0s
+    GATE-FAIL default probe missing: /workspace/xy-probe-0df536d/b5fix/neg/n06/tests/b5-probes-p1-p4.js (no fallback)
+----
+06b-explicit-XY_PROBE-missing EXIT=2 elapsed=0s
+    GATE-FAIL XY_PROBE not found: /workspace/xy-probe-0df536d/b5fix/neg/does-not-exist.js (no fallback)
+----
+### 07 prior infra checks
+07a-infra-wrong-target EXIT=2 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    GATE-FAIL HEAD 与锁定目标不一致，结果无效
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+07b-infra-dirty-index-html-baseline EXIT=2 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    GATE-FAIL index.html blob 与基线不一致
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+07b-infra-dirty-index-html-regression EXIT=2 elapsed=0s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    GATE-FAIL 工作区 index.html 与目标 commit 不一致
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+07c-infra-early-return EXIT=2 elapsed=20s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    TIMEOUT 探针整体超时 20000ms：completedTests=4/15 已完成=[P1,P2-a,P2-b,P2-b2] 未完成=[P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=4/15 未完成=[P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----
+07d-infra-async-hang EXIT=2 elapsed=20s
+    B5-GATE probe source = default repo file
+    B5-GATE launching {
+    TIMEOUT 探针整体超时 20000ms：completedTests=4/15 已完成=[P1,P2-a,P2-b,P2-b2] 未完成=[P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+    GATE-FAIL [exit] 探针未完整完成：done=false completedTests=4/15 未完成=[P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
+----

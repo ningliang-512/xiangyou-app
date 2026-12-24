@@ -1,0 +1,14 @@
+B5-GATE probe source = default repo file
+B5-GATE launching {
+  mode: 'baseline',
+  target: null,
+  repo: '/workspace/xy-probe-0df536d/b5fix/neg/n07',
+  probe: '/workspace/xy-probe-0df536d/b5fix/neg/n07/tests/b5-probes-p1-p4.js',
+  wrapperTimeoutMs: 45000
+}
+repo = /workspace/xy-probe-0df536d/b5fix/neg/n07
+B5 mode = baseline locked-baseline=0df536d29b4ef9a02fff869fdbc8f0711f3be737
+HEAD = 0df536d29b4ef9a02fff869fdbc8f0711f3be737 (== 锁定 HEAD)
+index.html git blob SHA = d3f737e5b04e88315a8bd281f8b6093fca2a085b (MISMATCH! 期望 c06571598275203bbc996416094202454e70d5a8)
+GATE-FAIL index.html blob 与基线不一致
+GATE-FAIL [exit] 探针未完整完成：done=false completedTests=0/15 未完成=[P1,P2-a,P2-b,P2-b2,P3-a,P3-b,P3-c1,P3-c2,P3-d,P4-a,P4-b,P4-c,P4-d,X1,X2]
