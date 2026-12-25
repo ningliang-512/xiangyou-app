@@ -32,7 +32,12 @@
 
 项目所有者第 219 条正式选择 D：可以增加源码检查、编译期契约检查等辅助验证，但必须明确标注它们不是运行时行为测试；不得声称真实验证了 commitLogin、commitClear 的代际号写入或失败提交行为；不得将辅助检查包装成 JVM 运行时测试通过。
 
-本证据包发布时，D 方案的辅助检查尚未交付。新增 JVM 运行时测试仍未完成。
+DeepSeek 第 221 条补交了 D 方案辅助检查。新增 JVM 运行时测试仍未完成。
+
+- S1-D-auxiliary-source-checks.md：DeepSeek 的辅助验证报告，已标注不是运行时行为测试。
+- s1-source-checks.ps1：DeepSeek 的只读源码检查脚本。
+- s1-source-checks.log：脚本输出，18 项 PASS，并写明不是运行时行为测试。
+- Grok-D-source-check-review.md：Grok 对照 4ead879 源码的只读核验。未重跑该 PowerShell 脚本。
 
 ## 状态
 

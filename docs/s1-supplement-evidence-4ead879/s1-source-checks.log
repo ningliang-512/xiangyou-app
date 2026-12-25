@@ -1,0 +1,19 @@
+PASS | 1.scope | changed files=[app/src/main/java/com/ning/xiangyou/CryptoStore.kt]
+PASS | commitLogin.pendingGateFirst | index txCommitAllowed=146 epochWrite=464 commit=737
+PASS | commitLogin.singleCommit | ed.commit() count=1
+PASS | commitLogin.epochWriteGuarded | epoch write before commit
+PASS | commitLogin.epochKeyEncryptedUUID | line:                         ed.putString(KEY_JW_AUTH_EPOCH, encrypt(UUID.randomUUID().toString()))
+PASS | commitLogin.clearOnlyAfterTrue | clear inside commit true branch
+PASS | commitClear.pendingGateFirst | index txCommitAllowed=135 epochWrite=349 commit=622
+PASS | commitClear.singleCommit | ed.commit() count=1
+PASS | commitClear.epochWriteGuarded | epoch write before commit
+PASS | commitClear.epochKeyEncryptedUUID | line:                         ed.putString(KEY_JW_AUTH_EPOCH, encrypt(UUID.randomUUID().toString()))
+PASS | commitClear.clearOnlyAfterTrue | clear inside commit true branch
+PASS | 6.epochKeyOccurrences | decl=1 writes=2 reads=0
+PASS | 7.flagOnlyFalseAssignments | assign values=false,false
+PASS | 8.noFlagTrue | no set true
+PASS | 9.jwOnlyFlag | jw true only; sd default false
+PASS | 10.defaultFalse | constructor default false
+PASS | 11.noA5TestChange | changed only CryptoStore.kt
+PASS | 12.noAuthSessionHunk | max added hunk start=296; AuthSession starts near line 395
+OVERALL: PASS (source-level contract checks only; NOT runtime behavior tests)
