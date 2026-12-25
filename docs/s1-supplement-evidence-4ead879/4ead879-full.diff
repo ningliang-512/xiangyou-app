@@ -1,0 +1,77 @@
+4ead879bc5ece2d7e26f913b4885b558df0c45dc
+60c5064f4bbd657d37753dcbdedc789fcf6ae8ca
+feat(jw): persist auth epoch on JW credential commits (risk7 S1)
+2026-12-26 00:40:06 +0800
+
+diff --git a/app/src/main/java/com/ning/xiangyou/CryptoStore.kt b/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
+index 42fb5fa..fe2213a 100644
+--- a/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
++++ b/app/src/main/java/com/ning/xiangyou/CryptoStore.kt
+@@ -98,7 +98,8 @@ class CryptoStore(context: Context) {
+      */
+     private inner class PrefsTxPersistence(
+         private val pendingKey: String,
+-        private val legacyKey: String? = null
++        private val legacyKey: String? = null,
++        private val writesJwEpoch: Boolean = false
+     ) : TxPersistence {
+         override fun readPendingTxId(): String? = try {
+             when {
+@@ -126,9 +127,15 @@ class CryptoStore(context: Context) {
+                     for ((k, v) in entries) {
+                         if (v == null) ed.remove(k) else ed.putString(k, encrypt(v))
+                     }
++                    if (writesJwEpoch) {
++                        ed.putString(KEY_JW_AUTH_EPOCH, encrypt(UUID.randomUUID().toString()))
++                    }
+                     ed.remove(pendingKey)
+                     if (legacyKey != null) ed.remove(legacyKey)
+-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
++                    if (ed.commit()) {
++                        if (writesJwEpoch) epochMigrationFailed = false
++                        TxCommitResult.COMMITTED
++                    } else TxCommitResult.FAILED
+                 } catch (_: Exception) {
+                     TxCommitResult.FAILED // pending 保留，冷启动 fail-closed
+                 }
+@@ -140,9 +147,15 @@ class CryptoStore(context: Context) {
+                 try {
+                     val ed = prefs.edit()
+                     keys.forEach { ed.remove(it) }
++                    if (writesJwEpoch) {
++                        ed.putString(KEY_JW_AUTH_EPOCH, encrypt(UUID.randomUUID().toString()))
++                    }
+                     ed.remove(pendingKey)
+                     if (legacyKey != null) ed.remove(legacyKey)
+-                    if (ed.commit()) TxCommitResult.COMMITTED else TxCommitResult.FAILED
++                    if (ed.commit()) {
++                        if (writesJwEpoch) epochMigrationFailed = false
++                        TxCommitResult.COMMITTED
++                    } else TxCommitResult.FAILED
+                 } catch (_: Exception) {
+                     TxCommitResult.FAILED
+                 }
+@@ -163,7 +176,9 @@ class CryptoStore(context: Context) {
+             }
+     }
+ 
+-    private val jwPersistence = PrefsTxPersistence(KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING)
++    private val jwPersistence = PrefsTxPersistence(
++        KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING, writesJwEpoch = true
++    )
+     private val sdPersistence = PrefsTxPersistence(KEY_SD_TX_PENDING)
+ 
+     /** pending 存在性判断，不依赖解密（fail-closed）。 */
+@@ -278,6 +293,12 @@ class CryptoStore(context: Context) {
+         /** 水电事务 pending 标记（语义同教务）。 */
+         const val KEY_SD_TX_PENDING = "sd_tx_pending"
+ 
++        /** 教务认证持久化代际号（随机 UUID，随教务凭证同一次 commit 更新；不参与 pending 判断）。 */
++        const val KEY_JW_AUTH_EPOCH = "jw_auth_epoch"
++
++        /** 迁移失败标记：进程级内存状态，不落盘；仅在教务提交成功写入新代际号后清除。 */
++        @Volatile var epochMigrationFailed: Boolean = false
++
+         /** 单一进程级单线程 FIFO：认证与持久化任务顺序域，不随 Activity 销毁关闭。 */
+         val io = Executors.newSingleThreadExecutor()
+ 
