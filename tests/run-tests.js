@@ -1663,8 +1663,10 @@ global.__asyncTests.push((async () => {
   eq('P1 字段缺失不能确认清理', jwNativeCleanupConfirmed({ ok: true }), false);
   const recoverSrc = extract('recoverJwLogout');
   eq('P1 恢复入口不检查jwRefreshBlocked', recoverSrc.includes('jwRefreshBlocked) return') || recoverSrc.includes('if (jwRefreshBlocked)'), false);
-  eq('P1 恢复入口调用原生jwLogout', recoverSrc.includes("callNative('jwLogout')"), true);
-  eq('P1 恢复成功后复核getState', recoverSrc.includes("callNative('getState')") && recoverSrc.includes('jwNativeCleanupConfirmed'), true);
+  eq('S6 恢复入口不调用无条件jwLogout', recoverSrc.includes("callNative('jwLogout')"), false);
+  eq('S6 恢复流程含条件/恢复条件入口', html.includes("callNative('jwConditionalLogout'") && html.includes("callNative('jwRecoveryConditionalLogout'"), true);
+  eq('S6 分类先查快照可用性', html.includes('jwAuthSnapshotAvailable !== true'), true);
+  eq('S6 清理成功后复核getState', recoverSrc.includes("callNative('getState')") && html.includes('jwNativeCleanupConfirmed(st)'), true);
   eq('P1 恢复使用独立清理中标记', recoverSrc.includes('jwRecoverCleaning'), true);
   const normalLogout = html.slice(html.indexOf("$('jw-logout').addEventListener('click'"), html.indexOf("$('jw-recover-logout').addEventListener('click'"));
   eq('P1 普通退出仍受jwRefreshBlocked防抖', normalLogout.includes('if (jwRefreshBlocked) return;'), true);
@@ -1702,7 +1704,9 @@ global.__asyncTests.push((async () => {
     els = {}; mem = {}; nativeCalls = [];
     global.$ = id => els[id] || (els[id] = mkEl(''));
     ['jw-login','jw-result','jw-user','jw-pass','jw-remember','jw-error','jw-login-btn','jw-web-login-btn',
-     'jw-recover-wrap','jw-recover-logout','jw-logout','jw-refresh','jw-body','jw-meta','jw-error2','jw-sync'].forEach(id => {
+     'jw-recover-wrap','jw-recover-logout','jw-recover-panel','jw-recover-msg','jw-recover-retain',
+     'jw-recover-confirm-logout','jw-recover-reread',
+     'jw-logout','jw-refresh','jw-body','jw-meta','jw-error2','jw-sync'].forEach(id => {
       els[id] = mkEl('');
     });
     els['jw-login'].style.display = 'block';
@@ -1721,6 +1725,10 @@ global.__asyncTests.push((async () => {
     global.jwRefreshBlocked = false;
     global.jwLastNativeState = null;
     global.jwRecoverCleaning = false;
+    global.jwRecoverChoice = null;
+    global.jwLoginHold = true;
+    global.jwSessionDataBlocked = true;
+    global.jwRecoveryUnlockedThisProcess = false;
     global.jwTab = 'kb';
     global.JW_RENDER = { kb: () => { els['jw-body'].innerHTML = 'RENDERED-KB'; }, exam: () => {}, grades: () => {}, academic: () => {} };
     global.acctGen = { jw: 0 };
@@ -1735,22 +1743,49 @@ global.__asyncTests.push((async () => {
   eval(extract('jwNativeCleanupConfirmed'));
   eval(extract('jwRecoverLogoutNeeded'));
   eval(extract('rememberJwNativeState'));
+  eval(extract('classifyJwRecovery'));
+  eval(extract('applyJwLoginHoldButtons'));
+  eval(extract('showJwRecoverEntryExplicit'));
   eval(extract('updateJwRecoverUi'));
   eval(extract('hideJwResultKeepLogin'));
+  eval(extract('keepJwHoldAndBlockOldSession'));
+  eval(extract('releaseJwHoldAfterConfirmedRecovery'));
   eval(extract('invalidateJwRequests'));
   eval(extract('applyJwStartupAuth'));
+  eval(extract('hideJwRecoverPanel'));
+  eval(extract('showJwRecoverPanel'));
+  eval(extract('jwRecoveryIdentityText'));
+  eval(extract('presentJwRecovery'));
+  eval(extract('clearJwRecoverySessionData'));
+  eval(extract('finishJwRecovery'));
+  eval(extract('settleJwRecoverUi'));
+  eval('async ' + extract('handleJwCleanupResult'));
+  eval('async ' + extract('runJwRecoveryCleanup'));
+  eval('async ' + extract('runJwConditionalCleanup'));
   eval('async ' + extract('recoverJwLogout'));
+  eval('async ' + extract('retainJwRecovery'));
+  eval('async ' + extract('confirmJwRecoveryLogout'));
+  eval('async ' + extract('rereadJwRecovery'));
   const loginJw = eval('(' + extractArrow("$('jw-login-btn').addEventListener('click'") + ')');
   const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
   const recoverClick = () => recoverJwLogout();
 
+  const snap = (pending, unconfirmed, identity) => ({
+    jwAuthSnapshotAvailable: true, jwAuthIdentity: identity,
+    jwAuthEpoch: identity ? 'epoch-1' : 'epoch-2', jwAuthNoCredentials: !identity,
+    jwAuthPending: pending, jwAuthPersistenceUnconfirmed: unconfirmed,
+    jwEpochMigrationFailed: false, jwAuthMigrationState: 'ok' });
   const pendingState = {
     jwLogoutPending: true, persistenceUnconfirmed: false, jwLocal: true, jwUser: '2026001',
-    jwSessionReady: false, jwLoggedIn: true,
+    jwSessionReady: false, jwLoggedIn: true, ...snap(true, false, '2026001'),
   };
   const cleanState = {
     jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwUser: '',
-    jwSessionReady: false, jwLoggedIn: false,
+    jwSessionReady: false, jwLoggedIn: false, ...snap(false, false, null),
+  };
+  const credsState = {
+    jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwUser: '2026001',
+    jwSessionReady: false, jwLoggedIn: true, ...snap(false, false, '2026001'),
   };
 
   // 1+2+10 启动/冷启动 pending：显示恢复入口，隐藏旧课表和结果区
@@ -1769,21 +1804,22 @@ global.__asyncTests.push((async () => {
     eq('P1-10 再次冷启动pending恢复入口仍可见', els['jw-recover-wrap'].style.display + ':' + els['jw-result'].style.display, 'flex:none');
   }
 
-  // 3 jwRefreshBlocked 为 true 时点击恢复退出仍调用 jwLogout
+  // 3 jwRefreshBlocked 为 true 时点击恢复仍走恢复条件清理（S6，不降级 jwLogout）
   resetEnv();
   {
     mem.jw_logout_pending = { at: 1 };
     global.jwRefreshBlocked = true;
     global.jwLastNativeState = pendingState;
     updateJwRecoverUi();
-    let logoutCalls = 0;
+    let logoutCalls = 0, recCalls = 0, stateReads = 0;
     nativeHandler = (fn) => {
       if (fn === 'jwLogout') { logoutCalls++; return Promise.resolve({ ok: true }); }
-      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwRecoveryConditionalLogout') { recCalls++; return Promise.resolve({ ok: true, result: 'cleared' }); }
+      if (fn === 'getState') return Promise.resolve(stateReads++ === 0 ? pendingState : cleanState);
       return Promise.resolve({});
     };
     await recoverClick();
-    eq('P1-3 门控关闭时恢复退出仍调用jwLogout', logoutCalls, 1);
+    eq('S6 门控关闭时恢复走恢复条件清理且不降级', recCalls + ':' + logoutCalls, '1:0');
     eq('P1-3 恢复过程未靠解除jwRefreshBlocked', global.jwRefreshBlocked, true);
   }
 
@@ -1793,9 +1829,10 @@ global.__asyncTests.push((async () => {
     mem.jw_logout_pending = { at: 1 };
     global.jwRefreshBlocked = true;
     applyJwStartupAuth(pendingState);
+    let stateReads4 = 0;
     nativeHandler = (fn) => {
-      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
-      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwRecoveryConditionalLogout') return Promise.resolve({ ok: true, result: 'cleared' });
+      if (fn === 'getState') return Promise.resolve(stateReads4++ === 0 ? pendingState : cleanState);
       if (fn === 'jwLogin') return Promise.resolve({ ok: true });
       return Promise.resolve({});
     };
@@ -1814,37 +1851,38 @@ global.__asyncTests.push((async () => {
   {
     mem.jw_logout_pending = { at: 1 };
     applyJwStartupAuth(pendingState);
-    let logoutCalls = 0;
+    let logoutCalls = 0, recCalls = 0;
     nativeHandler = (fn) => {
-      if (fn === 'jwLogout') { logoutCalls++; return Promise.reject(new Error('凭证清理未完成，重启后需重新登录')); }
+      if (fn === 'jwLogout') { logoutCalls++; return Promise.resolve({ ok: true }); }
+      if (fn === 'jwRecoveryConditionalLogout') { recCalls++; return Promise.reject(new Error('cleanup_failed')); }
       if (fn === 'getState') return Promise.resolve(pendingState);
       if (fn === 'jwLogin') return Promise.reject(new Error('旧凭证清理未确认，请先退出后重试'));
       return Promise.resolve({});
     };
     await recoverJwLogout();
     eq('P1-5 清理失败停留登录页', els['jw-login'].style.display + ':' + els['jw-result'].style.display, 'block:none');
-    eq('P1-5 清理失败显示明确原因', els['jw-error'].textContent.includes('退出清理失败') && els['jw-error'].textContent.includes('凭证清理未完成'), true);
+    eq('S6 清理失败面板显示结果码且不降级', els['jw-recover-msg'].textContent.includes('cleanup_failed') && logoutCalls === 0, true);
     eq('P1-5 清理失败恢复入口仍可重试', els['jw-recover-wrap'].style.display, 'flex');
     els['jw-user'].value = '2026001'; els['jw-pass'].value = 'pw';
     await loginJw();
     eq('P1-5 清理失败不开放结果页', els['jw-result'].style.display, 'none');
-    eq('P1-5 清理失败登录仍被原生拒绝', els['jw-error'].textContent.includes('旧凭证清理未确认'), true);
+    eq('S6 清理失败登录仍被门控阻止', nativeCalls.includes('jwLogin'), false);
     await recoverJwLogout();
-    eq('P1-5 失败后允许再次清理', logoutCalls, 2);
+    eq('P1-5 失败后允许再次清理', recCalls, 2);
   }
 
-  // 5b jwLogout 成功但 pending 仍在：不得恢复登录
+  // 5b cleared 回报但复读 pending 仍在：不得恢复登录
   resetEnv();
   {
     applyJwStartupAuth(pendingState);
     nativeHandler = (fn) => {
-      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
+      if (fn === 'jwRecoveryConditionalLogout') return Promise.resolve({ ok: true, result: 'cleared' });
       if (fn === 'getState') return Promise.resolve(pendingState);
       return Promise.resolve({});
     };
     await recoverJwLogout();
     eq('P1-5b 成功回报但pending仍在不开放结果页', els['jw-result'].style.display, 'none');
-    eq('P1-5b pending仍在显示明确原因', els['jw-error'].textContent.includes('原生 pending 仍在'), true);
+    eq('S6 pending仍在面板说明未解除门控', els['jw-recover-msg'].textContent.includes('未解除门控'), true);
     eq('P1-5b pending仍在可再次清理', els['jw-recover-wrap'].style.display, 'flex');
   }
 
@@ -1853,28 +1891,30 @@ global.__asyncTests.push((async () => {
   {
     applyJwStartupAuth(pendingState);
     const d = defer();
-    let logoutCalls = 0;
+    let recCalls = 0, stateReads6 = 0;
     nativeHandler = (fn) => {
-      if (fn === 'jwLogout') { logoutCalls++; return d.p; }
-      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwRecoveryConditionalLogout') { recCalls++; return d.p; }
+      if (fn === 'getState') return Promise.resolve(stateReads6++ === 0 ? pendingState : cleanState);
       return Promise.resolve({});
     };
     const p1 = recoverJwLogout();
     const p2 = recoverJwLogout();
     const p3 = recoverJwLogout();
-    eq('P1-6 清理中重复点击尚未完成首次调用', logoutCalls, 1);
-    d.r({ ok: true });
+    await Promise.resolve(); await Promise.resolve();
+    eq('P1-6 清理中重复点击尚未完成首次调用', recCalls, 1);
+    d.r({ ok: true, result: 'cleared' });
     await Promise.all([p1, p2, p3]);
-    eq('P1-6 清理期间重复点击只一次jwLogout', logoutCalls, 1);
+    eq('S6 清理期间重复点击只一次恢复条件清理', recCalls, 1);
   }
 
   // 7 清理成功后重新登录：正常登录和退出可用
   resetEnv();
   {
     applyJwStartupAuth(pendingState);
+    let stateReads7 = 0;
     nativeHandler = (fn) => {
-      if (fn === 'jwLogout') return Promise.resolve({ ok: true });
-      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwRecoveryConditionalLogout') return Promise.resolve({ ok: true, result: 'cleared' });
+      if (fn === 'getState') return Promise.resolve(stateReads7++ === 0 ? pendingState : cleanState);
       if (fn === 'jwLogin') return Promise.resolve({ ok: true });
       return Promise.resolve({});
     };
@@ -1920,7 +1960,7 @@ global.__asyncTests.push((async () => {
   {
     mem.jw_logout_pending = { at: 1 };
     mem.cache_jw_kb = { owner: '2026001', courses: [{ name: '旧课表' }] };
-    const jsOnlyClean = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwUser: '', jwSessionReady: false };
+    global.jwLoginHold = false; const jsOnlyClean = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: false, jwUser: '', jwSessionReady: false, ...snap(false, false, null) };
     applyJwStartupAuth(jsOnlyClean);
     eq('P1-9 仅JS意图不把原生pending当成仍在', global.jwLastNativeState.jwLogoutPending, false);
     eq('P1-9 仅JS意图且原生已清理不显示恢复入口', els['jw-recover-wrap'].style.display, 'none');
@@ -1941,21 +1981,23 @@ global.__asyncTests.push((async () => {
   resetEnv();
   {
     mem.jw_logout_pending = { at: 1 };
-    const jsOnlyCredsRemain = { jwLogoutPending: false, persistenceUnconfirmed: false, jwLocal: true, jwUser: '2026001', jwSessionReady: false };
+    const jsOnlyCredsRemain = credsState;
     applyJwStartupAuth(jsOnlyCredsRemain);
     eq('P1-9 仅JS意图但原生凭证仍在需要恢复清理', els['jw-recover-wrap'].style.display, 'flex');
     eq('P1-9 凭证仍在时不展示结果区', els['jw-result'].style.display, 'none');
-    let logoutCalls = 0;
+    let logoutCalls = 0, cleanupCalls = 0;
     nativeHandler = (fn) => {
       if (fn === 'jwLogout') { logoutCalls++; return Promise.resolve({ ok: true }); }
-      if (fn === 'getState') return Promise.resolve(cleanState);
+      if (fn === 'jwConditionalLogout' || fn === 'jwRecoveryConditionalLogout') { cleanupCalls++; return Promise.resolve({ ok: true, result: 'cleared' }); }
+      if (fn === 'getState') return Promise.resolve(jsOnlyCredsRemain);
       return Promise.resolve({});
     };
     await recoverJwLogout();
-    eq('P1-9 凭证残留时恢复退出调用原生jwLogout', logoutCalls, 1);
+    eq('S6 凭证残留旧格式意图进分支4面板不自动清理',
+      els['jw-recover-panel'].style.display === 'block' && cleanupCalls === 0 && logoutCalls === 0, true);
+    await retainJwRecovery();
+    eq('S6 分支4选项1保留后意图删除且不清理', !mem.jw_logout_pending && cleanupCalls === 0, true);
     eq('P1-9 恢复后以原生getState确认pending消失', global.jwLastNativeState.jwLogoutPending, false);
-    // 既定语义：JS 退出意图保留到下一次登录成功，恢复成功本身不删除它
-    eq('P1-9 恢复成功后JS退出意图仍保留到下次登录成功', !!mem.jw_logout_pending, true);
     applyJwStartupAuth(cleanState);
     eq('P1-9 残留JS意图在下次启动不重新显示恢复入口', els['jw-recover-wrap'].style.display, 'none');
     eq('P1-9 残留JS意图在下次启动仍不展示旧课表', els['jw-result'].style.display, 'none');

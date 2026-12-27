@@ -23,6 +23,8 @@ android {
         targetSdk = 35
         versionCode = 46
         versionName = "0.13.2"
+        // S3 s3-impl 副本专用：仪器化测试驱动
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String", "XG_CLIENT_BASIC",
             "\"${secrets.getProperty("xg.client.basic", "")}\""
@@ -64,6 +66,10 @@ dependencies {
     // 刻意零三方运行时依赖；JUnit 仅测试
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // 仅测试：JVM 上跑 ShuidianClient 快照状态
+    // S3 s3-impl 副本专用：仪器化测试驱动（与 s2 隔离副本相同三行）
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 // ---------------------------------------------------------------------------

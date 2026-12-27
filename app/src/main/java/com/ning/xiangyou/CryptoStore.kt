@@ -329,6 +329,50 @@ class CryptoStore(context: Context) {
     )
     private val sdPersistence = PrefsTxPersistence(KEY_SD_TX_PENDING, jwSide = false)
 
+    /**
+     * 风险7 S4：教务 pending 来源记录包装器（计划 v2 第 4.1.2 节）。
+     * 种类由教务入口固定（登录 LOGIN / 退出 LOGOUT），不靠实例或
+     * 调用栈猜测；水电 sdPersistence 不经过本包装器，永不改写
+     * jwPendingOrigin。writePending 先取 persistLock（ReentrantLock
+     * 可重入，内部委托再次取锁不开新临界区），委托 commit 返回后、
+     * 释放外层锁之前记录来源：成功记固定种类并记 txId 供防御复核，
+     * 失败/异常记 UNKNOWN（磁盘是否已写入不能由返回值排除）。
+     * 其余方法原样委托，不改 TxPersistence 签名与 A5 语义。
+     */
+    private inner class JwOriginRecordingPersistence(
+        private val origin: JwPendingOrigin
+    ) : TxPersistence {
+        override fun readPendingTxId(): String? = jwPersistence.readPendingTxId()
+
+        override fun writePending(txId: String): Boolean = persistLock.withLock {
+            val ok = try {
+                jwPersistence.writePending(txId)
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) {
+                jwPendingOrigin = origin
+                jwPendingOriginTxId = txId
+            } else {
+                jwPendingOrigin = JwPendingOrigin.UNKNOWN
+                jwPendingOriginTxId = null
+            }
+            ok
+        }
+
+        override fun commitLogin(txId: String, entries: Map<String, String?>): TxCommitResult =
+            jwPersistence.commitLogin(txId, entries)
+
+        override fun commitClear(txId: String, keys: List<String>): TxCommitResult =
+            jwPersistence.commitClear(txId, keys)
+
+        override fun writeAuthIfNoPending(entries: Map<String, String?>): Boolean =
+            jwPersistence.writeAuthIfNoPending(entries)
+    }
+
+    private val jwLoginPersistence = JwOriginRecordingPersistence(JwPendingOrigin.LOGIN)
+    private val jwLogoutPersistence = JwOriginRecordingPersistence(JwPendingOrigin.LOGOUT)
+
     /** pending 存在性判断，不依赖解密（fail-closed）。 */
     fun hasPending(): Boolean = try {
         prefs.contains(KEY_JW_TX_PENDING) || prefs.contains(KEY_JW_LOGOUT_PENDING)
@@ -339,8 +383,72 @@ class CryptoStore(context: Context) {
 
     fun jwRemember(): Boolean = get("jw_remember")?.let { it == "1" } ?: (get("jiaowu_pass") != null)
 
-    /** 接受教务登录事务（pending 落盘→gen 推进→FIFO 入队，准入串行）。 */
-    fun jwAcceptTx(task: (AuthTx) -> Unit): AuthTx = jwSession.accept(jwPersistence, task)
+    /**
+     * 风险7 S5：一致性快照（rev8 4.4）。在 persistLock 内同一次
+     * 组装磁盘身份、代际号、pending P、未确认 U 与迁移状态，
+     * 供 Bridge.getState 返回权威字段；分支判定、确认展示与
+     * expectedIdentity/expectedEpoch 必须同源于这一次快照，
+     * 不得与 jwUser（内存展示身份）或另一次读取拼接。
+     * 不要求 jwAuthBusy：登录进行中读到的是提交前或提交后的
+     * 完整状态；快照后状态仍可变化，安全性由条件/恢复准入在
+     * 互斥内复核保证。持锁教务读取中顺带判定 LEGACY 来源
+     * （计划 v2 第 4.1.3 节，与恢复准入同一口径）。
+     * 缺口（如实）：升级迁移未实施——代际号缺失时不在此补写，
+     * epoch=null、migrationState="epoch_missing"；
+     * epochMigrationFailed 无置位路径，恒 false 除非测试注入。
+     * 读取异常时快照整体不可用（available=false），P/U 保留
+     * 同次原值不强置（见 assembleJwAuthSnapshot 说明）。
+     */
+    fun jwAuthSnapshot(): JwAuthSnapshot = persistLock.withLock {
+        var readError = false
+        var pendingPresent = true
+        try {
+            val hasTx = prefs.contains(KEY_JW_TX_PENDING)
+            val hasLegacy = prefs.contains(KEY_JW_LOGOUT_PENDING)
+            pendingPresent = hasTx || hasLegacy
+            val judged = jwLegacyOrigin(jwPendingOrigin, hasTx, hasLegacy)
+            if (judged != jwPendingOrigin) {
+                jwPendingOrigin = judged
+                jwPendingOriginTxId = null
+            }
+        } catch (_: Exception) {
+            // pending 键读取异常：按 hasPending 既有 fail-closed 口径
+            // P=true，来源记 UNKNOWN，快照整体不可用。
+            readError = true
+            pendingPresent = true
+            jwPendingOrigin = JwPendingOrigin.UNKNOWN
+            jwPendingOriginTxId = null
+        }
+        var unconfirmed = true
+        try {
+            // 含 S2 独立记录；getter 自身取 persistLock，可重入。
+            unconfirmed = persistenceUnconfirmed
+        } catch (_: Exception) {
+            readError = true
+            unconfirmed = true
+        }
+        val identity = try {
+            getResult("jiaowu_user")
+        } catch (_: Exception) {
+            ReadResult(ReadStatus.ERROR, null)
+        }
+        val epoch = try {
+            getResult(KEY_JW_AUTH_EPOCH)
+        } catch (_: Exception) {
+            ReadResult(ReadStatus.ERROR, null)
+        }
+        assembleJwAuthSnapshot(
+            migrationFailed = epochMigrationFailed,
+            pendingPresent = pendingPresent,
+            persistenceUnconfirmed = unconfirmed,
+            identity = identity,
+            epoch = epoch,
+            readError = readError
+        )
+    }
+
+    /** 接受教务登录事务（pending 落盘→gen 推进→FIFO 入队，准入串行）。来源记 LOGIN。 */
+    fun jwAcceptTx(task: (AuthTx) -> Unit): AuthTx = jwSession.accept(jwLoginPersistence, task)
 
     /** 接受水电登录事务。 */
     fun sdAcceptTx(task: (AuthTx) -> Unit): AuthTx = sdSession.accept(sdPersistence, task)
@@ -353,7 +461,10 @@ class CryptoStore(context: Context) {
     fun persistJwLogin(
         tx: AuthTx, user: String, pass: String?, cookies: String?, remember: Boolean
     ): TxCommitResult {
-        val r = jwPersistence.commitLogin(
+        // 来源转换与提交同临界区：外层重入 persistLock，commit 返回后、
+        // 释放外层锁之前更新，避免 pending 已删而来源仍为 LOGIN 被读到。
+        val r = persistLock.withLock {
+            val result = jwPersistence.commitLogin(
             tx.txId,
             mapOf(
                 "jw_remember" to if (remember) "1" else "0",
@@ -361,7 +472,10 @@ class CryptoStore(context: Context) {
                 "jiaowu_pass" to pass,
                 "jiaowu_cookies" to cookies
             )
-        )
+            )
+            recordJwOriginAfterCommit(result, tx.txId)
+            result
+        }
         if (r == TxCommitResult.COMMITTED) jwSession.onTxCommitted(tx)
         else if (r == TxCommitResult.FAILED) jwSession.markPersistenceUnconfirmed()
         return r
@@ -375,20 +489,207 @@ class CryptoStore(context: Context) {
         return r
     }
 
-    /** 教务退出事务：cleanup 在 FIFO 执行并返回提交结果，终态恰好交付一次。 */
+    /** 教务退出事务：cleanup 在 FIFO 执行并返回提交结果，终态恰好交付一次。来源记 LOGOUT。 */
     fun jwLogoutTx(cleanup: (AuthTx) -> TxCommitResult, onResult: (String) -> Unit): AuthTx =
-        jwSession.logout(jwPersistence, cleanup, onResult)
+        jwSession.logout(jwLogoutPersistence, cleanup, onResult)
 
     /** 水电退出事务（与教务同一终态模型）。 */
     fun sdLogoutTx(cleanup: (AuthTx) -> TxCommitResult, onResult: (String) -> Unit): AuthTx =
         sdSession.logout(sdPersistence, cleanup, onResult)
 
-    /** 退出清理的磁盘部分：条件清除凭证+本事务 pending，单 commit。 */
-    fun clearJwCredentials(tx: AuthTx): TxCommitResult =
-        jwPersistence.commitClear(
+    /**
+     * 风险7 S3：条件退出准入（rev8 5.2 方案B / 5.4 C 表）。本步只准备
+     * CryptoStore 内准入，不接 Bridge、不改正常退出 jwLogout。
+     * 顺序：参数检查（C1，不取互斥）→ tryBeginJwAuth（C0 busy）→
+     * admissionLock → persistLock 内读 M/P/U/I/E 并按 C 表判定 →
+     * 仅匹配（C9）在同一 persistLock 临界区内 writePending 写退出
+     * pending、推进 gen、FIFO 入队并确认入队，之后才释放锁。
+     * 拒绝不写 pending、不推进 gen、不入队、不删凭证，也不降级为
+     * 无条件退出。终态经 onResult 恰好交付一次：拒绝类
+     * （state_unknown/busy/native_pending/no_credentials/state_changed/
+     * failed/submit_failed）在准入返回前同步交付；cleared/
+     * cleanup_failed/superseded 等 FIFO 清理终态异步交付，入队成功
+     * 不得提前回报 cleared。jwAuthBusy 由 finish 恰好释放一次：
+     * 拒绝路径在结果交付后释放，匹配路径保持到 FIFO 终态。
+     * cleanup 缺省为 clearJwCredentials；未来 Bridge 接线时可传入
+     * 沿用 jwLogout 的内存会话/Cookie 清理（best-effort），不得另起
+     * 一套清理。代际号缺失/不可读按 C5 拒绝，不在此补迁移。
+     */
+    fun jwConditionalLogout(
+        expectedIdentity: String?,
+        expectedEpoch: String?,
+        cleanup: ((AuthTx) -> TxCommitResult)? = null,
+        onResult: (String) -> Unit
+    ) {
+        // C1：期望身份/代际号为空则状态不可信，不获取互斥、不读不改存储。
+        if (expectedIdentity.isNullOrEmpty() || expectedEpoch.isNullOrEmpty()) {
+            onResult("state_unknown")
+            return
+        }
+        // C0：认证互斥被占用直接 busy，不清理。
+        if (!tryBeginJwAuth()) {
+            onResult("busy")
+            return
+        }
+        val cleanupFn: (AuthTx) -> TxCommitResult = cleanup ?: { tx -> clearJwCredentials(tx) }
+        val finished = AtomicBoolean(false)
+        fun finish(result: String) {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    onResult(result)
+                } finally {
+                    endJwAuth()
+                }
+            }
+        }
+        try {
+            jwSession.conditionalLogout(
+                // 匹配后写退出 pending 经退出来源包装器，来源记 LOGOUT。
+                persistence = jwLogoutPersistence,
+                persistLock = persistLock,
+                decide = {
+                    // 已在 admissionLock→persistLock 内。U 用含独立记录的
+                    // persistenceUnconfirmed（其自身取 persistLock，可重入）；
+                    // P 的 hasPending 读取异常返回 true，按 pending 存在处理。
+                    jwConditionalLogoutDecision(
+                        migrationFailed = epochMigrationFailed,
+                        pendingPresent = hasPending(),
+                        persistenceUnconfirmed = persistenceUnconfirmed,
+                        identity = getResult("jiaowu_user"),
+                        epoch = getResult(KEY_JW_AUTH_EPOCH),
+                        expectedIdentity = expectedIdentity,
+                        expectedEpoch = expectedEpoch
+                    )
+                },
+                cleanup = cleanupFn,
+                onResult = { result -> finish(result) }
+            )
+        } catch (e: Exception) {
+            // 准入编排的意外异常：pending 可能已写（fail-closed 冷启动保护），
+            // 不伪报 cleared；终态 failed 并释放互斥。
+            finish("failed")
+        }
+    }
+
+    /**
+     * 风险7 S4：恢复条件清理准入（rev8 5.7，R 表；计划 v2 第 4.1 节）。
+     * 分支 1A 专用：期望值来自触发本次 1A 分类的那次一致性快照，
+     * 调用前不得刷新（JS 侧 S6 约束，本步不接 Bridge/index.html）。
+     * expectedNoCredentials=true 表示快照无凭证，此时 expectedIdentity
+     * 必须为空、expectedEpoch 仍须为快照代际号。顺序：R1 参数检查
+     * （不取互斥）→ R0 tryBeginJwAuth（busy）→ admissionLock →
+     * persistLock 内判定 LEGACY、读 M/P/U/I/E/来源并按 R 表复核 →
+     * 仅匹配（R10/R12）在同一临界区内经退出来源包装器写退出
+     * pending（覆盖遗留 pending，来源记 LOGOUT）、推进 gen、FIFO
+     * 入队确认后释放锁。拒绝不写 pending、不推进 gen、不删凭证，
+     * 不降级为无条件 jwLogout。终态恰好交付一次：拒绝类同步交付，
+     * cleared/cleanup_failed/superseded 等 FIFO 终态（R13/R14）。
+     * U 用含 S2 独立记录的 persistenceUnconfirmed：同进程 U=true
+     * 一律 R4 拒绝。迁移未实施：epochMigrationFailed 现无置位路径，
+     * E 缺失按 R8/R11 拒绝，不在此补迁移。
+     */
+    fun jwRecoveryConditionalLogout(
+        expectedIdentity: String?,
+        expectedEpoch: String?,
+        expectedNoCredentials: Boolean,
+        cleanup: ((AuthTx) -> TxCommitResult)? = null,
+        onResult: (String) -> Unit
+    ) {
+        // R1：参数组合非法则状态不可信，不获取互斥、不读不改存储。
+        val paramsValid = !expectedEpoch.isNullOrEmpty() &&
+            if (expectedNoCredentials) expectedIdentity.isNullOrEmpty()
+            else !expectedIdentity.isNullOrEmpty()
+        if (!paramsValid) {
+            onResult("state_unknown")
+            return
+        }
+        // R0：认证互斥被占用直接 busy，遗留 pending 不被改写。
+        if (!tryBeginJwAuth()) {
+            onResult("busy")
+            return
+        }
+        val cleanupFn: (AuthTx) -> TxCommitResult = cleanup ?: { tx -> clearJwCredentials(tx) }
+        val finished = AtomicBoolean(false)
+        fun finish(result: String) {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    onResult(result)
+                } finally {
+                    endJwAuth()
+                }
+            }
+        }
+        try {
+            jwSession.conditionalLogout(
+                persistence = jwLogoutPersistence,
+                persistLock = persistLock,
+                decide = {
+                    // 已在 admissionLock→persistLock 内。LEGACY 只在此类
+                    // 持锁教务读取中判定（计划 4.1.3）；读取异常记 UNKNOWN。
+                    val origin = try {
+                        val hasTx = prefs.contains(KEY_JW_TX_PENDING)
+                        val hasLegacy = prefs.contains(KEY_JW_LOGOUT_PENDING)
+                        val judged = jwLegacyOrigin(jwPendingOrigin, hasTx, hasLegacy)
+                        if (judged != jwPendingOrigin) {
+                            jwPendingOrigin = judged
+                            jwPendingOriginTxId = null
+                        }
+                        judged
+                    } catch (_: Exception) {
+                        jwPendingOrigin = JwPendingOrigin.UNKNOWN
+                        jwPendingOriginTxId = null
+                        JwPendingOrigin.UNKNOWN
+                    }
+                    // 防御性 txId 复核：记录的来源事务与当前 pending
+                    // 归属不一致说明记录不可信（R9）。
+                    val currentTxId = jwPersistence.readPendingTxId()
+                    val txMismatch = when (origin) {
+                        JwPendingOrigin.LOGIN, JwPendingOrigin.LOGOUT ->
+                            jwPendingOriginTxId == null || jwPendingOriginTxId != currentTxId
+                        JwPendingOrigin.LEGACY -> currentTxId != ""
+                        JwPendingOrigin.NONE, JwPendingOrigin.UNKNOWN -> false
+                    }
+                    jwRecoveryCleanupDecision(
+                        migrationFailed = epochMigrationFailed,
+                        pendingPresent = hasPending(),
+                        persistenceUnconfirmed = persistenceUnconfirmed,
+                        identity = getResult("jiaowu_user"),
+                        epoch = getResult(KEY_JW_AUTH_EPOCH),
+                        expectedIdentity = expectedIdentity,
+                        expectedEpoch = expectedEpoch!!,
+                        expectedNoCredentials = expectedNoCredentials,
+                        origin = origin,
+                        originTxMismatch = txMismatch
+                    )
+                },
+                cleanup = cleanupFn,
+                onResult = { result -> finish(result) }
+            )
+        } catch (e: Exception) {
+            finish("failed")
+        }
+    }
+
+    /** 退出清理的磁盘部分：条件清除凭证+本事务 pending，单 commit。来源按结果转换。 */
+    fun clearJwCredentials(tx: AuthTx): TxCommitResult = persistLock.withLock {
+        val r = jwPersistence.commitClear(
             tx.txId,
             listOf("jiaowu_user", "jiaowu_pass", "jiaowu_cookies", "jw_remember")
         )
+        recordJwOriginAfterCommit(r, tx.txId)
+        r
+    }
+
+    /** 调用方须持 persistLock。COMMITTED→NONE，FAILED→UNKNOWN，SUPERSEDED 保持。 */
+    private fun recordJwOriginAfterCommit(result: TxCommitResult, txId: String) {
+        val next = jwOriginAfterCommit(result, jwPendingOrigin)
+        if (next != jwPendingOrigin) {
+            jwPendingOrigin = next
+            if (next == JwPendingOrigin.NONE || next == JwPendingOrigin.UNKNOWN) {
+                jwPendingOriginTxId = null
+            }
+        }
+    }
 
     fun clearSdCredentials(tx: AuthTx): TxCommitResult =
         sdPersistence.commitClear(
@@ -449,6 +750,17 @@ class CryptoStore(context: Context) {
 
         /** 迁移失败标记：进程级内存状态，不落盘；仅在教务提交成功写入新代际号后清除。 */
         @Volatile var epochMigrationFailed: Boolean = false
+
+        /**
+         * 教务 pending 来源记录：进程级内存状态，不落盘、不新增持久化
+         * 来源字段。启动初值 UNKNOWN，不扫描磁盘；只由教务入口更新
+         * （登录/退出包装器、条件与恢复条件准入、教务提交结果转换、
+         * 持锁读取中的 LEGACY 判定），水电路径永不改写。
+         */
+        @Volatile var jwPendingOrigin: JwPendingOrigin = JwPendingOrigin.UNKNOWN
+
+        /** 来源记录对应的 pending txId（LOGIN/LOGOUT 时有效，供 R9 防御复核）。 */
+        @Volatile var jwPendingOriginTxId: String? = null
 
         /** 单一进程级单线程 FIFO：认证与持久化任务顺序域，不随 Activity 销毁关闭。 */
         val io = Executors.newSingleThreadExecutor()
@@ -670,6 +982,91 @@ class AuthSession(private val io: ExecutorService) {
                 terminal("submit_failed")
             }
             tx
+        }
+    }
+
+    /**
+     * 风险7 S3 条件退出准入编排（AuthSession 内新增，不改 accept/logout
+     * 既有路径）。锁顺序固定 admissionLock → persistLock → guard：
+     * decide 在 admissionLock+persistLock 内复核（返回 null=匹配，
+     * 非 null=拒绝终态码，此时不写 pending、不推进 gen、不入队）；
+     * 匹配后仍在同一 persistLock 临界区内 writePending（复用教务
+     * writePending，保留 S2 先标记独立未确认记录的顺序），成功后在
+     * guard 内推进 gen/owner=null 并 FIFO 入队，入队确认后才释放
+     * persistLock 与 admissionLock。pending 写入失败终态 failed
+     * （不推进 gen）；入队失败 pending 保留、置未确认、终态
+     * submit_failed。FIFO 任务执行时 gen 已被取代则 superseded 不删除；
+     * cleanup COMMITTED 为 cleared，SUPERSEDED 为 superseded，
+     * 其他为 cleanup_failed 并保持未确认。终态恰好交付一次；拒绝与
+     * failed/submit_failed 在释放两把锁后交付。
+     * notifyObserversLocked 的同步回退（执行器已拒绝时）在 guard 内
+     * 同步调用观察者：此时同线程持 admissionLock+persistLock，两者
+     * 均为 ReentrantLock 可重入，不死锁；与 logout 既有通知位置一致，
+     * 仅多持 persistLock。guard 内既有路径不获取 persistLock，
+     * 故 persistLock → guard 无反向获取。
+     */
+    fun conditionalLogout(
+        persistence: TxPersistence,
+        persistLock: ReentrantLock,
+        decide: () -> String?,
+        cleanup: (AuthTx) -> TxCommitResult,
+        onResult: (String) -> Unit
+    ) {
+        admissionLock.withLock {
+            val txId = UUID.randomUUID().toString()
+            val done = AtomicBoolean(false)
+            fun terminal(result: String) {
+                if (done.compareAndSet(false, true)) {
+                    try { onResult(result) } catch (_: Exception) {}
+                }
+            }
+            var immediate: String? = null
+            persistLock.withLock {
+                val rejection = try {
+                    decide()
+                } catch (_: Exception) {
+                    // 复核读取异常：状态不可信，fail-closed，不写 pending。
+                    "state_unknown"
+                }
+                if (rejection != null) {
+                    immediate = rejection
+                } else {
+                    val pendingOk = try { persistence.writePending(txId) } catch (_: Exception) { false }
+                    if (!pendingOk) {
+                        persistenceUnconfirmed = true
+                        immediate = "failed"
+                    } else {
+                        synchronized(guard) {
+                            gen++; owner = null; stateVersion++; notifyObserversLocked()
+                            val tx = AuthTx(gen, txId, stateVersion)
+                            try {
+                                io.execute {
+                                    if (state().gen != tx.gen) {
+                                        terminal("superseded")
+                                    } else {
+                                        val r = try { cleanup(tx) } catch (_: Exception) { TxCommitResult.FAILED }
+                                        when {
+                                            r == TxCommitResult.SUPERSEDED -> terminal("superseded")
+                                            r == TxCommitResult.COMMITTED -> {
+                                                persistenceUnconfirmed = false
+                                                terminal("cleared")
+                                            }
+                                            else -> {
+                                                persistenceUnconfirmed = true
+                                                terminal("cleanup_failed")
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                persistenceUnconfirmed = true
+                                immediate = "submit_failed"
+                            }
+                        }
+                    }
+                }
+            }
+            immediate?.let { terminal(it) }
         }
     }
 

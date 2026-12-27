@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
@@ -43,6 +46,11 @@ class Bridge(
         } catch (e: Exception) {
             "?"
         }
+        // 风险7 S5：权威快照同次组装（身份/代际/P/U/迁移状态），
+        // 下方 jwLogoutPending/persistenceUnconfirmed 与 jwAuth* 字段
+        // 同源于这一次快照；jwUser 等辅助展示字段仍为原有读取，
+        // 分支判定与期望值不得取 jwUser 或拼接另一次读取。
+        val snapshot = store.jwAuthSnapshot()
         reply(
             cbId, JSONObject()
                 .put("ok", true)
@@ -57,11 +65,22 @@ class Bridge(
                 .put("jwLoggedIn", chaoxing.userName != null || store.get("jiaowu_user") != null)
                 .put("jwUser", chaoxing.userName ?: store.get("jiaowu_user") ?: "")
                 // 退出意图未完成（退出失败/进程被杀）：JS 据此保持刷新门控，不得自动恢复旧账号
-                .put("jwLogoutPending", store.hasPending())
+                .put("jwLogoutPending", snapshot.pendingPresent)
                 .put("jwGen", CryptoStore.jwState().gen)
                 .put("jwOwner", CryptoStore.jwState().owner ?: JSONObject.NULL)
                 .put("authVersion", CryptoStore.jwState().version)
-                .put("persistenceUnconfirmed", CryptoStore.persistenceUnconfirmed)
+                .put("persistenceUnconfirmed", snapshot.persistenceUnconfirmed)
+                // S5 一致性快照权威字段（rev8 4.4）：available=false 或
+                // jwEpochMigrationFailed=true 或 jwAuthEpoch=null（且非无凭证
+                // 情形）时不得授权清理；迁移未实施时 epoch_missing 如实返回
+                .put("jwAuthSnapshotAvailable", snapshot.available)
+                .put("jwAuthIdentity", snapshot.identity ?: JSONObject.NULL)
+                .put("jwAuthEpoch", snapshot.epoch ?: JSONObject.NULL)
+                .put("jwAuthNoCredentials", snapshot.noCredentials)
+                .put("jwAuthPending", snapshot.pendingPresent)
+                .put("jwAuthPersistenceUnconfirmed", snapshot.persistenceUnconfirmed)
+                .put("jwEpochMigrationFailed", snapshot.epochMigrationFailed)
+                .put("jwAuthMigrationState", snapshot.migrationState)
                 .put("sdAuthPending", store.hasSdPending())
                 .put("sdPersistenceUnconfirmed", CryptoStore.sdPersistenceUnconfirmed)
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
@@ -371,21 +390,111 @@ class Bridge(
             }
         }
         try {
-            store.jwLogoutTx({ tx ->
-                // 清理绑定本事务：磁盘条件清除成功后才清内存会话，
-                // 被新事务取代时 commitClear 返回 SUPERSEDED 且不碰共享客户端
-                val r = store.clearJwCredentials(tx)
-                if (r == TxCommitResult.COMMITTED) {
-                    CryptoStore.jwSession.runIfCurrent(tx.gen) {
-                        chaoxing.restore(null, null)
-                        try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
-                    }
-                }
-                r
-            }, { result -> finish(result) })
+            store.jwLogoutTx({ tx -> jwCleanupTx(tx) }, { result -> finish(result) })
         } catch (e: Exception) {
             finish("submit_failed")
         }
+    }
+
+    /**
+     * 教务退出磁盘清理 + 内存会话/Cookie 清理（best-effort）。
+     * 正常退出、条件清理、恢复条件清理共用同一清理，不另起一套：
+     * 磁盘条件清除 COMMITTED 后才清内存会话，被新事务取代时
+     * commitClear 返回 SUPERSEDED 且不碰共享客户端。
+     */
+    private fun jwCleanupTx(tx: AuthTx): TxCommitResult {
+        val r = store.clearJwCredentials(tx)
+        if (r == TxCommitResult.COMMITTED) {
+            CryptoStore.jwSession.runIfCurrent(tx.gen) {
+                chaoxing.restore(null, null)
+                try { activity.runOnUiThread { clearJwCookies() } } catch (_: Exception) {}
+            }
+        }
+        return r
+    }
+
+    /**
+     * 条件/恢复条件清理终态的 JS 可见形态（rev8 5.3/5.7.5）：
+     * cleared 才 ok=true；其余一律 ok=false 且 result 为机器码
+     * （state_changed/state_unknown/busy/native_pending/
+     * no_credentials/persistence_unconfirmed/no_longer_pending/
+     * cleanup_failed/submit_failed/failed/superseded）。
+     * error 同值 result：既有 callNative 以 ok 区分 resolve/reject
+     * 并取 error 作异常信息，同值可保证拒绝码不丢失；S6 应读
+     * result 判定，任何非 cleared 不得降级无条件 jwLogout。
+     */
+    private fun conditionalLogoutReply(result: String): JSONObject =
+        if (result == "cleared") {
+            JSONObject().put("ok", true).put("result", "cleared")
+        } else {
+            JSONObject().put("ok", false).put("result", result).put("error", result)
+        }
+
+    /**
+     * 风险7 S5：分支 4 选项 2 条件清理入口（rev8 5.1/5.2）。
+     * expectedIdentity/expectedEpoch 必须来自生成确认展示的那次
+     * getState 一致性快照（jwAuthIdentity/jwAuthEpoch），JS 原样
+     * 传递、调用前不得刷新替换（S6 约束）。本入口只委托 S3
+     * 准入：参数检查→互斥→锁内复核→仅匹配写 pending 入队；
+     * Bridge 不预检 busy、不写 pending、不降级 jwLogout。
+     * 回复恰好一次且只在终态：拒绝类同步终态，匹配类等 FIFO
+     * 清理终态，入队成功不提前报 cleared。JS 传 null/空串按
+     * state_unknown 拒绝（故参数可空）。
+     */
+    @JavascriptInterface
+    fun jwConditionalLogout(cbId: String, expectedIdentity: String?, expectedEpoch: String?) {
+        store.jwConditionalLogout(expectedIdentity, expectedEpoch, { tx -> jwCleanupTx(tx) }) { result ->
+            reply(cbId, conditionalLogoutReply(result))
+        }
+    }
+
+    /**
+     * 风险7 S5：分支 1A 恢复条件清理入口（rev8 5.7.1/5.7.3）。
+     * 三个期望参数必须来自触发本次 1A 分类的那次一致性快照：
+     * expectedNoCredentials=true 当且仅当快照 jwAuthNoCredentials，
+     * 此时 expectedIdentity 应为空。只委托 S4 准入（R 表复核、
+     * 仅匹配覆盖遗留 pending 入队），拒绝不写 pending、不改写
+     * 遗留 pending、不降级 jwLogout，结果集无 native_pending。
+     * 回复恰好一次且只在终态，入队成功不提前报 cleared。
+     * 缺口（如实）：S4 准入要求 expectedEpoch 非空，rev8 允许的
+     * 「无凭证且无代际号、expectedEpoch 为空」组合现返回
+     * state_unknown；U 含 S2 独立记录时真实 pending 恢复走 R4
+     * persistence_unconfirmed。均不自行改口径，等裁决。
+     */
+    @JavascriptInterface
+    fun jwRecoveryConditionalLogout(
+        cbId: String,
+        expectedIdentity: String?,
+        expectedEpoch: String?,
+        expectedNoCredentials: Boolean
+    ) {
+        store.jwRecoveryConditionalLogout(
+            expectedIdentity, expectedEpoch, expectedNoCredentials, { tx -> jwCleanupTx(tx) }
+        ) { result ->
+            reply(cbId, conditionalLogoutReply(result))
+        }
+    }
+
+    /**
+     * 风险7 S7：U=true 经用户确认的重新启动（rev8 5.8.2/5.8.3）。
+     * 只结束当前进程，不调用 jwLogout、不删除凭证、不改写 pending；
+     * 重新打开后按磁盘状态重新分类。原生再门控一次：快照 U 非 true
+     * 一律拒绝，后台不得自行重启（JS 只在 U 面板两步确认后调用）。
+     * 缺口（如实）：U 含 S2 独立记录时该记录跨进程保留，重启后面板
+     * 仍会出现、恢复清理仍走 R4，不在此清除记录改口径。
+     */
+    @JavascriptInterface
+    fun jwRestartApp(cbId: String) {
+        if (!store.jwAuthSnapshot().persistenceUnconfirmed) {
+            reply(cbId, JSONObject().put("ok", false)
+                .put("result", "persistence_not_unconfirmed")
+                .put("error", "persistence_not_unconfirmed"))
+            return
+        }
+        reply(cbId, JSONObject().put("ok", true).put("result", "restarting"))
+        Handler(Looper.getMainLooper()).postDelayed(
+            { Process.killProcess(Process.myPid()) }, 300
+        )
     }
 
     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
