@@ -5,177 +5,391 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>湘邮助手</title>
 <style>
-  :root { --ink:#111; --muted:#6b7280; --line:#e5e7eb; --accent:#0e7a5f; --bg:#fff; --card:#f8faf9; --warn:#b45309; --bad:#b91c1c; }
+  /* 雾蓝 UI（Claude 设计定稿）：只换呈现层，JS 逻辑/元素 id 不变 */
+  :root {
+    --bg:#E8F0FB; --bg-end:#F8FAFD; --surface:#FFFFFF;
+    --ink:#1F2A44; --muted:#55607A; --primary:#2F55A4; --tint:#E3ECFA;
+    --card-1:#D9E6F9; --card-2:#E7E4F6; --card-3:#D8EDF2;
+    --error-bg:#FFE6D8; --error:#A33D0C; --stale-bg:#FFF0C9; --stale:#7A5200;
+    --line:#D9E3F3; --ok:#2F55A4; --warn:#7A5200; --danger:#A33D0C;
+    --seg-i:0; --seg-n:2; --page-from:12px; --tab-i:0;
+  }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
-  header { padding:20px 20px 8px; display:flex; align-items:flex-start; justify-content:space-between; }
-  header h1 { margin:0; font-size:26px; font-weight:800; letter-spacing:.5px; }
-  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
-  #btn-settings { border:1px solid var(--line); background:#fff; border-radius:12px; padding:9px 14px; font-size:14px; }
-  main { padding:12px 20px 96px; }
+  html { background:var(--bg); }
+  body { margin:0; min-height:100vh; font-size:14px; line-height:1.55; color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(180deg,var(--bg) 0%,var(--bg-end) 340px,var(--bg-end) 100%); }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; transition:transform .15s, opacity .2s, background-color .2s, color .2s; }
+  button:active { transform:scale(.98); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+  main { padding:10px 18px 124px; max-width:560px; margin:0 auto; }
   .page { display:none; }
-  .page.active { display:block; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
-  .card h2 { margin:0 0 6px; font-size:17px; }
-  .card p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
-  .meta { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.7; }
-  .meta .stale { color:var(--warn); font-weight:700; }
-  .meta .fail { color:var(--bad); font-weight:700; }
-  .meta .ok { color:var(--accent); font-weight:700; }
-  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
-  input[type=text], input[type=password], select {
-    width:100%; padding:13px 14px; font-size:16px; border:1px solid var(--line);
-    border-radius:12px; background:#fff; outline:none;
+  .page.active { display:block; animation:page-in 180ms ease-out; }
+  .page.active.subpage { animation:subpage-in 220ms ease-out; }
+  @keyframes page-in { from { opacity:0; transform:translateX(var(--page-from)); } to { opacity:1; transform:none; } }
+  @keyframes subpage-in { from { opacity:0; transform:translateX(28px); } to { opacity:1; transform:none; } }
+
+  /* 页头：28 页题 / 12 辅助 */
+  .masthead { padding:22px 2px 6px; display:flex; align-items:flex-start;
+    justify-content:space-between; gap:12px; }
+  .masthead h1, .page-head h1, .sub-bar h1 { margin:0; font-size:28px; line-height:1.2; font-weight:800; }
+  .masthead .date { text-align:right; color:var(--muted); font-size:12px; line-height:1.6; padding-top:6px; }
+  .page-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 2px 4px; }
+  .page-sub { margin:4px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
+  .now-line { margin:10px 2px 0; color:var(--muted); font-size:12px; }
+  .capsule { flex:none; min-height:44px; padding:10px 18px; border:0; border-radius:999px;
+    background:var(--surface); color:var(--primary); font-size:14px; font-weight:700;
+    box-shadow:0 4px 14px rgba(47,85,164,.12); }
+  .back-btn { min-height:44px; padding:10px 16px; margin-top:14px; border:0; border-radius:999px;
+    background:var(--surface); color:var(--primary); font-size:14px; font-weight:700;
+    box-shadow:0 4px 14px rgba(47,85,164,.10); }
+  .sec-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 2px 10px; }
+  .sec-title h2 { margin:0; font-size:19px; font-weight:800; }
+  .sec-meta { color:var(--muted); font-size:12px; margin-top:2px; }
+  .sec-title > button:not(.capsule) { background:none; border:0; color:var(--primary);
+    font-size:14px; font-weight:700; min-height:44px; }
+
+  /* 卡片与状态：圆角 28/22/14 */
+  .card { background:var(--surface); border-radius:28px; padding:18px; margin:12px 0;
+    box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .card h2 { margin:0 0 6px; font-size:19px; font-weight:800; }
+  .card p, .hint { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+  .meta { color:var(--muted); font-size:12px; margin-top:8px; line-height:1.7; }
+  .meta .stale { color:var(--stale); background:var(--stale-bg); border-radius:999px; padding:1px 8px; font-weight:700; }
+  .meta .fail { color:var(--error); font-weight:700; }
+  .meta .ok { color:var(--primary); font-weight:700; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; font-size:14px; }
+  .row .hint { margin-top:2px; }
+  .card .row + .row { border-top:1px solid var(--line); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700;
+    background:var(--stale-bg); color:var(--stale); vertical-align:1px; white-space:nowrap; }
+  .badge.ok { background:var(--tint); color:var(--primary); }
+  .badge.danger { background:var(--error-bg); color:var(--error); }
+  .badge.muted { background:var(--tint); color:var(--muted); }
+  .state { background:var(--surface); border-radius:28px; padding:18px; margin:12px 0;
+    box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .state .state-t { font-size:19px; font-weight:800; }
+  .state .state-d { color:var(--muted); font-size:12px; line-height:1.6; margin-top:4px; }
+  .state .btn { margin-top:12px; }
+  .empty { text-align:center; padding:28px 18px; color:var(--muted); font-size:14px; line-height:1.7;
+    background:var(--surface); border-radius:28px; margin:12px 0; }
+  .money { font-variant-numeric:tabular-nums; }
+  .money-big { font-size:40px; line-height:1.15; font-weight:800; font-variant-numeric:tabular-nums; margin:4px 0; }
+  .big-num { font-size:28px; font-weight:800; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .low-text { color:var(--error); font-size:12px; font-weight:700; }
+  .ok-text { color:var(--primary); font-size:12px; }
+  .warn-text { color:var(--stale); font-size:12px; font-weight:700; }
+  .warn { color:var(--stale); font-size:12px; font-weight:700; }
+
+  /* 账号状态卡（仪表盘，不含乐校通） */
+  .acct-card { background:var(--surface); border-radius:28px; padding:18px; margin:12px 0;
+    box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .acct-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:10px; }
+  .acct-head h2 { margin:0; font-size:19px; font-weight:800; }
+  .acct-need { color:var(--error); font-size:14px; font-weight:800; white-space:nowrap; }
+  .acct-ok { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .acct-row { display:flex; align-items:center; gap:10px; border-radius:14px;
+    padding:8px 8px 8px 14px; margin-top:8px; min-height:60px; }
+  .acct-row.ok { background:var(--tint); }
+  .acct-row.bad { background:var(--error-bg); }
+  .acct-row.unknown { background:var(--stale-bg); }
+  .acct-main { flex:1; min-width:0; }
+  .acct-name { font-size:14px; font-weight:800; }
+  .acct-sub { color:var(--muted); font-size:12px; margin-top:1px; }
+  .acct-row.bad .acct-sub { color:var(--error); }
+  .acct-row.unknown .acct-sub { color:var(--stale); }
+  .acct-state { flex:none; font-size:14px; font-weight:800; color:var(--primary); padding-right:6px; }
+  .acct-go { flex:none; min-height:44px; padding:10px 18px; border:0; border-radius:999px;
+    background:var(--primary); color:#fff; font-size:14px; font-weight:700; }
+
+  /* 按钮：胶囊，主/次/危险/busy */
+  .btn, button.primary, button.ghost {
+    min-height:44px; padding:10px 18px; font-size:14px; border-radius:999px; border:1px solid transparent;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    background:var(--surface); color:var(--ink);
   }
-  input:focus, select:focus { border-color:var(--accent); }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0; font-size:15px; }
-  .row .hint { color:var(--muted); font-size:12px; margin-top:2px; }
-  button.primary {
-    width:100%; padding:14px; font-size:16px; font-weight:700; color:#fff;
-    background:var(--accent); border:0; border-radius:12px;
-  }
-  button.primary:disabled { opacity:.55; }
-  button.ghost {
-    padding:10px 16px; font-size:14px; color:var(--ink); background:#fff;
-    border:1px solid var(--line); border-radius:12px;
-  }
-  .error { display:none; margin:12px 0; padding:12px 14px; border-radius:12px;
-    background:#fef2f2; color:var(--bad); font-size:13px; line-height:1.6; word-break:break-all; }
-  .room { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
-  .room .addr { font-size:15px; font-weight:700; }
-  .room .no { color:var(--muted); font-size:12px; margin-top:2px; }
-  .balances { display:flex; gap:12px; margin-top:14px; }
-  .bal { flex:1; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; }
-  .bal .k { color:var(--muted); font-size:12px; }
-  .bal .v { font-size:22px; font-weight:800; margin-top:4px; }
-  .bal .v small { font-size:12px; font-weight:400; color:var(--muted); }
-  .bal.low .v { color:var(--bad); }
-  .actions { display:flex; gap:10px; margin:16px 0; }
-  .actions button { flex:1; }
-  .reminder { display:flex; gap:12px; align-items:flex-start; background:#fffbeb; border:1px solid #fde68a;
-    border-radius:14px; padding:14px; margin:10px 0; }
-  .reminder .dot { width:10px; height:10px; border-radius:50%; background:var(--warn); margin-top:5px; flex:none; }
-  .reminder.bad { background:#fef2f2; border-color:#fecaca; }
-  .reminder.bad .dot { background:var(--bad); }
-  .reminder .t { font-weight:700; font-size:15px; }
-  .reminder .d { color:var(--muted); font-size:13px; margin-top:2px; line-height:1.6; }
-  .overview-grid { display:flex; gap:12px; }
-  .overview-grid .card { flex:1; margin:12px 0; }
-  .big-num { font-size:26px; font-weight:800; margin-top:6px; }
-  .hist { font-size:13px; }
-  .hist .hrow { display:flex; justify-content:space-between; padding:9px 0; border-bottom:1px solid var(--line); }
-  .hist .hrow:last-child { border-bottom:0; }
-  .delta-down { color:var(--bad); }
-  .delta-up { color:var(--accent); }
-  nav {
-    position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff;
-    border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
-  }
-  nav button { flex:1; padding:14px 0 12px; font-size:15px; background:none; border:0; color:var(--muted); }
-  nav button.active { color:var(--accent); font-weight:800; }
-  .soon { text-align:center; padding:48px 20px; color:var(--muted); }
-  .soon .big { font-size:20px; font-weight:800; color:var(--ink); margin-bottom:8px; }
-  h3.group { margin:22px 0 4px; font-size:14px; color:var(--muted); }
-  .seg { display:flex; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px; margin:12px 0; }
-  .seg button { flex:1; padding:10px 0; font-size:15px; background:none; border:0; border-radius:9px; color:var(--muted); transition:all .3s; }
-  .seg button.active { background:#fff; color:var(--accent); font-weight:800; box-shadow:0 1px 4px rgba(0,0,0,.08); }
-  .day-title { margin:18px 0 8px; font-size:15px; font-weight:800; }
-  .day-title .today { color:var(--accent); }
-  .course { display:flex; gap:14px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:8px 0; }
-  .course .sec { flex:none; width:52px; text-align:center; }
-  .course .sec .n { font-size:17px; font-weight:800; }
-  .course .sec .t { font-size:11px; color:var(--muted); margin-top:2px; }
-  .course .name { font-size:16px; font-weight:700; line-height:1.4; }
-  .course .detail { color:var(--muted); font-size:13px; margin-top:3px; line-height:1.6; }
-  .empty { text-align:center; padding:36px 20px; color:var(--muted); font-size:14px; line-height:1.7; }
-  .week-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0 4px; }
-  .week-title { text-align:center; font-size:19px; font-weight:800; }
-  .week-title .today { color:var(--accent); font-size:13px; }
-  .week-title .week-past { color:var(--muted); font-size:13px; font-weight:400; }
-  .week-range { color:var(--muted); font-size:12px; font-weight:400; margin-top:2px; }
-  .day-date { color:var(--muted); font-size:13px; font-weight:400; }
-  .day-empty { color:var(--muted); font-size:13px; padding:2px 2px 8px; }
-  .day-bar { display:flex; gap:6px; margin:12px 0 4px; }
-  .day-chip { flex:1; display:flex; flex-direction:column; align-items:center; gap:1px;
-    padding:9px 0 7px; background:var(--card); border:1px solid var(--line);
-    border-radius:12px; color:var(--muted); transition:all .3s; }
-  .day-chip .dc-name { font-size:13px; font-weight:700; }
-  .day-chip .dc-date { font-size:16px; font-weight:800; color:var(--ink); }
-  .day-chip .dc-count { font-size:11px; }
-  .day-chip.active { background:var(--accent); border-color:var(--accent); color:#d7f0e7; }
-  .day-chip.active .dc-date { color:#fff; }
-  .sub-bar { display:flex; align-items:center; justify-content:space-between; margin:4px 0 8px; }
-  .sub-title { font-size:19px; font-weight:800; }
-  .warn { color:var(--warn); font-size:12px; font-weight:700; }
-  .week-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:14px 0; }
-  .week-cell { padding:12px 0; background:var(--card); border:1px solid var(--line);
-    border-radius:12px; font-size:15px; font-weight:700; color:var(--ink); }
-  .week-cell.past { color:var(--muted); }
-  .week-cell.active { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .detail-name { font-size:22px; font-weight:800; margin-bottom:12px; line-height:1.35; }
-  .kv { display:flex; justify-content:space-between; gap:16px; padding:9px 0;
-    border-top:1px solid var(--line); font-size:14px; }
-  .kv span { color:var(--muted); flex:none; }
-  .kv b { text-align:right; font-weight:600; }
-  .raw { margin:0; font-size:13px; line-height:1.7; color:var(--muted);
-    white-space:pre-wrap; font-family:inherit; }
-  .course { cursor:pointer; }
-  button.loading { opacity:.75; pointer-events:none; }
-  button.loading::before { content:''; display:inline-block; width:14px; height:14px;
-    margin-right:8px; vertical-align:-2px; border-radius:50%;
-    border:2px solid currentColor; border-top-color:transparent;
+  .btn-primary, button.primary { background:var(--primary); color:#fff; font-weight:700; }
+  button.primary { width:100%; padding:12px 18px; }
+  .btn-secondary, button.ghost { background:var(--tint); color:var(--primary); font-weight:700; }
+  .btn-danger { background:var(--surface); color:var(--error); border-color:var(--error); font-weight:700; }
+  .btn:disabled, button.primary:disabled, button.ghost:disabled { opacity:.55; }
+  button.loading, .btn-busy { opacity:.8; pointer-events:none; }
+  button.loading::before, .btn-busy::before { content:''; display:inline-block; width:14px; height:14px; flex:none;
+    border-radius:50%; border:2px solid currentColor; border-top-color:transparent;
     animation:spin .7s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
-  .sync-panel { background:var(--card); border:1px solid var(--line);
-    border-radius:16px; padding:6px 14px; margin:10px 0; }
-  .sync-row { display:flex; align-items:center; gap:10px; padding:10px 0; }
+  .actions { display:flex; gap:8px; margin:12px 0; flex-wrap:wrap; }
+  .actions button { flex:1; min-width:96px; }
+  .actions .btn-primary { flex:1.4; }
+
+  /* 表单 */
+  label { display:block; font-size:12px; color:var(--muted); margin:14px 0 4px; }
+  input[type=text], input[type=password], input[type=tel], select {
+    width:100%; min-height:48px; padding:12px 14px; font-size:16px; border:1px solid var(--line);
+    border-radius:14px; background:#F4F8FE; outline:none;
+  }
+  input:focus, select:focus { border-color:var(--primary); background:var(--surface); }
+  input[type=checkbox] { width:24px; height:24px; flex:none; accent-color:var(--primary); }
+  .check-row { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    min-height:44px; margin:8px 0; font-size:14px; color:var(--ink); }
+  .error { display:none; margin:12px 0; padding:12px 14px; border-radius:14px;
+    background:var(--error-bg); color:var(--error); font-size:12px; line-height:1.6; word-break:break-all; }
+
+  /* 分段滑块 */
+  .seg { position:relative; display:flex; background:var(--tint); border-radius:999px; padding:4px; margin:12px 0; }
+  .seg::before { content:''; position:absolute; top:4px; bottom:4px; left:4px;
+    width:calc((100% - 8px) / var(--seg-n)); background:var(--surface); border-radius:999px;
+    box-shadow:0 2px 8px rgba(47,85,164,.14);
+    transform:translateX(calc(var(--seg-i) * 100%)); transition:transform 220ms ease; }
+  .seg button { position:relative; z-index:1; flex:1; min-height:44px; padding:8px 0; font-size:14px;
+    background:none; border:0; border-radius:999px; color:var(--muted); }
+  .seg button.active { color:var(--primary); font-weight:800; }
+
+  /* 底栏：图标+文字，浅蓝胶囊底滑动 220ms */
+  .tabbar { --tab-i:0; position:fixed; left:14px; right:14px;
+    bottom:calc(10px + env(safe-area-inset-bottom)); z-index:30; display:flex;
+    max-width:532px; margin:0 auto; padding:6px; border-radius:28px;
+    background:rgba(255,255,255,.94); box-shadow:0 10px 30px rgba(31,42,68,.16); }
+  .tabbar::before { content:''; position:absolute; top:6px; bottom:6px; left:6px;
+    width:calc((100% - 12px) / 3); border-radius:22px; background:var(--tint);
+    transform:translateX(calc(var(--tab-i) * 100%)); transition:transform 220ms ease; }
+  .tabbar button { position:relative; z-index:1; flex:1; min-height:52px; padding:6px 4px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    background:none; border:0; border-radius:22px; color:var(--muted); font-size:12px; }
+  .tabbar button svg { width:22px; height:22px; }
+  .tabbar button.active { color:var(--primary); font-weight:800; }
+
+  /* 课程卡：左节次小卡 + 右彩色大卡（card-1/2/3 轮换） */
+  .timeline { margin:8px 0; }
+  .tl-row { display:flex; gap:10px; align-items:stretch; margin:10px 0; }
+  .tl-time { flex:none; width:56px; border-radius:14px; background:var(--surface);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+    padding:10px 4px; text-align:center; box-shadow:0 4px 14px rgba(47,85,164,.07); }
+  .tl-time b { font-size:16px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .tl-time span { font-size:12px; color:var(--muted); }
+  .tl-time .tl-clock { font-variant-numeric:tabular-nums; }
+  .tl-card { flex:1; min-width:0; display:flex; align-items:center; gap:12px;
+    border-radius:22px; padding:14px 16px; text-align:left; background:var(--card-1); }
+  .tl-card.c1 { background:var(--card-1); }
+  .tl-card.c2 { background:var(--card-2); }
+  .tl-card.c3 { background:var(--card-3); }
+  .tl-card.now { box-shadow:inset 0 0 0 2px var(--primary); }
+  .tl-card.past { opacity:.55; }
+  .tl-main { flex:1; min-width:0; }
+  .tl-name { font-size:19px; font-weight:800; line-height:1.35; }
+  .tl-detail { color:var(--muted); font-size:12px; margin-top:3px; line-height:1.6; }
+  .tl-icon { flex:none; width:42px; height:42px; border-radius:50%; background:var(--surface);
+    display:flex; align-items:center; justify-content:center; color:var(--primary); }
+  .tl-icon svg { width:20px; height:20px; }
+  button.tl-card { border:0; font:inherit; color:inherit; cursor:pointer; min-height:44px; }
+  .course { display:flex; gap:12px; align-items:center; background:var(--surface); border-radius:22px;
+    padding:16px 18px; margin:10px 0; cursor:pointer; min-height:44px;
+    box-shadow:0 4px 14px rgba(47,85,164,.06); }
+  .course .name { font-size:19px; font-weight:800; line-height:1.35; }
+  .course .detail { color:var(--muted); font-size:12px; margin-top:3px; line-height:1.6; }
+  .course .side { flex:none; text-align:right; font-size:14px; font-weight:800; color:var(--primary);
+    font-variant-numeric:tabular-nums; }
+  .course .side .sub { font-size:12px; color:var(--muted); font-weight:400; }
+
+  /* 概览卡片 / 提醒 */
+  .duo { display:flex; gap:10px; margin:12px 0; }
+  .duo .card { flex:1; margin:0; min-width:0; border-radius:22px; }
+  .duo .card:nth-child(1) { background:var(--card-1); }
+  .duo .card:nth-child(2) { background:var(--card-3); }
+  .duo .k { color:var(--muted); font-size:12px; }
+  .duo .v { font-size:28px; font-weight:800; margin:4px 0; font-variant-numeric:tabular-nums; }
+  .card-link { width:100%; text-align:left; border:0; font:inherit; color:inherit; cursor:pointer; }
+  .exam-days { font-size:19px; font-weight:800; color:var(--primary); white-space:nowrap;
+    font-variant-numeric:tabular-nums; }
+  .reminder { display:flex; gap:12px; align-items:flex-start; background:var(--stale-bg);
+    border-radius:22px; padding:14px 16px; margin:12px 0; }
+  .reminder.bad { background:var(--error-bg); }
+  .reminder .dot { width:10px; height:10px; border-radius:50%; background:var(--stale); margin-top:6px; flex:none; }
+  .reminder.bad .dot { background:var(--error); }
+  .reminder .t { font-weight:800; font-size:14px; }
+  .reminder .d { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.6; }
+
+  /* 同步面板 */
+  .sync-panel { background:var(--surface); border-radius:28px; padding:6px 18px; margin:12px 0;
+    box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .sync-row { display:flex; align-items:center; gap:12px; min-height:56px; padding:8px 0; }
   .sync-row + .sync-row { border-top:1px solid var(--line); }
-  .sync-name { font-weight:800; font-size:15px; width:44px; flex:none; }
-  .sync-info { flex:1; color:var(--muted); font-size:12px; line-height:1.5; }
-  .sync-btn { flex:none; padding:8px 16px; border-radius:999px;
-    border:1px solid var(--line); background:var(--bg); color:var(--accent);
-    font-size:13px; font-weight:700; }
-  button:active { transform:scale(.98); }
-  button { transition:transform .15s, opacity .2s; }
+  .sync-name { font-weight:800; font-size:14px; width:44px; flex:none; }
+  .sync-info { flex:1; color:var(--muted); font-size:12px; line-height:1.6; font-variant-numeric:tabular-nums; }
+  .sync-btn { flex:none; min-height:44px; padding:8px 18px; border-radius:999px; border:0;
+    background:var(--tint); color:var(--primary); font-size:14px; font-weight:800;
+    display:inline-flex; align-items:center; gap:6px; }
+  .sync-btn:disabled { opacity:.65; }
+
+  /* 课表周/日选择 */
+  .week-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:4px 0; }
+  .week-bar .btn { flex:none; }
+  .week-title { text-align:center; font-size:14px; font-weight:800; background:none; border:0;
+    min-height:44px; padding:4px 8px; }
+  .week-title .today { color:var(--primary); font-size:12px; }
+  .week-title .week-past { color:var(--muted); font-size:12px; font-weight:400; }
+  .week-range { color:var(--muted); font-size:12px; font-weight:400; margin-top:2px; }
+  .day-bar { display:flex; gap:6px; margin:12px 0 4px; }
+  .day-chip { flex:1; min-height:56px; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:1px; padding:8px 0; background:var(--surface); border:0;
+    border-radius:14px; color:var(--muted); }
+  .day-chip .dc-name { font-size:14px; font-weight:800; }
+  .day-chip .dc-date { font-size:12px; font-variant-numeric:tabular-nums; }
+  .day-chip .dc-count { font-size:12px; }
+  .day-chip.active { background:var(--primary); color:var(--tint); }
+  .day-chip.active .dc-name { color:#fff; }
+  .day-title { margin:16px 2px 4px; font-size:14px; font-weight:800; }
+  .day-date { color:var(--muted); font-size:12px; font-weight:400; }
+  .week-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:12px 0; }
+  .week-cell { min-height:48px; padding:8px 0; background:var(--surface); border:0;
+    border-radius:14px; font-size:14px; font-weight:800; color:var(--ink); }
+  .week-cell.past { color:var(--muted); }
+  .week-cell.active { background:var(--primary); color:#fff; }
+
+  /* 水电 */
+  .room { background:var(--surface); border-radius:28px; padding:18px; margin:12px 0;
+    box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .room .addr { font-size:12px; color:var(--muted); }
+  .balances { margin-top:8px; }
+  .bal { display:flex; align-items:center; justify-content:space-between; min-height:44px; font-size:14px; }
+  .bal + .bal { border-top:1px solid var(--line); }
+  .bal .k { color:var(--muted); font-size:14px; }
+  .bal .v { font-weight:800; font-variant-numeric:tabular-nums; }
+  .bal.low .v { color:var(--error); }
+  .chart { display:flex; align-items:flex-end; gap:4px; height:96px; margin:12px 0 4px; }
+  .chart .bar { flex:1; min-height:4px; background:#B9CFF2; border-radius:6px 6px 0 0; }
+  .chart .bar.today { background:var(--primary); }
+  .chart-labels { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
+  .hist { font-size:14px; }
+  .hist .hrow { display:flex; justify-content:space-between; align-items:center; min-height:44px;
+    border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .hist .hrow:last-child { border-bottom:0; }
+  .delta-down { color:var(--error); }
+  .delta-up { color:var(--primary); }
+
+  /* 操行分 / 详情 / 设置 */
+  .score-big { font-size:44px; line-height:1.15; font-weight:800; font-variant-numeric:tabular-nums; margin:4px 0; }
+  h3.group { margin:18px 2px 8px; font-size:14px; font-weight:800; color:var(--muted); }
+  .sub-bar { padding:14px 0 0; }
+  .sub-bar h1 { margin:12px 2px 0; }
+  .detail-name { font-size:19px; font-weight:800; margin-bottom:8px; line-height:1.4; }
+  .kv { display:flex; justify-content:space-between; gap:16px; min-height:44px; align-items:center;
+    padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
+  .kv span { color:var(--muted); flex:none; }
+  .kv b { text-align:right; font-weight:600; }
+  .raw { margin:0; font-size:12px; line-height:1.7; color:var(--muted);
+    white-space:pre-wrap; font-family:inherit; }
+  .raw-text { white-space:pre-wrap; font-size:14px; line-height:1.7; }
+  .acct-mgmt-row { display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:none; border:0; padding:10px 0; min-height:56px; }
+  .acct-mgmt-row + .acct-mgmt-row { border-top:1px solid var(--line); }
+  .acct-mgmt-main { flex:1; min-width:0; }
+  .acct-mgmt-name { font-size:14px; font-weight:800; }
+  .acct-mgmt-sub { color:var(--muted); font-size:12px; margin-top:1px; }
+  .acct-mgmt-state { flex:none; color:var(--muted); font-size:12px; text-align:right; }
+  .acct-mgmt-chev { flex:none; color:var(--primary); font-size:19px; font-weight:800; }
+
+  /* 查询：四行大圆角列表 */
+  .index-list { margin:10px 0; }
+  .index-row { display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:var(--surface); border:0; border-radius:28px; padding:18px; margin:10px 0;
+    min-height:76px; box-shadow:0 6px 20px rgba(47,85,164,.07); }
+  .index-main { flex:1; min-width:0; }
+  .index-name { display:block; font-size:19px; font-weight:800; }
+  .index-desc { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+  .index-val { flex:none; text-align:right; font-size:19px; font-weight:800; color:var(--primary);
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .index-val .sub { display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:2px; }
+  .index-chev { flex:none; color:var(--primary); font-size:19px; font-weight:800; }
+  .dot-ok,.dot-off { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .dot-ok { background:var(--primary); } .dot-off { background:#C3CFE4; }
+
+  /* U 恢复面板：固定在底栏上方 */
+  .recovery { position:fixed; left:18px; right:18px;
+    bottom:calc(92px + env(safe-area-inset-bottom));
+    max-width:524px; margin:0 auto; z-index:40; background:var(--ink); color:#fff;
+    border-radius:28px; padding:18px; box-shadow:0 14px 34px rgba(31,42,68,.28); }
+  .recovery .meta { color:var(--tint); font-size:14px; line-height:1.7; margin:0; }
+  .recovery .actions { margin:12px 0 0; }
+  .recovery .btn, .recovery button.ghost { background:#fff; color:var(--ink); font-weight:800; }
+  .recovery #jw-recover-reread { background:var(--tint); color:var(--primary); order:1; }
+  .recovery #jw-recover-restart { order:2; }
+  .recovery #jw-recover-retain { order:3; }
+  .recovery #jw-recover-confirm-logout { order:4; color:var(--error); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1>湘邮助手</h1>
-    <p>查课 · 水电 · 操行分，数据只在你手机里</p>
-  </div>
-  <button id="btn-settings">设置</button>
-</header>
-
 <main>
-  <!-- 今日概览 -->
+  <!-- 仪表盘：星期/日期/周次 + 账号状态卡（不显示乐校通）+ 今天的课 -->
   <section class="page active" id="page-home">
-    <div id="reminders"></div>
-    <div class="card">
-      <h2>下一节课</h2>
-      <p id="home-next-course">尚未登录教务系统，去课表页登录后这里显示今日课程。</p>
+    <div class="masthead">
+      <div><h1 id="home-title">仪表盘</h1>
+      <p class="page-sub" id="home-subtitle"></p></div>
+      <button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button>
     </div>
-    <div class="overview-grid">
-      <div class="card">
-        <h2>水电余额</h2>
-        <div class="big-num" id="home-water">—</div>
-        <div class="meta" id="home-water-meta">尚未登录智慧水电</div>
-      </div>
-      <div class="card">
-        <h2>德育操行分</h2>
-        <div class="big-num">—</div>
-        <div class="meta">一网通办 SSO 接入后显示</div>
-      </div>
+    <div id="home-status"></div>
+    <div class="now-line" id="home-now"></div>
+    <div id="reminders"></div>
+    <div class="sec-title">
+      <div><h2 id="home-course-title">今天的课</h2>
+      <div class="sec-meta" id="home-course-meta"></div></div>
+      <button class="capsule" id="home-refresh-kb">刷新</button>
+    </div>
+    <div class="timeline" id="home-next-course"></div>
+    <div id="home-cards"></div>
+  </section>
+
+  <!-- 查询（data-page 仍为 campus 不动逻辑）：大圆角列表 -->
+  <section class="page" id="page-campus">
+    <div class="masthead"><div><h1>查询</h1>
+      <p class="page-sub">课表 · 水电 · 考试成绩 · 操行分 · 乐校通</p></div></div>
+    <div class="index-list">
+      <button class="index-row" data-goto="water">
+        <span class="index-main"><span class="index-name">水电</span>
+        <span class="index-desc" id="campus-water-desc">宿舍电费 / 水费余额与历史</span></span>
+        <span class="index-val" id="campus-water">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="course" data-jw-tab="exam">
+        <span class="index-main"><span class="index-name">考试成绩</span>
+        <span class="index-desc" id="campus-exam-desc">考试安排 · 成绩</span></span>
+        <span class="index-val" id="campus-exam">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="conduct">
+        <span class="index-main"><span class="index-name">操行分</span>
+        <span class="index-desc" id="campus-conduct-desc">一网通办 · 德育操行分</span></span>
+        <span class="index-val" id="campus-conduct">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="water">
+        <span class="index-main"><span class="index-name">乐校通</span>
+        <span class="index-desc" id="campus-lxt-desc">洗澡 / 饮水 / 洗衣个人余额</span></span>
+        <span class="index-val" id="campus-lxt">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="course" data-jw-tab="kb">
+        <span class="index-main"><span class="index-name">全部课表</span>
+        <span class="index-desc" id="campus-kb-desc">本周 / 下一周课表</span></span>
+        <span class="index-val" id="campus-kb">—</span>
+        <span class="index-chev">›</span></button>
     </div>
   </section>
 
-  <!-- 教务：课表 / 考试 / 成绩 -->
-  <section class="page" id="page-course">
+  <!-- 教务：课表 / 考试 / 成绩 / 学业进程 -->
+  <section class="page subpage" id="page-course">
+    <button class="back-btn" data-goto="home">‹ 仪表盘</button>
+    <div class="page-head">
+      <div>
+        <h1>课表</h1>
+        <p class="page-sub" id="jw-subtitle">教务数据</p>
+      </div>
+    </div>
     <div id="jw-login">
       <div class="card">
-        <h2>登录新教务系统</h2>
-        <p>超星教务，账号是学号，密码是你改过的那个。只加密存在这台手机里，不上传。</p>
+        <h2>登录教务系统</h2>
+        <p>用于读取课表、考试、成绩、校历。超星教务，账号是学号，只加密存在这台手机里，不上传。</p>
         <label for="jw-user">学号</label>
         <input type="text" id="jw-user" autocomplete="username" inputmode="numeric" placeholder="请输入学号">
         <label for="jw-pass">密码</label>
@@ -183,24 +397,16 @@
         <div class="row"><span>记住登录（下次免输）</span>
           <input type="checkbox" id="jw-remember" checked></div>
         <div class="error" id="jw-error"></div>
-        <button class="primary" id="jw-login-btn">登录并同步课表</button>
-        <div class="actions"><button class="ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
+        <button class="btn btn-primary primary" id="jw-login-btn">登录并同步课表</button>
+        <div class="actions"><button class="btn btn-secondary ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
+        <p class="hint">多次失败需要滑块验证时，用网页登录完成验证后继续。</p>
         <div class="actions" id="jw-recover-wrap" style="display:none">
-          <button class="ghost" id="jw-recover-logout">退出并清理旧凭证</button>
-        </div>
-        <div id="jw-recover-panel" style="display:none">
-          <p class="meta" id="jw-recover-msg"></p>
-          <div class="actions">
-            <button class="ghost" id="jw-recover-retain">保留当前账号</button>
-            <button class="ghost" id="jw-recover-confirm-logout">退出当前账号</button>
-            <button class="ghost" id="jw-recover-reread">重新读取状态</button>
-            <button class="ghost" id="jw-recover-restart" style="display:none">重新启动应用</button>
-          </div>
+          <button class="btn btn-danger" id="jw-recover-logout">退出并清理旧凭证</button>
         </div>
       </div>
     </div>
     <div id="jw-result" style="display:none">
-      <div class="seg" id="jw-seg">
+      <div class="seg" id="jw-seg" style="--seg-n:4;--seg-i:0">
         <button data-jw="kb" class="active">课表</button>
         <button data-jw="exam">考试</button>
         <button data-jw="grades">成绩</button>
@@ -211,14 +417,22 @@
       <div id="jw-body"></div>
       <div class="meta" id="jw-meta"></div>
       <div class="actions">
-        <button class="ghost" id="jw-refresh">全部刷新</button>
-        <button class="ghost" id="jw-logout">退出登录</button>
+        <button class="btn btn-primary" id="jw-refresh-kb">刷新课表</button>
+        <button class="btn btn-secondary ghost" id="jw-refresh">全部刷新</button>
+        <button class="btn btn-secondary ghost" id="jw-logout">退出登录</button>
       </div>
     </div>
   </section>
 
   <!-- 水电 -->
-  <section class="page" id="page-water">
+  <section class="page subpage" id="page-water">
+    <button class="back-btn" data-goto="campus">‹ 查询</button>
+    <div class="page-head">
+      <div>
+        <h1>水电</h1>
+        <p class="page-sub" id="water-subtitle">智慧水电</p>
+      </div>
+    </div>
     <div id="water-login">
       <div class="card">
         <h2>登录智慧水电</h2>
@@ -230,7 +444,7 @@
         <div class="row"><span>记住登录（下次免输）</span>
           <input type="checkbox" id="sd-remember" checked></div>
         <div class="error" id="sd-error"></div>
-        <button class="primary" id="sd-login-btn">登录并查余额</button>
+        <button class="btn btn-primary primary" id="sd-login-btn">登录并查余额</button>
       </div>
     </div>
     <div id="water-result" style="display:none">
@@ -238,8 +452,8 @@
       <div id="rooms"></div>
       <div class="meta" id="water-meta"></div>
       <div class="actions">
-        <button class="ghost" id="sd-refresh">刷新余额</button>
-        <button class="ghost" id="sd-logout">退出登录</button>
+        <button class="btn btn-primary" id="sd-refresh">刷新余额</button>
+        <button class="btn btn-secondary ghost" id="sd-logout">退出登录</button>
       </div>
       <div class="card" id="history-card" style="display:none">
         <h2>余额历史</h2>
@@ -256,28 +470,35 @@
         <label for="lxt-pass">乐校通密码</label>
         <input type="password" id="lxt-pass" placeholder="请输入密码（一次输对，错几次会锁号）">
         <div class="actions">
-          <button class="ghost" id="btn-lxt-captcha">获取验证码</button>
-          <img id="lxt-captcha-img" alt="" style="height:40px;display:none">
+          <button class="btn btn-secondary ghost" id="btn-lxt-captcha">获取验证码</button>
+          <img id="lxt-captcha-img" alt="" style="height:44px;display:none">
         </div>
         <label for="lxt-code">图片验证码</label>
         <input type="text" id="lxt-code" placeholder="照图片手填">
         <div class="error" id="lxt-error"></div>
-        <button class="primary" id="btn-lxt-login">登录并查余额</button>
+        <button class="btn btn-primary primary" id="btn-lxt-login">登录并查余额</button>
       </div>
       <div id="lxt-result" style="display:none">
         <div id="lxt-body"></div>
         <p class="meta" id="lxt-meta"></p>
         <div class="error" id="lxt-error2"></div>
         <div class="actions">
-          <button class="ghost" id="btn-lxt-refresh">刷新余额</button>
-          <button class="ghost" id="btn-lxt-logout">退出登录</button>
+          <button class="btn btn-primary" id="btn-lxt-refresh">刷新余额</button>
+          <button class="btn btn-secondary ghost" id="btn-lxt-logout">退出登录</button>
         </div>
       </div>
     </div>
   </section>
 
   <!-- 操行分 -->
-  <section class="page" id="page-conduct">
+  <section class="page subpage" id="page-conduct">
+    <button class="back-btn" data-goto="campus">‹ 查询</button>
+    <div class="page-head">
+      <div>
+        <h1>操行分</h1>
+        <p class="page-sub" id="conduct-subtitle">一网通办</p>
+      </div>
+    </div>
     <div class="card" id="conduct-login">
       <h2>登录一网通办</h2>
       <p class="hint">学号 + 一网通办密码，只加密存在这台手机里。注意：一网通办是明文 HTTP，密码别和其他重要账号共用，公网 WiFi 别登。</p>
@@ -288,46 +509,68 @@
       <label class="check-row">记住登录（下次免输）
         <input id="ywtb-remember" type="checkbox" checked></label>
       <div class="error" id="conduct-error" style="display:none"></div>
-      <button class="primary" id="btn-conduct">登录并查操行分</button>
+      <button class="btn btn-primary primary" id="btn-conduct">登录并查操行分</button>
     </div>
     <div id="conduct-result" style="display:none">
       <div id="conduct-list"></div>
       <p class="meta" id="conduct-meta"></p>
       <div class="actions">
-        <button class="ghost" id="btn-conduct-refresh">刷新操行分</button>
-        <button class="ghost" id="btn-conduct-logout">退出登录</button>
+        <button class="btn btn-primary" id="btn-conduct-refresh">刷新</button>
+        <button class="btn btn-secondary ghost" id="btn-conduct-logout">退出登录</button>
       </div>
       <div class="card">
-        <h2>宿舍卫生检查</h2>
-        <div id="hygiene-body"><div class="empty">点下面按钮查询（用同一一网通办账号）</div></div>
+        <h2>卫生检查</h2>
+        <div id="hygiene-body"><div class="state"><div class="state-t">尚未查询</div>
+          <div class="state-d">点下面按钮查询（用同一一网通办账号）</div></div></div>
         <p class="meta" id="hygiene-meta"></p>
-        <div class="actions"><button class="ghost" id="btn-hygiene">查询卫生检查</button></div>
+        <div class="actions"><button class="btn btn-secondary ghost" id="btn-hygiene">查询卫生检查</button></div>
         <div class="error" id="hygiene-error"></div>
+      </div>
+      <div class="card">
+        <h2>学业进程</h2>
+        <p class="hint">毕业学分完成度在教务数据里，原始文本展示，不自算进度。</p>
+        <div class="actions"><button class="btn btn-secondary" data-goto="course" data-jw-tab="academic">去课表页查看</button></div>
       </div>
     </div>
   </section>
 
   <!-- 课程详情（二级页） -->
-  <section class="page" id="page-detail">
+  <section class="page subpage" id="page-detail">
     <div class="sub-bar">
-      <button class="ghost" id="btn-detail-back">‹ 返回</button>
-      <div class="sub-title">课程详情</div>
-      <div style="width:76px"></div>
+      <button class="back-btn" id="btn-detail-back">‹ 返回</button>
+      <h1>课程详情</h1>
     </div>
     <div id="detail-body"></div>
   </section>
 
   <!-- 设置（二级页） -->
   <section class="page" id="page-settings">
-    <div class="sub-bar">
-      <button class="ghost" id="btn-back">‹ 返回</button>
-      <div class="sub-title">设置</div>
-      <div style="width:76px"></div>
+    <div class="masthead"><div><h1>设置</h1>
+      <p class="page-sub">提醒 · 同步 · 缓存 · 账号</p></div></div>
+    <h3 class="group">账号管理</h3>
+    <div class="card">
+      <button class="acct-mgmt-row" data-goto="course">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">教务</span></span>
+        <span class="acct-mgmt-state" id="set-src-jw">未同步</span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="water">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">水电</span></span>
+        <span class="acct-mgmt-state" id="set-src-water">未登录</span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="conduct">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">一网通办</span></span>
+        <span class="acct-mgmt-state" id="set-src-ywtb">未登录</span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="water">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">乐校通</span>
+        <span class="acct-mgmt-sub money" id="set-lxt-balance"></span></span>
+        <span class="acct-mgmt-state" id="set-src-lxt">未登录</span>
+        <span class="acct-mgmt-chev">›</span></button>
     </div>
     <h3 class="group">提醒</h3>
     <div class="card">
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
-        <button class="ghost" id="btn-notify-perm">去开启</button></div>
+        <button class="btn btn-secondary ghost" id="btn-notify-perm">去开启</button></div>
       <div class="row"><span>低余额提醒</span><input type="checkbox" id="set-notify-low"></div>
       <label for="set-low-threshold">低余额阈值（元）</label>
       <select id="set-low-threshold">
@@ -339,7 +582,7 @@
       <div class="row"><span>新成绩提醒</span><input type="checkbox" id="set-notify-grade"></div>
       <div class="row"><span>考试安排变更提醒</span><input type="checkbox" id="set-notify-exam"></div>
       <div class="row"><span>课表变更提醒（调课）</span><input type="checkbox" id="set-notify-kb"></div>
-      <label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；新教务系统作息未配置，填了才能算下一节课倒计时）</label>
+      <label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；新教务系统作息未配置，填了才能标当前课）</label>
       <input type="text" id="set-section-times" placeholder="未设置">
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
@@ -349,26 +592,42 @@
       <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
         <input type="checkbox" id="set-auto-refresh"></div>
       <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
-        <button class="ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
+        <button class="btn btn-secondary ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
       <div class="row"><div>后台同步课表<div class="hint">约每 3 小时查一次教务，调课弹通知</div></div>
         <input type="checkbox" id="set-bg-sync"></div>
     </div>
-    <h3 class="group">缓存与数据</h3>
+    <h3 class="group">缓存</h3>
     <div class="card">
-      <div class="row"><span>清除数据缓存</span><button class="ghost" id="btn-clear-cache">清除</button></div>
-      <div class="row"><span>清除余额历史</span><button class="ghost" id="btn-clear-history">清除</button></div>
-      <p>清除缓存不影响登录状态；退出登录在水电页。</p>
+      <div class="row"><span>清除数据缓存</span><button class="btn btn-secondary ghost" id="btn-clear-cache">清除</button></div>
+      <div class="row"><span>清除余额历史</span><button class="btn btn-secondary ghost" id="btn-clear-history">清除</button></div>
+      <p>清除缓存不影响登录状态；退出登录在各数据页。</p>
     </div>
     <h3 class="group">关于</h3>
-    <div class="card"><p id="about">湘邮助手 · 自用校园查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p></div>
+    <div class="card"><p id="about">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p></div>
   </section>
 </main>
 
-<nav>
-  <button data-page="home" class="active">概览</button>
-  <button data-page="course">课表</button>
-  <button data-page="water">水电</button>
-  <button data-page="conduct">操行分</button>
+<!-- 恢复面板固定在导航上方；按钮显隐逻辑不变 -->
+<div class="recovery" id="jw-recover-panel" style="display:none">
+  <p class="meta" id="jw-recover-msg"></p>
+  <div class="actions">
+    <button class="btn" id="jw-recover-retain">保留当前账号</button>
+    <button class="btn" id="jw-recover-confirm-logout">退出当前账号</button>
+    <button class="btn" id="jw-recover-reread">重新读取状态</button>
+    <button class="btn" id="jw-recover-restart" style="display:none">重新启动应用</button>
+  </div>
+</div>
+
+<nav class="tabbar">
+  <button data-page="home" class="active" aria-label="仪表盘">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>
+    <span>仪表盘</span></button>
+  <button data-page="campus" aria-label="查询">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+    <span>查询</span></button>
+  <button data-page="settings" aria-label="设置">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>
+    <span>设置</span></button>
 </nav>
 
 <script>
@@ -491,6 +750,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 一级页：概览/课表/水电/操行分（底部导航）；二级页：设置（右上角进，返回回一级）
   // 教务页内的课表/考试/成绩是课表一级页下的二级分段，不占底部导航
   let primaryPage = 'home';
+  let lxtLoggedInKnown = null;  // null=未确认，不在概览显示乐校通旧缓存
 
   // 生产同步协调：stale 通道完全跳过副作用（不 invalidate/establish/阻断/DOM/缓存）
   function applySyncResult(st, stale) {
@@ -641,26 +901,58 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } catch(e) { /* coordinateSync 已按通道 fail-closed */ }
     try {
       const lx = await callNative('lxtState');
+      lxtLoggedInKnown = !!lx.loggedIn;
       $('lxt-login').style.display = lx.loggedIn ? 'none' : 'block';
       $('lxt-result').style.display = lx.loggedIn ? 'block' : 'none';
       if (lx.loggedIn) { const c = store.get('cache_lxt_balance', null); if (c) renderLxtBalance(c.balance, c.updatedAt); }
+      renderHome();
     } catch(e) {}
   }
+  const PAGE_ORDER = ['home','campus','settings'];
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus' };
   function showPage(name) {
+    const from = PAGE_ORDER.indexOf(primaryPage), to = PAGE_ORDER.indexOf(name);
+    const el = $('page-' + name);
+    if (el && el.style && el.style.setProperty)
+      el.style.setProperty('--page-from', (to >= 0 && from >= 0 && to < from ? '-12px' : '12px'));
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-    $('page-' + name).classList.add('active');
-    const isPrimary = ['home','course','water','conduct'].includes(name);
+    el.classList.add('active');
+    const isPrimary = PAGE_ORDER.includes(name);
     if (isPrimary) primaryPage = name;
+    const tabName = isPrimary ? name : (PAGE_TAB[name] || primaryPage);
     document.querySelectorAll('nav button').forEach(b =>
-      b.classList.toggle('active', b.dataset.page === (isPrimary ? name : primaryPage)));
-    $('btn-settings').style.visibility = name === 'settings' ? 'hidden' : 'visible';
+      b.classList.toggle('active', b.dataset.page === tabName));
+    const tabbar = document.querySelector('.tabbar');
+    if (tabbar && tabbar.style && tabbar.style.setProperty)
+      tabbar.style.setProperty('--tab-i', String(Math.max(PAGE_ORDER.indexOf(tabName), 0)));
     window.scrollTo(0, 0);
     if (isPrimary) syncLoginStates();
   }
+  // 分段滑块：按选中按钮下标移动 ::before
+  function moveSegThumb(seg) {
+    if (!seg || !seg.querySelectorAll || !seg.style || !seg.style.setProperty) return;
+    const btns = Array.from(seg.querySelectorAll('button'));
+    const i = btns.findIndex(b => b.classList && b.classList.contains('active'));
+    seg.style.setProperty('--seg-n', String(Math.max(btns.length, 1)));
+    seg.style.setProperty('--seg-i', String(Math.max(i, 0)));
+  }
   document.querySelectorAll('nav button').forEach(btn =>
     btn.addEventListener('click', () => showPage(btn.dataset.page)));
-  $('btn-settings').addEventListener('click', () => { showPage('settings'); renderCalState(); });
-  $('btn-back').addEventListener('click', () => showPage(primaryPage));
+  // 概览/设置卡片跳转（data-goto，可选 data-jw-tab）
+  document.addEventListener('click', e => {
+    const t = e && e.target;
+    const el = t && t.closest ? t.closest('[data-goto]') : null;
+    if (!el || !el.dataset || !el.dataset.goto) return;
+    showPage(el.dataset.goto);
+    if (el.dataset.jwTab && typeof JW_RENDER !== 'undefined' && JW_RENDER[el.dataset.jwTab]) {
+      jwTab = el.dataset.jwTab;
+      document.querySelectorAll('#jw-seg button').forEach(b =>
+        b.classList.toggle('active', b.dataset.jw === jwTab));
+      moveSegThumb($('jw-seg'));
+      JW_RENDER[jwTab]();
+    }
+  });
+  document.querySelector('nav button[data-page=settings]')?.addEventListener('click', () => { renderCalState(); renderSettingsStatus(); });
   $('btn-detail-back').addEventListener('click', () => showPage('course'));
   // 课程详情二级页：完整字段 + 实际开课周 + 原始记录可追溯
   function showCourseDetail(x) {
@@ -681,6 +973,53 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       `</div><h3 class="group">原始记录</h3>
        <div class="card"><pre class="raw">${esc(x.rawText || x.name)}</pre></div>`;
     showPage('detail');
+  }
+
+  // ---------- UI 2.0 展示工具 ----------
+  const uiBadge = (text, kind) => '<span class="badge' + (kind ? ' ' + kind : '') + '">' + esc(text) + '</span>';
+  const fmtMoney = v => {
+    const n = parseFloat(v);
+    return isNaN(n) ? '—' : '¥' + n.toFixed(2);
+  };
+  // 当前/下一节：只有用户填了节次开始时间才判断；无结束边界不宣称进行中
+  function courseNowState(list) {
+    const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    if (!times.length || !list.length) return { current: -1, next: -1, timed: false };
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const startMin = sec => {
+      const t = times[sec - 1];
+      if (!t) return null;
+      const parts = t.split(':').map(Number);
+      return parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1]) ? parts[0] * 60 + parts[1] : null;
+    };
+    let current = -1, next = -1;
+    list.forEach((x, i) => {
+      const st = startMin(x.section);
+      if (st === null) return;
+      const boundary = startMin(x.endSection + 1);
+      if (nowMin >= st && boundary !== null && nowMin < boundary) current = i;
+      if (next < 0 && st > nowMin) next = i;
+    });
+    return { current, next, timed: true };
+  }
+  function tlCourseHtml(x, state, idx, colorIdx) {
+    const ci = (colorIdx === undefined || colorIdx === null ? (idx || 0) : colorIdx) % 3 + 1;
+    const cls = ' c' + ci + (state === 'now' ? ' now' : state === 'past' ? ' past' : '');
+    const range = x.section + (x.endSection > x.section ? '–' + x.endSection : '');
+    const clock = sectionTime(x.section);
+    const left = '<div class="tl-time"><b>' + range + '</b><span>节</span>' +
+      (clock ? '<span class="tl-clock">' + esc(clock) + '</span>' : '') + '</div>';
+    const inner = '<div class="tl-main"><div class="tl-name">' + esc(x.name) +
+      (state === 'now' ? ' <span class="badge ok">进行中</span>' : '') +
+      (x.weeks ? '' : ' <span class="warn">周次未识别</span>') + '</div>' +
+      (x.detail && x.detail.length
+        ? '<div class="tl-detail">' + x.detail.map(esc).join(' · ') + '</div>' : '') + '</div>' +
+      '<div class="tl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>';
+    const card = idx === undefined || idx === null
+      ? '<div class="tl-card' + cls + '">' + inner + '</div>'
+      : '<button class="tl-card course-card' + cls + '" data-idx="' + idx + '">' + inner + '</button>';
+    return '<div class="tl-row">' + left + card + '</div>';
   }
 
   // ---------- 水电：缓存 / 状态 / 历史 / 异常 ----------
@@ -729,34 +1068,48 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('water-login').style.display = 'none';
     $('water-result').style.display = 'block';
     const low = settings.lowThreshold;
+    const money = v => {
+      const n = parseFloat(v);
+      return isNaN(n) ? '—' : '¥' + n.toFixed(2);
+    };
     $('rooms').innerHTML = rooms.map(r => {
-      const w = parseFloat(r.walletBalance);
-      // 分表展示：电表/水表各自余额，不再把表余额汇总成一个数和钱包并排（易误读/重复计算）
-      const meterRows = (r.meters || []).map(mt => {
-        const label = mt.meterType === '1' ? '电表余额' : mt.meterType === '3' ? '水表余额' : '表计余额';
+      const total = totalOf([r]);
+      const sums = {};
+      (r.meters || []).forEach(mt => {
+        const label = mt.meterType === '1' ? '电表' : mt.meterType === '3' ? '水表' : '表计';
         const v = parseFloat(mt.meterBalance);
+        if (!sums[label]) sums[label] = { total: 0, seen: false };
+        if (!isNaN(v)) { sums[label].total += v; sums[label].seen = true; }
+      });
+      const meterRows = Object.keys(sums).map(label => {
+        const v = sums[label].seen ? sums[label].total : NaN;
         return `<div class="bal ${!isNaN(v) && v < low ? 'low' : ''}"><div class="k">${label}</div>
-          <div class="v">${esc(mt.meterBalance == null || mt.meterBalance === 'null' ? '—' : mt.meterBalance)} <small>元</small></div></div>`;
+          <div class="v">${money(v)}</div></div>` +
+          (!isNaN(v) && v < low ? `<div class="low-text">${label}余额偏低</div>` : '');
       }).join('');
+      const w = parseFloat(r.walletBalance);
       const walletRow = (r.payCustomerFlag === '1' || (!isNaN(w) && w !== 0))
-        ? `<div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">账户余额</div>
-            <div class="v">${esc(r.walletBalance == null || r.walletBalance === 'null' ? '—' : r.walletBalance)} <small>元</small></div></div>` : '';
+        ? `<div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">账户钱包</div>
+            <div class="v">${money(w)}</div></div>` : '';
+      const fallback = !meterRows && !walletRow
+        ? `<div class="bal"><div class="k">余额</div><div class="v">${money(r.meterBalance)}</div></div>` : '';
       return `<div class="room">
-        <div class="addr">${esc(r.houseAddr || '宿舍房间')}</div>
-        <div class="no">房号 ${esc(r.houseNo || '-')}</div>
-        <div class="balances">${walletRow}${meterRows ||
-          `<div class="bal"><div class="k">余额</div><div class="v">${esc(r.meterBalance || '-')} <small>元</small></div></div>`}
-        </div></div>`;
+        <div class="addr">账户余额${r.houseAddr ? ' · ' + esc(r.houseAddr) : ''}${r.houseNo ? ' · 房号 ' + esc(r.houseNo) : ''}</div>
+        <div class="money-big">${money(total)}</div>
+        <div class="balances">${walletRow}${meterRows}${fallback}</div></div>`;
     }).join('');
     const rawMeta = store.get('cache_water', null);
     const cache = cacheVisible(rawMeta, sdSess.owner) ? rawMeta : null;
     const st = waterStatus();
     let meta = '';
-    if (cache) meta += (fromCache ? '<span class="stale">缓存数据</span> · ' : '') +
+    if (cache) meta += (fromCache
+      ? '<span class="badge">' + (Date.now() - cache.updatedAt > 86400000 ? '已过期' : '缓存') + '</span> ' : '') +
       '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：智慧水电';
     if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
     else if (st && st.ok) meta += '<br><span class="ok">刷新成功</span>';
     $('water-meta').innerHTML = meta;
+    const sub = $('water-subtitle');
+    if (sub) sub.textContent = cache ? '更新于 ' + fmtTime(cache.updatedAt) : '智慧水电';
     renderHistory();
     renderHome();
   }
@@ -775,12 +1128,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
     const days = Object.entries(byDay).slice(-14);
     const max = Math.max(...days.map(d => d[1]), 0.01);
-    $('history-chart').innerHTML = days.length ? '<div class="hint" style="margin-bottom:6px">近 ' +
-      days.length + ' 天每日消耗（元）</div>' + days.map(([k, v]) =>
-      `<div class="hrow"><span style="width:44px">${k}</span>` +
-      `<span style="flex:1;background:#eef2f0;border-radius:4px;height:12px;position:relative">` +
-      `<span style="position:absolute;left:0;top:0;bottom:0;width:${Math.max(3, v/max*100)}%;background:#0a7d5c;border-radius:4px"></span></span>` +
-      `<span style="width:56px;text-align:right">${v.toFixed(2)}</span></div>`).join('') : '';
+    const nowD = new Date();
+    const todayKey = (nowD.getMonth()+1) + '/' + nowD.getDate();
+    $('history-chart').innerHTML = days.length
+      ? '<div class="hint">近 ' + days.length + ' 天用量（每日消耗，元）</div>' +
+        '<div class="chart">' + days.map(([k, v]) =>
+          `<div class="bar${k === todayKey ? ' today' : ''}" title="${k} ${v.toFixed(2)} 元" style="height:${Math.max(4, Math.round(v / max * 100))}%"></div>`).join('') + '</div>' +
+        `<div class="chart-labels"><span>${days[0][0]}</span><span>${days[days.length-1][0]}</span></div>`
+      : '';
     $('history').innerHTML = hist.slice(-7).reverse().map((h, i, arr) => {
       const prev = arr[i+1];
       let delta = '';
@@ -789,7 +1144,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (Math.abs(d) >= 0.01)
           delta = ` <span class="${d < 0 ? 'delta-down' : 'delta-up'}">${d > 0 ? '+' : ''}${d.toFixed(2)}</span>`;
       }
-      return `<div class="hrow"><span>${fmtTime(h.t)}</span><span>${h.total.toFixed(2)} 元${delta}</span></div>`;
+      return `<div class="hrow"><span>${fmtTime(h.t)}</span><span>¥${h.total.toFixed(2)}${delta}</span></div>`;
     }).join('');
   }
 
@@ -857,10 +1212,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (!btn.dataset.orig) btn.dataset.orig = btn.textContent;
       btn.disabled = true;
       btn.classList.add('loading');
+      btn.classList.add('btn-busy');
       btn.textContent = label || '刷新中…';
     } else {
       btn.disabled = false;
       btn.classList.remove('loading');
+      btn.classList.remove('btn-busy');
       if (btn.dataset.orig) btn.textContent = btn.dataset.orig;
     }
   }
@@ -881,7 +1238,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const btn = $('sd-login-btn');
     if (!btn) return;
     btn.disabled = false;
-    if (btn.classList) btn.classList.remove('loading');
+    if (btn.classList) { btn.classList.remove('loading'); btn.classList.remove('btn-busy'); }
     btn.textContent = '登录并查余额';
   }
   function sdLoginOpActive() {
@@ -1073,7 +1430,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     showError($('sd-error'), '');
     if (!user || !pass) { showError($('sd-error'), '账号和密码都要填'); return; }
     const btn = $('sd-login-btn');
-    btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
+    btn.disabled = true; btn.classList.add('loading'); btn.classList.add('btn-busy'); btn.textContent = '登录中…';
     // 开始切换账号：旧账号结果立即隐藏（数据保留），验证失败不回显旧缓存冒充新账号
     const switching = !!(sdSess.owner && user !== sdSess.owner);
     if (switching) { $('water-result').style.display = 'none'; clearSdBanners(); }
@@ -1235,78 +1592,205 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 今日概览 + 提醒中心 ----------
   function renderHome() {
+    const now = new Date();
+    const today = (now.getDay() + 6) % 7 + 1;
+    const dayNames = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+    $('home-title').textContent = dayNames[today];
+    $('home-subtitle').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日 · 第 ' +
+      currentWeek() + ' 周';
+    const hm = now.toTimeString().slice(0,5);
+    const reminders = [];
+
+    // ---- 课程时间线（概览第一层级） ----
+    const kb = jwCache('kb');
+    const courseTitle = $('home-course-title'), courseMeta = $('home-course-meta');
+    let nowLine = '现在 ' + hm;
+    if (kb && kb.data.courses.length) {
+      const list = mergeSections(kb.data.courses
+        .filter(x => x.day === today && courseInWeek(x, currentWeek()))
+        .sort((a,b) => a.section - b.section));
+      const st = courseNowState(list);
+      if (!list.length) {
+        nowLine += ' · 今天没课';
+        if (courseTitle) courseTitle.textContent = '今天没课';
+        if (courseMeta) courseMeta.textContent = '更新于 ' + fmtTime(kb.updatedAt) +
+          (kb.quality !== 'fresh' ? '（缓存）' : '');
+        $('home-next-course').innerHTML =
+          '<div class="state"><div class="state-t">今天没课</div>' +
+          '<div class="state-d">课表更新于 ' + fmtTime(kb.updatedAt) +
+          (kb.quality !== 'fresh' ? '（缓存）' : '') + '，去课表页看本周安排。</div>' +
+          '<button class="btn btn-secondary" data-goto="course">看课表</button></div>';
+      } else {
+        if (st.current >= 0) {
+          const x = list[st.current];
+          nowLine += ' · 第' + x.section + (x.endSection > x.section ? '-' + x.endSection : '') + '节进行中';
+        } else if (st.next >= 0) {
+          nowLine += ' · 下一节 ' + sectionTime(list[st.next].section) + ' ' + list[st.next].name;
+        } else if (st.timed) {
+          nowLine += ' · 今日课程已结束';
+        } else {
+          nowLine += ' · 今天共 ' + list.length + ' 节';
+        }
+        if (courseTitle) courseTitle.textContent = '今天 ' + list.length + ' 门课';
+        if (courseMeta) courseMeta.textContent = '更新于 ' + fmtTime(kb.updatedAt) +
+          (kb.quality !== 'fresh' ? '（缓存）' : '');
+        $('home-next-course').innerHTML = list.map((x, i) =>
+          tlCourseHtml(x, i === st.current ? 'now'
+            : (st.timed && st.next >= 0 && i < st.next) || (st.timed && st.next < 0 && st.current < 0) ? 'past' : '',
+            undefined, i)
+        ).join('');
+      }
+    } else {
+      nowLine += ' · 尚未登录教务';
+      if (courseTitle) courseTitle.textContent = '今天的课';
+      if (courseMeta) courseMeta.textContent = '未登录教务';
+      $('home-next-course').innerHTML =
+        '<div class="state"><div class="state-t">尚未登录教务系统</div>' +
+        '<div class="state-d">去课表页登录后，这里按时间线显示今日课程。</div>' +
+        '<button class="btn btn-primary" data-goto="course">去登录</button></div>';
+    }
+    $('home-now').textContent = nowLine;
+
+    // ---- 水电双卡（低余额时上移到考试之前） ----
     const rawHome = store.get('cache_water', null);
     const cache = (!sdDisplayBlocked && cacheVisible(rawHome, sdSess.owner)) ? rawHome : null;
-    const st = waterStatus();
-    const reminders = [];
+    const wst = waterStatus();
+    let waterHtml = '', waterLow = false;
     if (cache) {
       const total = totalOf(cache.rooms);
-      $('home-water').textContent = total.toFixed(2) + ' 元';
-      $('home-water-meta').innerHTML =
-        '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：智慧水电' +
-        (st && !st.ok ? '<br><span class="fail">上次刷新失败，显示缓存</span>' : '');
-      if (total < settings.lowThreshold)
-        reminders.push({ bad:false, t:'水电余额偏低',
-          d:`当前 ${total.toFixed(2)} 元，低于 ${settings.lowThreshold} 元阈值，记得充值` });
-      if (Date.now() - cache.updatedAt > 86400000)
-        reminders.push({ bad:false, t:'水电数据已过期',
-          d:'上次更新 ' + fmtTime(cache.updatedAt) + '，下拉刷新或等自动同步' });
-    } else {
-      $('home-water').textContent = '—';
-      $('home-water-meta').textContent = '尚未登录智慧水电';
-    }
-    if (st && !st.ok && /登录|会话|密码|账号/.test(st.msg))
-      reminders.push({ bad:true, t:'智慧水电登录失效', d: st.msg + '，去水电页重新登录' });
-    // 教务：今日课程 + 最近考试
-    const kb = jwCache('kb');
-    if (kb && kb.data.courses.length) {
-      const today = (new Date().getDay() + 6) % 7 + 1;
-      const list = kb.data.courses.filter(x => x.day === today && courseInWeek(x, currentWeek()))
-        .sort((a,b) => a.section - b.section);
-      if (!list.length) {
-        $('home-next-course').textContent = '今天没课。课表更新于 ' + fmtTime(kb.updatedAt) + '。';
+      const sums = {};
+      cache.rooms.forEach(r => (r.meters || []).forEach(mt => {
+        const label = mt.meterType === '1' ? '电费余额' : mt.meterType === '3' ? '水费余额' : '表计余额';
+        const v = parseFloat(mt.meterBalance);
+        if (!sums[label]) sums[label] = 0;
+        if (!isNaN(v)) sums[label] += v;
+      }));
+      const labels = Object.keys(sums);
+      waterLow = total < settings.lowThreshold || labels.some(k => sums[k] < settings.lowThreshold);
+      const stale = Date.now() - cache.updatedAt > 86400000;
+      const meta = (stale || (wst && !wst.ok))
+        ? '<div class="meta" id="home-water-meta">' +
+          (stale ? uiBadge('已过期') + ' ' : '') + '更新于 ' + fmtTime(cache.updatedAt) +
+          (wst && !wst.ok ? '<br><span class="fail">上次刷新失败，显示缓存</span>' : '') + '</div>'
+        : '<div class="meta" id="home-water-meta"></div>';
+      if (labels.length >= 2) {
+        waterHtml = '<div class="duo" id="home-water">' + labels.slice(0, 2).map(k =>
+          '<div class="card"><div class="k">' + esc(k) + '</div><div class="v">' + fmtMoney(sums[k]) + '</div>' +
+          (sums[k] < settings.lowThreshold
+            ? '<div class="low-text">偏低</div>'
+            : '<div class="meta">更新于 ' + fmtTime(cache.updatedAt) + '</div>') + '</div>').join('') +
+          '</div>' + meta;
       } else {
-        const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
-        let next = null;
-        if (times.length) {
-          const now = new Date();
-          const nowMin = now.getHours() * 60 + now.getMinutes();
-          next = list.find(x => {
-            const t = times[x.section - 1];
-            if (!t) return false;
-            const [h, m] = t.split(':').map(Number);
-            return h * 60 + m > nowMin;
-          });
-        }
-        if (times.length && !next) {
-          $('home-next-course').textContent = '今日课程已结束。课表更新于 ' + fmtTime(kb.updatedAt) + '。';
-        } else {
-        const show = next || list[0];
-        $('home-next-course').innerHTML =
-          (next ? '下一节 ' : '今天共 ' + list.length + ' 节，第一节 ') +
-          '<b>' + esc(show.name) + '</b> · 第' + show.section + '节' +
-          (sectionTime(show.section) ? ' ' + esc(sectionTime(show.section)) : '') +
-          (show.detail.length ? '<br>' + show.detail.map(esc).join(' · ') : '') +
-          '<br>课表更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : '');
-        }
+        waterHtml = '<button class="card card-link" id="home-water" data-goto="water">' +
+          '<div class="row"><span>水电余额</span><span class="exam-days">' + fmtMoney(total) + '</span></div>' +
+          (waterLow ? '<div class="low-text">余额偏低，记得充值</div>' : '') + meta + '</button>';
       }
+    } else {
+      waterHtml = '<div class="state" id="home-water"><div class="state-t">水电未登录</div>' +
+        '<div class="state-d">登录智慧水电后这里显示电费/水费余额。</div>' +
+        '<button class="btn btn-primary" data-goto="water">去登录</button></div>';
+      const wsub = $('water-subtitle');
+      if (wsub) wsub.textContent = '未登录智慧水电';
     }
+    if (wst && !wst.ok && /登录|会话|密码|账号/.test(wst.msg))
+      reminders.push({ bad:true, t:'智慧水电登录失效', d: wst.msg + '，去水电页重新登录' });
+
+    // ---- 考试卡 ----
     const ne = nextExam();
+    let examHtml = '';
     if (ne && ne.row) {
       const r = ne.row;
-      reminders.push({ bad:false,
-        t: '最近考试' + (ne.days === 0 ? '：就是今天' : '：还有 ' + ne.days + ' 天'),
-        d: (r['课程'] || '考试') + ' · ' + (ne.date.getMonth()+1) + '月' + ne.date.getDate() + '日' +
-          (r['场次'] ? ' ' + r['场次'] : '') +
-          (r['考场'] ? ' · ' + r['考场'] : '') +
-          (r['考场座位号'] ? ' · 座位 ' + r['考场座位号'] : '') +
-          (ne.sameDay > 1 ? '（当天共 ' + ne.sameDay + ' 场）' : '') +
-          ' · 共 ' + ne.total + ' 场，更新于 ' + fmtTime(ne.updatedAt) +
-          (ne.quality !== 'fresh' ? '（缓存）' : '') });
+      examHtml = '<button class="card card-link" data-goto="course" data-jw-tab="exam">' +
+        '<div class="row"><span><b>考试</b></span><span class="exam-days">' +
+        (ne.days === 0 ? '就是今天' : '还有 ' + ne.days + ' 天') + '</span></div>' +
+        '<div class="meta">' + esc(r['课程'] || '考试') + ' · ' +
+        (ne.date.getMonth()+1) + '月' + ne.date.getDate() + '日' +
+        (r['场次'] ? ' ' + esc(r['场次']) : '') +
+        (r['考场'] ? ' · ' + esc(r['考场']) : '') +
+        (r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : '') +
+        (ne.sameDay > 1 ? '（当天共 ' + ne.sameDay + ' 场）' : '') +
+        '<br>共 ' + ne.total + ' 场 · 更新于 ' + fmtTime(ne.updatedAt) +
+        (ne.quality !== 'fresh' ? ' ' + uiBadge('缓存') : '') + '</div></button>';
     } else if (ne && ne.unknown) {
-      reminders.push({ bad:false, t:'考试安排已发布',
-        d:'共 ' + ne.total + ' 场，日期暂无法识别，去课表页的考试栏核对' });
+      examHtml = '<button class="card card-link" data-goto="course" data-jw-tab="exam">' +
+        '<div class="row"><span><b>考试</b></span>' + uiBadge('日期无法识别', 'muted') + '</div>' +
+        '<div class="meta">共 ' + ne.total + ' 场，日期暂无法识别，不计算倒计时，去考试栏核对原文。</div></button>';
+    } else if (kb) {
+      examHtml = '<div class="state"><div class="state-t">暂无考试安排</div>' +
+        '<div class="state-d">期末排考后刷新课表页的考试栏会自动出现。</div></div>';
     }
+
+    // 乐校通只在查询/设置出现，仪表盘不显示其状态（雾蓝设计定稿）
+    const lxtCache = lxtLoggedInKnown ? store.get('cache_lxt_balance', null) : null;
+    $('home-cards').innerHTML = waterLow
+      ? waterHtml + examHtml
+      : examHtml + waterHtml;
+    // 账号状态卡（仪表盘：教务/水电/一网通办，不含乐校通）+ 查询实时值
+    // 状态口径：能区分已登录/已过期/未登录/未确认就区分；已登录只报「上次刷新成功」时间，不假装实时在线
+    const jst0 = store.get('status_jw', null);
+    const jwExpired = !!(jst0 && !jst0.ok && /登录|验证码/.test(jst0.msg));
+    const sdExpired = !!(wst && !wst.ok && wst.kind === 'auth');
+    const rawConduct = store.get('cache_conduct', null);
+    const conductCache = (!ywtbDisplayBlocked && cacheVisible(rawConduct, ywtbSess.owner)) ? rawConduct : null;
+    const acctRow = (name, kind, sub, goto, goLabel) =>
+      '<div class="acct-row ' + kind + '"><div class="acct-main">' +
+      '<div class="acct-name">' + name + '</div><div class="acct-sub">' + esc(sub) + '</div></div>' +
+      (kind === 'ok' ? '<div class="acct-state">✓ 已登录</div>'
+        : '<button class="acct-go" data-goto="' + goto + '">' + goLabel + '</button>') + '</div>';
+    const acct = [];
+    if (kb && jwExpired) acct.push(acctRow('教务', 'bad', '已过期 · 上次刷新成功 ' + fmtTime(kb.updatedAt), 'course', '去登录'));
+    else if (kb) acct.push(acctRow('教务', 'ok', '上次刷新成功 ' + fmtTime(kb.updatedAt)));
+    else if (typeof jwOwner !== 'undefined' && jwOwner) acct.push(acctRow('教务', 'unknown', '未确认 · 课表未同步', 'course', '去查看'));
+    else acct.push(acctRow('教务', 'bad', '未登录', 'course', '去登录'));
+    if (cache && sdExpired) acct.push(acctRow('水电', 'bad', '已过期 · 上次刷新成功 ' + fmtTime(cache.updatedAt), 'water', '去登录'));
+    else if (cache) acct.push(acctRow('水电', 'ok', '上次刷新成功 ' + fmtTime(cache.updatedAt)));
+    else if (sdSess.owner) acct.push(acctRow('水电', 'unknown', '未确认 · 余额未同步', 'water', '去查看'));
+    else acct.push(acctRow('水电', 'bad', '未登录', 'water', '去登录'));
+    if (conductCache) acct.push(acctRow('一网通办', 'ok', '上次刷新成功 ' + fmtTime(conductCache.updatedAt)));
+    else if (ywtbSess.owner) acct.push(acctRow('一网通办', 'ok', '尚未查询操行分'));
+    else acct.push(acctRow('一网通办', 'bad', '未登录', 'conduct', '去登录'));
+    const needCount = acct.filter(h => !h.includes('acct-row ok')).length;
+    const hs = $('home-status');
+    if (hs) hs.innerHTML = '<div class="acct-card"><div class="acct-head"><h2>账号状态</h2>' +
+      (needCount ? '<span class="acct-need">' + needCount + ' 个需要处理</span>'
+        : '<span class="acct-ok">全部已登录</span>') + '</div>' + acct.join('') + '</div>';
+    // 查询页实时值（没有显示 —）
+    const setRow = (valId, descId, val, desc) => {
+      const v = $(valId); if (v) v.textContent = val;
+      const d = $(descId); if (d) d.textContent = desc;
+    };
+    if (cache) setRow('campus-water', 'campus-water-desc', fmtMoney(totalOf(cache.rooms)),
+      '账户余额 · 更新于 ' + fmtTime(cache.updatedAt) +
+      (Date.now() - cache.updatedAt > 86400000 ? ' · 已过期' : ''));
+    else setRow('campus-water', 'campus-water-desc', '—', '未登录 · 点此登录');
+    const gradesCache = jwCache('grades');
+    if (ne && ne.row) setRow('campus-exam', 'campus-exam-desc',
+      ne.days === 0 ? '就是今天' : '还有 ' + ne.days + ' 天',
+      '下一场 ' + (ne.row['课程'] || '考试') + ' · ' +
+      (ne.date.getMonth()+1) + '月' + ne.date.getDate() + '日 · 共 ' + ne.total + ' 场');
+    else if (ne && ne.unknown) setRow('campus-exam', 'campus-exam-desc', '—',
+      '共 ' + ne.total + ' 场 · 日期无法识别');
+    else if (gradesCache && gradesCache.data.rows.length) setRow('campus-exam', 'campus-exam-desc', '—',
+      '暂无下一场 · 成绩 ' + gradesCache.data.rows.length + ' 条');
+    else setRow('campus-exam', 'campus-exam-desc', '—', '考试安排 · 成绩');
+    const conductScore = conductCache && conductCache.records && conductCache.records[0]
+      ? conductCache.records[0].score : null;
+    if (conductCache) setRow('campus-conduct', 'campus-conduct-desc',
+      conductScore !== undefined && conductScore !== null && conductScore !== '' ? String(conductScore) : '—',
+      '一网通办已登录 · 更新于 ' + fmtTime(conductCache.updatedAt));
+    else if (ywtbSess.owner) setRow('campus-conduct', 'campus-conduct-desc', '—', '一网通办已登录 · 尚未查询');
+    else setRow('campus-conduct', 'campus-conduct-desc', '—', '一网通办未登录 · 点此登录');
+    if (lxtCache && lxtCache.balance) setRow('campus-lxt', 'campus-lxt-desc',
+      '¥' + (lxtCache.balance.moneyCents / 100).toFixed(2),
+      (Date.now() - lxtCache.updatedAt >= 86400000 ? '缓存 · ' : '') +
+      '更新于 ' + fmtTime(lxtCache.updatedAt) + ' · 个人余额');
+    else if (lxtLoggedInKnown === false) setRow('campus-lxt', 'campus-lxt-desc', '—', '未登录 · 验证码登录');
+    else if (lxtLoggedInKnown) setRow('campus-lxt', 'campus-lxt-desc', '—', '已登录 · 尚未查询');
+    else setRow('campus-lxt', 'campus-lxt-desc', '—', '状态未确认 · 个人余额');
+    if (kb) setRow('campus-kb', 'campus-kb-desc', kb.data.courses.length + ' 节',
+      '全部课表 · 更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : ''));
+    else setRow('campus-kb', 'campus-kb-desc', '—', '未登录教务 · 点此登录');
+
     const jst = store.get('status_jw', null);
     if (jst && !jst.ok && /登录|验证码/.test(jst.msg))
       reminders.push({ bad:true, t:'教务登录失效', d: jst.msg });
@@ -1316,6 +1800,40 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   // ---------- 设置页 ----------
+  function renderSettingsStatus() {
+    const kb = jwCache('kb');
+    const jwEl = $('set-src-jw');
+    const jst = store.get('status_jw', null);
+    if (jwEl) jwEl.textContent = kb
+      ? (jst && !jst.ok && /登录|验证码/.test(jst.msg)
+          ? '已过期 · 上次刷新成功 ' + fmtTime(kb.updatedAt)
+          : '已登录 · ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : ''))
+      : (typeof jwOwner !== 'undefined' && jwOwner ? '未确认' : '未登录');
+    const rawW = store.get('cache_water', null);
+    const w = (!sdDisplayBlocked && cacheVisible(rawW, sdSess.owner)) ? rawW : null;
+    const wEl = $('set-src-water');
+    const wst = waterStatus();
+    if (wEl) wEl.textContent = w
+      ? (wst && !wst.ok && wst.kind === 'auth'
+          ? '已过期 · 上次刷新成功 ' + fmtTime(w.updatedAt)
+          : '已登录 · ' + fmtTime(w.updatedAt))
+      : (sdSess.owner ? '未确认' : '未登录');
+    const rawC = store.get('cache_conduct', null);
+    const conductC = (!ywtbDisplayBlocked && cacheVisible(rawC, ywtbSess.owner)) ? rawC : null;
+    const ywtbEl = $('set-src-ywtb');
+    if (ywtbEl) ywtbEl.textContent = conductC ? '已登录 · ' + fmtTime(conductC.updatedAt)
+      : (ywtbSess.owner ? '已登录 · 尚未查询' : '未登录');
+    const lxtC = lxtLoggedInKnown ? store.get('cache_lxt_balance', null) : null;
+    const lxtBal = $('set-lxt-balance');
+    if (lxtBal) lxtBal.textContent = lxtC && lxtC.balance
+      ? '¥' + (lxtC.balance.moneyCents / 100).toFixed(2) + ' · ' + fmtTime(lxtC.updatedAt)
+      : '';
+    const lxtEl = $('set-src-lxt');
+    if (lxtEl) lxtEl.textContent = lxtC
+      ? (Date.now() - lxtC.updatedAt >= 86400000 ? '缓存 · ' : '已登录 · ') + fmtTime(lxtC.updatedAt)
+      : (lxtLoggedInKnown ? '已登录 · 尚未查询'
+        : (lxtLoggedInKnown === false ? '未登录' : '未确认'));
+  }
   function bindSettings(state) {
     $('set-auto-refresh').checked = settings.autoRefresh;
     $('set-notify-low').checked = settings.notifyLow;
@@ -1329,7 +1847,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
-    $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用校园查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
+    $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
     const on = (id, key, parse) => $(id).addEventListener('change', e => {
       settings[key] = parse ? parse(e.target.value) : e.target.checked;
       saveSettings(); renderHome();
@@ -1818,6 +2336,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       (c.semester ? ' · ' + esc(c.semester) : '');
     if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
     $('jw-meta').innerHTML = meta;
+    const sub = $('jw-subtitle');
+    if (sub) sub.textContent = c
+      ? JW_LABEL[kind] + ' · 更新于 ' + fmtTime(c.updatedAt) + ' · ' +
+        (kind === 'kb' ? c.data.courses.length + ' 节课' : c.data.rows.length + ' 条')
+      : JW_LABEL[kind] + ' · 未同步';
     renderSyncPanel();
   }
 
@@ -1835,13 +2358,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const c = jwCache(kind);
       const count = c ? (kind === 'kb' ? c.data.courses.length + ' 节课' : c.data.rows.length + ' 条') : '未同步';
       const info = c
-        ? (c.quality === 'fresh' ? '<span class="ok">最新</span>' : '<span class="stale">缓存</span>') +
-          ' · ' + count + ' · ' + fmtTime(c.updatedAt)
-        : '未同步';
+        ? (c.quality === 'fresh' ? '<span class="badge ok">最新</span>' : '<span class="badge">缓存</span>') +
+          ' ' + count + ' · ' + fmtTime(c.updatedAt)
+        : '<span class="badge muted">未同步</span>';
       return `<div class="sync-row">
         <div class="sync-name">${JW_LABEL[kind]}</div>
         <div class="sync-info">${info}</div>
-        <button class="sync-btn" id="jw-sync-${kind}" ${jwSyncing[kind] ? 'disabled' : ''}>${jwSyncing[kind] ? '同步中…' : '刷新'}</button>
+        <button class="sync-btn${jwSyncing[kind] ? ' loading btn-busy' : ''}" id="jw-sync-${kind}" ${jwSyncing[kind] ? 'disabled' : ''}>${jwSyncing[kind] ? '同步中…' : '刷新'}</button>
       </div>`;
     }).join('');
     ['kb','exam','grades'].forEach(kind => {
@@ -2055,7 +2578,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const c = jwCache('kb');
     const body = $('jw-body');
     if (!c || !c.data.courses.length) {
-      body.innerHTML = '<div class="empty">还没有课表数据，点下面「刷新教务数据」同步。</div>';
+      body.innerHTML = '<div class="state"><div class="state-t">还没有课表数据</div>' +
+        '<div class="state-d">点下面「刷新课表」同步，同步后按周、按天显示。</div></div>';
     } else {
       if (kbWeek === null) kbWeek = currentWeek();
       const today = (new Date().getDay() + 6) % 7 + 1;
@@ -2064,13 +2588,18 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const fmtD = d => (d.getMonth()+1) + '月' + d.getDate() + '日';
       const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
       const weekCourses = c.data.courses.filter(x => courseInWeek(x, kbWeek));
-      const bar = `<div class="week-bar">
-        <button class="ghost" id="kb-prev">‹ 上周</button>
-        <div class="week-title" id="kb-week-title">第 ${kbWeek} 周${kbWeek === currentWeek() ? ' <span class="today">本周</span>'
+      const segIdx = kbWeek === currentWeek() ? 0 : kbWeek === currentWeek() + 1 ? 1 : -1;
+      const bar = `<div class="seg" id="kb-week-seg" style="--seg-n:2;--seg-i:${Math.max(segIdx, 0)}">
+          <button data-week-seg="this" class="${segIdx === 0 ? 'active' : ''}">本周</button>
+          <button data-week-seg="next" class="${segIdx === 1 ? 'active' : ''}">下一周</button>
+        </div>
+        <div class="week-bar">
+        <button class="btn btn-secondary ghost" id="kb-prev">‹ 上周</button>
+        <button class="week-title" id="kb-week-title">第 ${kbWeek} 周${kbWeek === currentWeek() ? ' <span class="today">本周</span>'
           : kbWeek < currentWeek() ? ' <span class="week-past">往期</span>' : ' <span class="week-past">下周起</span>'}
-          <div class="week-range">${fmtD(monday)} – ${fmtD(sunday)} · 共 ${weekCourses.length} 节</div></div>
-        <button class="ghost" id="kb-next">下周 ›</button></div>
-        ${kbWeek !== currentWeek() ? '<div class="actions"><button class="ghost" id="kb-this">回到本周</button></div>' : ''}`;
+          <div class="week-range">${fmtD(monday)} – ${fmtD(sunday)} · 共 ${weekCourses.length} 节 · 点选周</div></button>
+        <button class="btn btn-secondary ghost" id="kb-next">下周 ›</button></div>
+        ${kbWeek !== currentWeek() ? '<div class="actions"><button class="btn btn-secondary ghost" id="kb-this">回到本周</button></div>' : ''}`;
       // 分天看：一次只显示一天，不和整周/下周混在一起
       if (kbDay === null) kbDay = today;
       const dayBar = '<div class="day-bar">' + [1,2,3,4,5,6,7].map(day => {
@@ -2078,8 +2607,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         const count = weekCourses.filter(x => x.day === day).length;
         const isToday = kbWeek === currentWeek() && day === today;
         return `<button class="day-chip ${day === kbDay ? 'active' : ''}" data-day="${day}">
-          <span class="dc-name">${names[day].slice(1)}${isToday ? '·今' : ''}</span>
-          <span class="dc-date">${date.getDate()}</span>
+          <span class="dc-name">${names[day].slice(2)}${isToday ? '·今' : ''}</span>
+          <span class="dc-date">${date.getDate()}日</span>
           <span class="dc-count">${count ? count + '节' : '—'}</span></button>`;
       }).join('') + '</div>';
       const list = weekCourses.filter(x => x.day === kbDay)
@@ -2087,21 +2616,29 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const selDate = new Date(monday); selDate.setDate(selDate.getDate() + kbDay - 1);
       const merged = mergeSections(list);
       window._kbMerged = merged;
+      const isTodayView = kbWeek === currentWeek() && kbDay === today;
+      const st = isTodayView ? courseNowState(merged) : { current: -1, next: -1, timed: false };
       const dayBody = `<div class="day-title">第 ${kbWeek} 周 · ${names[kbDay]} <span class="day-date">${fmtD(selDate)}</span></div>` +
-        (merged.length ? merged.map((x, i) => `<div class="course" data-idx="${i}">
-          <div class="sec"><div class="n">${x.section}${x.endSection > x.section ? '-' + x.endSection : ''}</div><div class="t">${esc(sectionTime(x.section) || '节')}</div></div>
-          <div><div class="name">${esc(x.name)}${x.weeks ? '' : ' <span class="warn">周次未识别</span>'}</div>
-          ${x.detail.length ? `<div class="detail">${x.detail.map(esc).join('<br>')}</div>` : ''}</div>
-        </div>`).join('') : '<div class="empty">这天没课</div>') +
+        (merged.length ? '<div class="timeline">' + merged.map((x, i) =>
+          tlCourseHtml(x, i === st.current ? 'now' : '', i)
+        ).join('') + '</div>' : '<div class="state"><div class="state-t">这天没课</div>' +
+          '<div class="state-d">换一天看看，或点「下一周」看下周安排。</div></div>') +
         '<div id="week-picker"></div>';
       body.innerHTML = bar + dayBar + dayBody;
+      body.querySelectorAll('[data-week-seg]').forEach(btn =>
+        btn.addEventListener('click', () => {
+          kbWeek = btn.dataset.weekSeg === 'next'
+            ? Math.min(totalWeeks(), currentWeek() + 1) : currentWeek();
+          if (btn.dataset.weekSeg === 'this') kbDay = today;
+          renderKb();
+        }));
       $('kb-prev').addEventListener('click', () => { kbWeek = Math.max(1, kbWeek - 1); renderKb(); });
       $('kb-next').addEventListener('click', () => { kbWeek = Math.min(totalWeeks(), kbWeek + 1); renderKb(); });
       const thisBtn = $('kb-this');
       if (thisBtn) thisBtn.addEventListener('click', () => { kbWeek = currentWeek(); kbDay = today; renderKb(); });
       body.querySelectorAll('.day-chip').forEach(chip =>
         chip.addEventListener('click', () => { kbDay = +chip.dataset.day; renderKb(); }));
-      body.querySelectorAll('.course').forEach(card =>
+      body.querySelectorAll('.course-card').forEach(card =>
         card.addEventListener('click', () => showCourseDetail(window._kbMerged[+card.dataset.idx])));
       $('kb-week-title').addEventListener('click', () => {
         const picker = $('week-picker');
@@ -2119,33 +2656,49 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function renderExam() {
     const c = jwCache('exam');
     const body = $('jw-body');
-    if (!c || !c.data.rows.length) {
-      body.innerHTML = '<div class="empty">暂无考试安排。<br>期末排考后刷新这里会自动出现，安排有变化会提醒你。</div>';
+    if (!c) {
+      body.innerHTML = '<div class="state"><div class="state-t">考试尚未同步</div>' +
+        '<div class="state-d">点上面考试行的「刷新」单独同步，或全部刷新。</div></div>';
+    } else if (!c.data.rows.length) {
+      body.innerHTML = '<div class="state"><div class="state-t">暂无考试安排（0 条）</div>' +
+        '<div class="state-d">期末排考后刷新这里会自动出现，安排有变化会提醒你。</div></div>';
     } else {
-      body.innerHTML = c.data.rows.map(r => `<div class="course"><div>
-        <div class="name">${esc(r['课程'] || '考试')}</div>
-        <div class="detail">${esc([r['日期'] || r['考试日期'], r['场次'] || r['考试场次']].filter(Boolean).join(' '))}
-        ${r['考场'] ? '<br>考场 ' + esc(r['考场']) : ''}${r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : ''}
-        ${r['考试批次'] ? '<br>' + esc(r['考试批次']) : ''}</div></div></div>`).join('');
+      const todayD = new Date(); todayD.setHours(0,0,0,0);
+      body.innerHTML = c.data.rows.map(r => {
+        const d = parseExamDate(r['日期'] || r['考试日期']);
+        const days = d ? Math.round((d - todayD) / 86400000) : null;
+        const side = days === null ? '<span class="badge muted">日期无法识别</span>'
+          : days === 0 ? '就是今天' : days > 0 ? '还有 ' + days + ' 天' : '已结束';
+        return `<div class="course"><div style="flex:1;min-width:0">
+          <div class="name">${esc(r['课程'] || '考试')}</div>
+          <div class="detail">${esc([r['日期'] || r['考试日期'], r['场次'] || r['考试场次']].filter(Boolean).join(' '))}
+          ${r['考场'] ? '<br>考场 ' + esc(r['考场']) : ''}${r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : ''}
+          ${r['考试批次'] ? '<br>' + esc(r['考试批次']) : ''}</div></div>
+          <div class="side">${side}</div></div>`;
+      }).join('');
     }
     jwMeta('exam');
   }
   function renderGrades() {
     const c = jwCache('grades');
     const body = $('jw-body');
-    if (!c || !c.data.rows.length) {
-      body.innerHTML = '<div class="empty">暂无成绩。<br>出分后刷新会出现，新成绩会提醒你。绩点以系统为准，这里不自算。</div>';
+    if (!c) {
+      body.innerHTML = '<div class="state"><div class="state-t">成绩尚未同步</div>' +
+        '<div class="state-d">点上面成绩行的「刷新」单独同步，或全部刷新。</div></div>';
+    } else if (!c.data.rows.length) {
+      body.innerHTML = '<div class="state"><div class="state-t">还没有成绩（0 条）</div>' +
+        '<div class="state-d">教务系统暂未返回记录，出分后刷新会出现。绩点以系统为准，这里不自算。</div></div>';
     } else {
       body.innerHTML = c.data.rows.map(r => {
         const name = r['课程/环节'] || r['课程名称'] || '';
         const scoreKey = Object.keys(r).find(k =>
           k.includes('成绩') && !k.includes('描述') && !k.includes('分项'));
         const score = scoreKey ? r[scoreKey] : '';
-        return `<div class="course"><div style="flex:1">
+        return `<div class="course"><div style="flex:1;min-width:0">
           <div class="name">${esc(name)}</div>
           <div class="detail">${esc([r['学年学期'] || r['学期'], r['课程类别'], r['课程性质']].filter(Boolean).join(' · '))}
           ${(r['课程学分'] || r['学分']) ? ' · ' + esc(r['课程学分'] || r['学分']) + ' 学分' : ''}</div></div>
-          <div class="sec"><div class="n">${esc(score || '未出分')}</div></div></div>`;
+          <div class="side">${esc(score || '未出分')}</div></div>`;
       }).join('');
     }
     jwMeta('grades');
@@ -2155,10 +2708,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const rawAc = store.get('cache_academic', null);
     const c = (!(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked) && cacheVisible(rawAc, jwOwner)) ? rawAc : null;
     $('jw-body').innerHTML =
-      (c ? `<div class="card"><div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(c.text)}</div></div>`
-         : '<div class="empty">暂无学业进程数据，点下面刷新获取（毕业学分完成度）。</div>') +
-      '<div class="actions"><button class="ghost" id="btn-academic">刷新学业进程</button></div>';
+      (c ? `<div class="card"><div class="raw-text">${esc(c.text)}</div></div>`
+         : '<div class="state"><div class="state-t">暂无学业进程数据</div>' +
+           '<div class="state-d">点下面刷新获取（毕业学分完成度，原始文本展示）。</div></div>') +
+      '<div class="actions"><button class="btn btn-primary" id="btn-academic">刷新学业进程</button></div>';
     $('jw-meta').textContent = c ? '更新于 ' + fmtTime(c.updatedAt) + ' · 来源：教务系统' : '';
+    const sub = $('jw-subtitle');
+    if (sub) sub.textContent = c ? '学业进程 · 更新于 ' + fmtTime(c.updatedAt) : '学业进程 · 未同步';
     $('btn-academic').addEventListener('click', async () => {
       setBtnLoading('btn-academic', true, '获取中…');
       const cap = { owner: jwOwner, epoch: acctGen.jw, seq: ++reqSeq.academic };
@@ -2238,6 +2794,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!silent) {
       renderSyncPanel();
       kinds.forEach(k => setBtnLoading('jw-sync-' + k, true, '同步中…'));
+      if (kinds.includes('kb')) setBtnLoading('jw-refresh-kb', true, '正在刷新课表…');
       if (kinds.length > 1) setBtnLoading('jw-refresh', true, '全部同步中…');
     }
     for (const kind of kinds) {
@@ -2289,6 +2846,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
     kinds.forEach(k => { if (jwSyncing[k] === mySeq[k]) jwSyncing[k] = false; });
     setBtnLoading('jw-refresh', false);
+    setBtnLoading('jw-refresh-kb', false);
     renderSyncPanel();
     const activeKinds = kinds.filter(k => !stale(k));  // 已失效分区不写状态
     if (!activeKinds.length) { JW_RENDER[jwTab](); renderHome(); return; }
@@ -2315,6 +2873,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       jwTab = btn.dataset.jw;
       document.querySelectorAll('#jw-seg button').forEach(b =>
         b.classList.toggle('active', b === btn));
+      moveSegThumb($('jw-seg'));
       JW_RENDER[jwTab]();
     }));
   applyJwLoginHoldButtons();
@@ -2325,7 +2884,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     showError($('jw-error'), '');
     if (!user || !pass) { showError($('jw-error'), '学号和密码都要填'); return; }
     const btn = $('jw-login-btn');
-    btn.disabled = true; btn.classList.add('loading'); btn.textContent = '登录中…';
+    btn.disabled = true; btn.classList.add('loading'); btn.classList.add('btn-busy'); btn.textContent = '登录中…';
     try {
       await callNative('jwLogin', user, pass, $('jw-remember').checked);
       setJwOwner(user);  // 登录成功后才切换归属，失败不误清旧账号缓存
@@ -2362,7 +2921,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         showError($('jw-error'), '旧凭证清理未确认，当前原生状态无法确认，请点击下方『退出并清理旧凭证』重试清理后再登录');
       })(); }
     finally {
-      btn.classList.remove('loading'); btn.textContent = '登录并同步课表';
+      btn.classList.remove('loading'); btn.classList.remove('btn-busy'); btn.textContent = '登录并同步课表';
       btn.disabled = typeof jwLoginHold !== 'undefined' && jwLoginHold;
     }
   });
@@ -2412,6 +2971,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       })(); }
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
+  $('jw-refresh-kb').addEventListener('click', () => refreshJw(false, ['kb']));
+  const homeRefreshBtn = $('home-refresh-kb');
+  if (homeRefreshBtn && homeRefreshBtn.addEventListener)
+    homeRefreshBtn.addEventListener('click', async () => {
+      setBtnLoading('home-refresh-kb', true, '刷新中…');
+      try { await refreshJw(false, ['kb']); }
+      finally { setBtnLoading('home-refresh-kb', false); }
+    });
   $('jw-logout').addEventListener('click', async () => {
     if (jwRefreshBlocked) return;  // 防重复点退出
     // 先持久化退出意图再调原生：进程被杀/原生失败后重启，门控仍关闭
@@ -2749,10 +3316,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function renderLxtBalance(b, updatedAt) {
     const yuan = (b.moneyCents / 100).toFixed(2);
     $('lxt-body').innerHTML =
-      '<div style="font-size:28px;font-weight:600">' + yuan + ' 元</div>' +
+      '<div class="money-big">¥' + yuan + '</div>' +
       (b.statusFlag !== 0 && b.statusFlag !== 1 && b.statusFlag !== -1
         ? '<div class="hint">账户状态异常（statusFlag=' + b.statusFlag + '）</div>' : '');
-    $('lxt-meta').textContent = '更新于 ' + fmtTime(updatedAt) + ' · 来源：乐校通';
+    const ageDays = Math.floor((Date.now() - updatedAt) / 86400000);
+    $('lxt-meta').innerHTML = (ageDays >= 1 ? '<span class="badge">缓存</span> ' : '') +
+      '更新于 ' + fmtTime(updatedAt) + ' · 来源：乐校通';
+    renderHome();
   }
   async function lxtRefresh() {
     setBtnLoading('btn-lxt-refresh', true, '查询中…');
@@ -2765,6 +3335,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       showError($('lxt-error2'), e.message);
       // 服务端会话失效（-44）：清本地 token 并切回登录表单，状态与显示一致
       if (/Code=-44|身份失效/.test(e.message)) {
+        lxtLoggedInKnown = false;
         await callNative('lxtLogout').catch(() => {});
         $('lxt-result').style.display = 'none';
         $('lxt-login').style.display = 'block';
@@ -2794,6 +3365,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     setBtnLoading('btn-lxt-login', true, '登录中…');
     try {
       await callNative('lxtLogin', mobile, pass, code);
+      lxtLoggedInKnown = true;
       $('lxt-pass').value = ''; $('lxt-code').value = '';
       $('lxt-login').style.display = 'none';
       $('lxt-result').style.display = 'block';
@@ -2803,20 +3375,24 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('btn-lxt-refresh').addEventListener('click', lxtRefresh);
   $('btn-lxt-logout').addEventListener('click', async () => {
+    lxtLoggedInKnown = false;
     await callNative('lxtLogout');
     store.del('cache_lxt_balance'); store.del('cache_lxt_probe');
     $('lxt-result').style.display = 'none';
     $('lxt-login').style.display = 'block';
     $('lxt-mobile').value = ''; $('lxt-pass').value = ''; $('lxt-code').value = '';  // N2
     $('lxt-body').innerHTML = ''; $('lxt-meta').textContent = '';
+    renderHome();
   });
   callNative('lxtState').then(st => {
+    lxtLoggedInKnown = !!st.loggedIn;
     if (st.loggedIn) {
       $('lxt-login').style.display = 'none';
       $('lxt-result').style.display = 'block';
       const c = store.get('cache_lxt_balance', null);
       if (c) renderLxtBalance(c.balance, c.updatedAt);
     }
+    renderHome();
   }).catch(() => {});
 
   // ---------- 操行分 ----------
@@ -2824,26 +3400,39 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (ywtbDisplayBlocked) { hideYwtbDisplay(); return; }
     $('conduct-login').style.display = 'none';
     $('conduct-result').style.display = 'block';
+    if (!$('hygiene-body').innerHTML)
+      $('hygiene-body').innerHTML = '<div class="state"><div class="state-t">尚未查询</div>' +
+        '<div class="state-d">点下面按钮查询（用同一一网通办账号）</div></div>';
     if (!records.length) {
-      $('conduct-list').innerHTML = '<div class="empty">暂无操行分记录（接口返回为空，可能是本学期还没录入）。</div>';
+      $('conduct-list').innerHTML = '<div class="state"><div class="state-t">暂无操行分记录</div>' +
+        '<div class="state-d">接口返回为空，可能是本学期还没录入。</div></div>';
     } else {
-      $('conduct-list').innerHTML = records.map(r => {
+      $('conduct-list').innerHTML = records.map((r, idx) => {
         const title = r.xnxqmc || r.xnxq || r.xqlbmc || r.semester || '操行分';
         const rows = [
-          ['总分', r.score], ['奖励分', r.rewardScore], ['扣分', r.punishScore],
+          ['奖励分', r.rewardScore], ['扣分', r.punishScore],
           ['学期', r.xnxqmc || r.xnxq], ['类别', r.xqlbmc]
         ].filter(x => x[1] !== undefined && x[1] !== null && x[1] !== '');
-        return `<div class="card"><div class="detail-name">${esc(String(title))}</div>` +
+        const head = idx === 0 && r.score !== undefined && r.score !== null && r.score !== ''
+          ? '<div class="hint">本学期操行分 · ' + esc(String(title)) + '</div>' +
+            '<div class="score-big">' + esc(String(r.score)) + '</div>'
+          : '<div class="detail-name">' + esc(String(title)) + '</div>' +
+            (r.score !== undefined && r.score !== null && r.score !== ''
+              ? '<div class="kv"><span>总分</span><b>' + esc(String(r.score)) + '</b></div>' : '');
+        return `<div class="card">${head}` +
           rows.map(x => `<div class="kv"><span>${x[0]}</span><b>${esc(String(x[1]))}</b></div>`).join('') +
-          (r._raw ? `<div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(r._raw)}</div>` : '') +
+          (r._raw ? `<div class="raw-text">${esc(r._raw)}</div>` : '') +
           '</div>';
       }).join('');
     }
     const cache = store.get('cache_conduct', null);
     $('conduct-meta').innerHTML = cache
-      ? (fromCache ? '<span class="stale">缓存数据</span> · ' : '') +
+      ? (fromCache ? '<span class="badge">缓存</span> ' : '') +
         '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：学工系统'
       : '';
+    const sub = $('conduct-subtitle');
+    if (sub) sub.textContent = cache
+      ? '一网通办 · ' + fmtTime(cache.updatedAt) + ' 更新' : '一网通办';
   }
   function parseConduct(dataText) {
     let json;
@@ -2918,7 +3507,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
       store.set('cache_hygiene', { text, updatedAt: Date.now(), owner: user });
       $('hygiene-body').innerHTML =
-        `<div style="white-space:pre-wrap;font-size:14px;line-height:1.7">${esc(text)}</div>`;
+        `<div class="raw-text">${esc(text)}</div>`;
       $('hygiene-meta').textContent = '更新于 ' + fmtTime(Date.now()) + ' · 来源：学工系统';
     } catch (e) {
       const wasValid = sessValid(cap, ywtbSess, reqSeq.hygiene);
@@ -2942,6 +3531,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
     $('conduct-result').style.display = 'none';
     $('conduct-login').style.display = 'block';
+    const csub = $('conduct-subtitle');
+    if (csub) csub.textContent = '未登录一网通办';
     $('ywtb-pass').value = ''; $('ywtb-user').value = '';  // N2
     await runLogoutExclusive(ywtbLogoutState, () => callNative('conductLogout'), () => {
       ywtbDisplayBlocked = true; ywtbBlockEpoch++; hideYwtbDisplay();
@@ -2979,10 +3570,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         jwSessionDataBlocked = false;
         applyJwLoginHoldButtons();
         updateJwRecoverUi();
+        JW_RENDER[jwTab](); renderSyncPanel(); renderHome();
       } else if (jwRecoveryUnlockedThisProcess && fieldsOk
           && state.jwLogoutPending === false && state.persistenceUnconfirmed === false) {
         releaseJwHoldAfterConfirmedRecovery();
         updateJwRecoverUi();
+        JW_RENDER[jwTab](); renderSyncPanel(); renderHome();
       } else {
         keepJwHoldAndBlockOldSession();
         if (autoCleanup && !jwAutoRecoveryAttempted) {
