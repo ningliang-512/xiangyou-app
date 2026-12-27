@@ -116,6 +116,25 @@ class Bridge(
         }
     }
 
+    /** 课程/考试定时提醒列表（JS 算好，原生排闹钟）。 */
+    @JavascriptInterface
+    fun scheduleReminders(json: String) {
+        ReminderScheduler.schedule(activity, json.take(65536))
+    }
+
+    /** 打开系统通知设置页（权限被拒后兜底）。 */
+    @JavascriptInterface
+    fun openNotifySettings() {
+        activity.runOnUiThread {
+            try {
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                ).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                activity.startActivity(intent)
+            } catch (_: Exception) {}
+        }
+    }
+
     /** 发一条系统通知。id 由 JS 侧按事件类型固定，天然防重复堆叠。 */
     @JavascriptInterface
     fun notify(id: Int, title: String, body: String) {

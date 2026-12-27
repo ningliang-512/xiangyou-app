@@ -50,6 +50,12 @@ object KbSync {
 
     /** A10：免打扰（设置 biz_settings.dnd，默认开）时段 23:00-07:00 后台通知入队，
      *  与 JS store 同键 biz_notify_pending，回前台由 JS flushPendingNotify 补发；同 id 只留最新。 */
+    /** 设置开关（biz_settings）是否允许该类后台通知；缺失默认开。 */
+    private fun settingOn(store: CryptoStore, key: String): Boolean {
+        val raw = store.get("biz_settings") ?: return true
+        return try { org.json.JSONObject(raw).optBoolean(key, true) } catch (_: Exception) { true }
+    }
+
     private fun inDnd(store: CryptoStore): Boolean {
         val raw = store.get("biz_settings") ?: return true
         val dnd = try { org.json.JSONObject(raw).optBoolean("dnd", true) } catch (_: Exception) { true }
@@ -169,13 +175,14 @@ object KbSync {
             records.put("schema", 1); records.put(key, fp)
             store.put("kb_fp_records", records.toString())
             store.clear(KEY_HASH)  // 旧全局键迁移删除，不继承
-            if (prev != null && prev != fp) {
+            if (prev != null && prev != fp && settingOn(store, "notifyKb")) {
                 notify(context, 2104, "课表有变化（可能调课）", "后台同步发现课表更新，打开 App 核对最新安排")
             }
         }
     }
 
     private fun notifyIfCurrent(context: Context, st0: AuthState, id: Int, title: String, body: String) {
+        if (!settingOn(CryptoStore(context), "notifyLogin")) return
         val now = CryptoStore.jwState()
         if (now.gen == st0.gen && now.owner == st0.owner) notify(context, id, title, body)
     }
@@ -202,6 +209,7 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             KbSync.schedule(context.applicationContext)
+            ReminderScheduler.rescheduleFromStore(context.applicationContext)
         }
     }
 }

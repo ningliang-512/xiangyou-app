@@ -607,20 +607,27 @@
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
         <button class="btn btn-secondary ghost" id="btn-notify-perm">去开启</button></div>
       <div class="row"><span>低余额提醒</span><input type="checkbox" id="set-notify-low"></div>
-      <div class="set-field"><label for="set-low-threshold">低余额阈值（元）</label>
-      <select id="set-low-threshold">
-        <option value="5">5 元</option><option value="10">10 元</option>
-        <option value="20">20 元</option><option value="30">30 元</option>
-      </select></div>
+      <div class="set-field"><label for="set-low-threshold">低余额阈值（元，可自由填写）</label>
+      <input type="number" id="set-low-threshold" min="0" max="9999" step="0.5" inputmode="decimal"></div>
+      <div class="row"><div>课程提醒<div class="hint">上课前弹通知，需先填下方节次开始时间</div></div>
+        <input type="checkbox" id="set-notify-course"></div>
+      <div class="set-field"><label for="set-course-lead">提前提醒（分钟）</label>
+      <input type="number" id="set-course-lead" min="1" max="180" step="1" inputmode="numeric"></div>
+      <div class="row"><div>考试提醒<div class="hint">考试前一天 20:00 和当天 07:30</div></div>
+        <input type="checkbox" id="set-notify-exam-soon"></div>
       <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
-      <div class="row"><span>新成绩提醒</span><input type="checkbox" id="set-notify-grade"></div>
-      <div class="row"><span>考试安排变更提醒</span><input type="checkbox" id="set-notify-exam"></div>
+      <div class="row"><div>新成绩提醒<div class="hint">刷新成绩时检测到新增才弹</div></div>
+        <input type="checkbox" id="set-notify-grade"></div>
+      <div class="row"><div>考试安排变更提醒<div class="hint">刷新考试时检测到变化才弹</div></div>
+        <input type="checkbox" id="set-notify-exam"></div>
       <div class="row"><span>课表变更提醒（调课）</span><input type="checkbox" id="set-notify-kb"></div>
       <div class="set-field"><label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；填了才能标当前课）</label>
       <input type="text" id="set-section-times" placeholder="未设置"></div>
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
+      <div class="row"><div>测试通知<div class="hint">验证通知权限与通道是否可用</div></div>
+        <button class="btn btn-secondary ghost" id="btn-notify-test">发送</button></div>
     </div>
     <h3 class="group">同步与缓存</h3>
     <div class="card set-card">
@@ -727,7 +734,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   const settings = Object.assign({
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
-    notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: ''
+    notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
+    notifyCourse: true, courseLead: 15, notifyExamSoon: true
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
 
@@ -790,6 +798,71 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     done.push(eventId); store.set('notify_events', done.slice(-200));
     if (inDnd()) queuePendingNotify(id, title, body);
     else { try { Native.notify(id, title, body); } catch(e) {} }
+  }
+
+  // ---------- 课程/考试定时提醒 ----------
+  // 纯函数：按未来 14 天课表 + 考试日期算提醒列表。anchorMonday/anchorWeek 为校历锚点。
+  function buildReminders(courses, exams, opts) {
+    const out = [];
+    const seen = new Set();
+    const hash = str => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return 3000 + Math.abs(h % 90000); };
+    const push = (at, title, body) => {
+      if (at <= opts.now || out.length >= 64) return;
+      const key = at + '|' + title;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: hash(key), at: at, title: title, body: body });
+    };
+    if (opts.notifyCourse && opts.sectionTimes && opts.sectionTimes.length) {
+      const lead = Math.min(180, Math.max(1, opts.courseLead || 15)) * 60000;
+      for (let add = 0; add < 14; add++) {
+        const date = new Date(opts.now); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() + add);
+        const day = (date.getDay() + 6) % 7 + 1;
+        const monday = new Date(date); monday.setDate(monday.getDate() - (day - 1));
+        const week = opts.anchorWeek + Math.round((monday - opts.anchorMonday) / 604800000);
+        (courses || []).filter(c => c.day === day &&
+          (!c.weeks || c.weeks.includes(week))).forEach(c => {
+          const t = opts.sectionTimes[c.section - 1];
+          if (!t) return;
+          const parts = String(t).split(':').map(Number);
+          if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return;
+          const start = new Date(date); start.setHours(parts[0], parts[1], 0, 0);
+          const detail = (c.detail || []).join(' · ');
+          push(start.getTime() - lead, '课程提醒：' + c.name,
+            '第' + c.section + '节 ' + t + ' 开始' + (detail ? ' · ' + detail : ''));
+        });
+      }
+    }
+    if (opts.notifyExamSoon) {
+      (exams || []).forEach(r => {
+        const d = parseExamDate(r['日期'] || r['考试日期']);
+        if (!d) return;
+        const name = r['课程'] || '考试';
+        const info = [r['日期'] || r['考试日期'], r['场次'] || r['考试场次'],
+          r['考场'] ? '考场 ' + r['考场'] : ''].filter(Boolean).join(' · ');
+        const eve = new Date(d); eve.setDate(eve.getDate() - 1); eve.setHours(20, 0, 0, 0);
+        const morning = new Date(d); morning.setHours(7, 30, 0, 0);
+        push(eve.getTime(), '明天考试：' + name, info);
+        push(morning.getTime(), '今天考试：' + name, info);
+      });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+  function pushReminders() {
+    try {
+      const kb = jwCache('kb'), exam = jwCache('exam');
+      const a = calAnchor();
+      const list = buildReminders(
+        kb ? kb.data.courses : [], exam ? exam.data.rows : [], {
+          now: Date.now(),
+          sectionTimes: (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean),
+          courseLead: settings.courseLead,
+          notifyCourse: settings.notifyCourse !== false,
+          notifyExamSoon: settings.notifyExamSoon !== false,
+          anchorMonday: a.monday.getTime(), anchorWeek: a.week
+        });
+      Native.scheduleReminders(JSON.stringify(list));
+    } catch (e) {}
   }
 
   // ---------- 页面分级 ----------
@@ -1974,7 +2047,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'未发布', d:'2026-12-28', items:['公告：仪表盘可显示远程公告','返回键逐级返回，不再直接回桌面','设置页分组整理，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
+    { v:'未发布', d:'2026-12-28', items:['原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：仪表盘可显示远程公告','返回键逐级返回，不再直接回桌面','设置页分组整理，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
     { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
     { v:'0.13.3', d:'2026-12-27', items:['前台刷新、水电错误分类','免打扰待通知补发','各数据源退出清理','校历分段校验、水电口径去重'] },
     { v:'风险7 收尾', d:'2026-12-27', items:['旧数据 epoch 迁移','账号清理未确认恢复面板','条件退出与凭证清理加固'] },
@@ -2000,18 +2073,22 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
+    $('set-notify-course').checked = settings.notifyCourse !== false;
+    $('set-course-lead').value = String(settings.courseLead || 15);
+    $('set-notify-exam-soon').checked = settings.notifyExamSoon !== false;
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
     const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
       notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
       notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',
-      lowThreshold:'低余额阈值' };
+      notifyCourse:'课程提醒', notifyExamSoon:'考试提醒',
+      lowThreshold:'低余额阈值', courseLead:'提前提醒' };
     const on = (id, key, parse) => $(id).addEventListener('change', e => {
       settings[key] = parse ? parse(e.target.value) : e.target.checked;
-      saveSettings(); renderHome();
+      saveSettings(); renderHome(); if (typeof pushReminders === 'function') pushReminders();
       showToast('✓ ' + (SET_LABEL[key] || '设置') + (parse
-        ? '已设为 ' + settings[key] + ' 元'
+        ? '已设为 ' + settings[key] + (key === 'courseLead' ? ' 分钟' : ' 元')
         : (settings[key] ? '已开启' : '已关闭')));
       const cache = store.get('cache_water', null);
       if (cacheVisible(cache, sdSess.owner)) renderWater(cache.rooms, true);
@@ -2026,16 +2103,42 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
-      saveSettings(); renderHome();
+      saveSettings(); renderHome(); if (typeof pushReminders === 'function') pushReminders();
       showToast(settings.sectionTimes ? '✓ 节次开始时间已保存' : '✓ 节次开始时间已清空');
     });
     on('set-dnd', 'dnd');
-    on('set-low-threshold', 'lowThreshold', v => parseInt(v, 10));
+    on('set-notify-course', 'notifyCourse');
+    on('set-notify-exam-soon', 'notifyExamSoon');
+    $('set-notify-course').addEventListener('change', e => {
+      if (e.target.checked && !settings.sectionTimes)
+        showToast('课程提醒已开，但需填节次开始时间才会排提醒');
+    });
+    on('set-low-threshold', 'lowThreshold',
+      v => Math.min(9999, Math.max(0, parseFloat(v) || 0)));
+    on('set-course-lead', 'courseLead',
+      v => Math.min(180, Math.max(1, parseInt(v, 10) || 15)));
     $('btn-notify-perm').addEventListener('click', () => {
+      if (state.notifyGranted) { showToast('✓ 通知权限已开启'); return; }
+      if (window._notifyPermAsked) {
+        try { Native.openNotifySettings(); } catch(e) {}
+        showToast('在系统设置里开启通知后返回即可');
+        return;
+      }
+      window._notifyPermAsked = true;
       try { Native.requestNotifyPermission(); } catch(e) {}
+      showToast('请在系统弹窗中允许通知');
+    });
+    $('btn-notify-test').addEventListener('click', () => {
+      if (!state.notifyGranted) { showToast('通知权限未开启，先点「去开启」'); return; }
+      try { Native.notify(2999, '湘邮助手测试通知', '通知通道可用，课程/考试/调课/低余额提醒会这样弹出'); } catch(e) {}
+      showToast('✓ 测试通知已发送');
     });
     $('btn-clear-cache').addEventListener('click', () => {
-      store.del('cache_water'); store.del('status_water'); renderHome();
+      ['cache_water','status_water','cache_jw_kb','cache_jw_exam','cache_jw_grades',
+       'cache_calendar','cache_academic','cache_conduct','cache_hygiene',
+       'cache_lxt_balance','cache_lxt_probe','status_jw']
+        .forEach(k => store.del(k));
+      renderHome(); pushReminders();
       $('btn-clear-cache').textContent = '已清除'; showToast('✓ 数据缓存已清除');
     });
     $('btn-clear-history').addEventListener('click', () => {
@@ -2999,6 +3102,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         store.set('cache_jw_' + kind, {
           data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh', owner: ownerAtStart
         });
+        if (kind === 'kb' || kind === 'exam') pushReminders();
         if (kind === 'kb') { pushBgSync(); pushWidget(); }
       } catch (e) {
         if (stale(kind)) continue;  // 旧账号请求的失败不污染新账号状态
@@ -3756,6 +3860,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh
         && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);
     pushBgSync(); pushWidget();
+    if (typeof pushReminders === 'function') pushReminders();
     if (typeof flushPendingNotify === 'function') flushPendingNotify();  // A10：冷启动补发免打扰期间入队的待通知
   }
   bootApp();

@@ -26,6 +26,7 @@
             </intent-filter>
         </activity>
             <receiver android:name=".KbSyncReceiver" android:exported="false" />
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".TodayWidget" android:exported="true" android:label="今日课程">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
