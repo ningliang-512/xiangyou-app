@@ -293,7 +293,7 @@
   .acct-mgmt-row + .acct-mgmt-row { border-top:1px solid var(--line); }
   .acct-mgmt-main { flex:1; min-width:0; }
   .acct-mgmt-name { font-size:14px; font-weight:800; }
-  .acct-mgmt-sub { color:var(--muted); font-size:12px; margin-top:1px; }
+  .acct-mgmt-sub { display:block; color:var(--muted); font-size:12px; margin-top:1px; }
   .acct-mgmt-state { flex:none; color:var(--muted); font-size:12px; text-align:right; }
   .acct-mgmt-chev { flex:none; color:var(--primary); font-size:19px; font-weight:800; }
 
@@ -324,6 +324,25 @@
   .recovery #jw-recover-restart { order:2; }
   .recovery #jw-recover-retain { order:3; }
   .recovery #jw-recover-confirm-logout { order:4; color:var(--error); }
+
+  /* 设置页分组与反馈 */
+  .set-card { padding:6px 18px; }
+  .set-card .row { min-height:52px; }
+  .set-field { padding:10px 0 14px; border-top:1px solid var(--line); }
+  .set-field label { margin:0 0 6px; }
+  .toast { position:fixed; left:50%; bottom:calc(104px + env(safe-area-inset-bottom));
+    transform:translate(-50%,16px); z-index:60; max-width:86vw; padding:12px 20px;
+    border-radius:999px; background:var(--ink); color:#fff; font-size:14px; font-weight:700;
+    box-shadow:0 12px 30px rgba(31,42,68,.30); opacity:0; pointer-events:none;
+    transition:opacity .22s ease, transform .22s ease; white-space:nowrap; }
+  .toast.show { opacity:1; transform:translate(-50%,0); }
+  .log-item { padding:14px 0; }
+  .log-item + .log-item { border-top:1px solid var(--line); }
+  .log-head { display:flex; align-items:baseline; gap:10px; }
+  .log-ver { font-size:17px; font-weight:800; }
+  .log-date { color:var(--muted); font-size:12px; }
+  .log-item ul { margin:6px 0 0; padding-left:18px; color:var(--muted);
+    font-size:13px; line-height:1.75; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation:none !important; transition:none !important; }
@@ -372,15 +391,15 @@
         <span class="index-desc" id="campus-conduct-desc">一网通办 · 德育操行分</span></span>
         <span class="index-val" id="campus-conduct">—</span>
         <span class="index-chev">›</span></button>
-      <button class="index-row" data-goto="water">
-        <span class="index-main"><span class="index-name">乐校通</span>
-        <span class="index-desc" id="campus-lxt-desc">洗澡 / 饮水 / 洗衣个人余额</span></span>
-        <span class="index-val" id="campus-lxt">—</span>
-        <span class="index-chev">›</span></button>
       <button class="index-row" data-goto="course" data-jw-tab="kb">
         <span class="index-main"><span class="index-name">全部课表</span>
         <span class="index-desc" id="campus-kb-desc">本周 / 下一周课表</span></span>
         <span class="index-val" id="campus-kb">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="lxt">
+        <span class="index-main"><span class="index-name">乐校通</span>
+        <span class="index-desc" id="campus-lxt-desc">洗澡 / 饮水 / 洗衣个人余额</span></span>
+        <span class="index-val" id="campus-lxt">—</span>
         <span class="index-chev">›</span></button>
     </div>
   </section>
@@ -469,6 +488,14 @@
         <div class="hist" id="history"></div>
       </div>
     </div>
+  </section>
+
+
+  <!-- 乐校通（独立二级页，不与水电混排） -->
+  <section class="page subpage" id="page-lxt">
+    <button class="back-btn" data-goto="campus">‹ 查询</button>
+    <div class="page-head"><div><h1>乐校通</h1>
+      <p class="page-sub">洗澡 / 饮水 / 洗衣个人余额</p></div></div>
     <div class="card" id="lxt-card">
       <h2>乐校通个人余额</h2>
       <p class="hint">洗澡/饮水/洗衣的个人预付费账户，和宿舍水电表分开。只查余额，不充值不消费；密码不保存，只加密存会话。</p>
@@ -569,49 +596,60 @@
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">一网通办</span></span>
         <span class="acct-mgmt-state" id="set-src-ywtb">未登录</span>
         <span class="acct-mgmt-chev">›</span></button>
-      <button class="acct-mgmt-row" data-goto="water">
+      <button class="acct-mgmt-row" data-goto="lxt">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">乐校通</span>
         <span class="acct-mgmt-sub money" id="set-lxt-balance"></span></span>
         <span class="acct-mgmt-state" id="set-src-lxt">未登录</span>
         <span class="acct-mgmt-chev">›</span></button>
     </div>
     <h3 class="group">提醒</h3>
-    <div class="card">
+    <div class="card set-card">
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
         <button class="btn btn-secondary ghost" id="btn-notify-perm">去开启</button></div>
       <div class="row"><span>低余额提醒</span><input type="checkbox" id="set-notify-low"></div>
-      <label for="set-low-threshold">低余额阈值（元）</label>
+      <div class="set-field"><label for="set-low-threshold">低余额阈值（元）</label>
       <select id="set-low-threshold">
-        <option value="5">5</option><option value="10">10</option>
-        <option value="20">20</option><option value="30">30</option>
-      </select>
+        <option value="5">5 元</option><option value="10">10 元</option>
+        <option value="20">20 元</option><option value="30">30 元</option>
+      </select></div>
       <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
       <div class="row"><span>新成绩提醒</span><input type="checkbox" id="set-notify-grade"></div>
       <div class="row"><span>考试安排变更提醒</span><input type="checkbox" id="set-notify-exam"></div>
       <div class="row"><span>课表变更提醒（调课）</span><input type="checkbox" id="set-notify-kb"></div>
-      <label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；新教务系统作息未配置，填了才能标当前课）</label>
-      <input type="text" id="set-section-times" placeholder="未设置">
+      <div class="set-field"><label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；填了才能标当前课）</label>
+      <input type="text" id="set-section-times" placeholder="未设置"></div>
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
     </div>
-    <h3 class="group">同步</h3>
-    <div class="card">
+    <h3 class="group">同步与缓存</h3>
+    <div class="card set-card">
       <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
         <input type="checkbox" id="set-auto-refresh"></div>
       <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
         <button class="btn btn-secondary ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
       <div class="row"><div>后台同步课表<div class="hint">约每 3 小时查一次教务，调课弹通知</div></div>
         <input type="checkbox" id="set-bg-sync"></div>
-    </div>
-    <h3 class="group">缓存</h3>
-    <div class="card">
       <div class="row"><span>清除数据缓存</span><button class="btn btn-secondary ghost" id="btn-clear-cache">清除</button></div>
       <div class="row"><span>清除余额历史</span><button class="btn btn-secondary ghost" id="btn-clear-history">清除</button></div>
       <p>清除缓存不影响登录状态；退出登录在各数据页。</p>
     </div>
     <h3 class="group">关于</h3>
-    <div class="card"><p id="about">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p></div>
+    <div class="card set-card">
+      <button class="acct-mgmt-row" data-goto="changelog">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">版本更新日志</span>
+        <span class="acct-mgmt-sub">每个版本修改与新增的内容</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
+    </div>
+  </section>
+
+  <!-- 版本更新日志（关于子页，条目按 git 历史整理） -->
+  <section class="page subpage" id="page-changelog">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>更新日志</h1>
+      <p class="page-sub">每个版本修改与新增的内容</p></div></div>
+    <div class="card set-card" id="changelog-list"></div>
   </section>
 </main>
 
@@ -957,9 +995,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -1924,6 +1962,32 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       : (lxtLoggedInKnown ? '已登录 · 尚未查询'
         : (lxtLoggedInKnown === false ? '未登录' : '未确认'));
   }
+  // 设置反馈 toast：改了什么、成功没有，一眼可见
+  let toastTimer = null;
+  function showToast(msg) {
+    let el = $('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast';
+      el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+  const CHANGELOG = [
+    { v:'未发布', d:'2026-12-28', items:['公告：仪表盘可显示远程公告','返回键逐级返回，不再直接回桌面','设置页分组整理，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
+    { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
+    { v:'0.13.3', d:'2026-12-27', items:['前台刷新、水电错误分类','免打扰待通知补发','各数据源退出清理','校历分段校验、水电口径去重'] },
+    { v:'风险7 收尾', d:'2026-12-27', items:['旧数据 epoch 迁移','账号清理未确认恢复面板','条件退出与凭证清理加固'] },
+    { v:'0.13.2', d:'2026-12-23', items:['课表 / 水电 / 操行分三源整合','多账号隔离与退出清理加固'] },
+    { v:'0.12.x', d:'2026-12-22', items:['乐校通个人余额（只读）','登录状态同步与会话失效处理'] },
+  ];
+  function renderChangelog() {
+    const el = $('changelog-list'); if (!el) return;
+    el.innerHTML = CHANGELOG.map(e =>
+      '<div class="log-item"><div class="log-head"><span class="log-ver">' + esc(e.v) +
+      '</span><span class="log-date">' + esc(e.d) + '</span></div><ul>' +
+      e.items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul></div>').join('');
+  }
   function bindSettings(state) {
     $('set-auto-refresh').checked = settings.autoRefresh;
     $('set-notify-low').checked = settings.notifyLow;
@@ -1936,11 +2000,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
+    renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
+    const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
+      notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
+      notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',
+      lowThreshold:'低余额阈值' };
     const on = (id, key, parse) => $(id).addEventListener('change', e => {
       settings[key] = parse ? parse(e.target.value) : e.target.checked;
       saveSettings(); renderHome();
+      showToast('✓ ' + (SET_LABEL[key] || '设置') + (parse
+        ? '已设为 ' + settings[key] + ' 元'
+        : (settings[key] ? '已开启' : '已关闭')));
       const cache = store.get('cache_water', null);
       if (cacheVisible(cache, sdSess.owner)) renderWater(cache.rooms, true);
     });
@@ -1951,10 +2023,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     on('set-notify-grade', 'notifyGrade');
     on('set-notify-exam', 'notifyExam');
     on('set-notify-kb', 'notifyKb');
-    $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); });
+    $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
       saveSettings(); renderHome();
+      showToast(settings.sectionTimes ? '✓ 节次开始时间已保存' : '✓ 节次开始时间已清空');
     });
     on('set-dnd', 'dnd');
     on('set-low-threshold', 'lowThreshold', v => parseInt(v, 10));
@@ -1963,11 +2036,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     });
     $('btn-clear-cache').addEventListener('click', () => {
       store.del('cache_water'); store.del('status_water'); renderHome();
-      $('btn-clear-cache').textContent = '已清除';
+      $('btn-clear-cache').textContent = '已清除'; showToast('✓ 数据缓存已清除');
     });
     $('btn-clear-history').addEventListener('click', () => {
       store.del('history_water'); renderHistory();
-      $('btn-clear-history').textContent = '已清除';
+      $('btn-clear-history').textContent = '已清除'; showToast('✓ 余额历史已清除');
     });
   }
 
