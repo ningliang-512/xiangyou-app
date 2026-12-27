@@ -44,11 +44,20 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = CryptoStore(this)
+        // S2 rev2 第 5 项：启动时，在恢复判断之前，分别记录会话标志和独立记录状态（只读）。
+        S2Diag.recordStartup("MainActivity.onCreate")
         // 水电事务未完成（pending/未确认）：不恢复旧会话，fail-closed（A5 阶段3 §三）
         if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
             val sdUser = store.get(KEY_SD_USER)
-            shuidian.restore(store.get(KEY_SD_OPENID), sdUser, store.get(KEY_SD_COOKIES))
-            if (store.get(KEY_SD_OPENID) != null) CryptoStore.sdInitFromDisk(sdUser)
+            val sdOpenid = store.get(KEY_SD_OPENID)
+            val sdCookies = store.get(KEY_SD_COOKIES)
+            // S2 rev2 第 9 项：水电读取竞态门控点，位于第一次检查通过之后、凭证读完之后、第二次检查之前。仅隔离测试变体。
+            S2VariantHooks.gate("read_sd", "sd", "启动检查")
+            // 读完凭证后再查一次独立记录，避免读取期间刚写下的未确认被漏掉。
+            if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
+                shuidian.restore(sdOpenid, sdUser, sdCookies)
+                if (sdOpenid != null) CryptoStore.sdInitFromDisk(sdUser)
+            }
         }
         // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功
         try {
@@ -57,6 +66,8 @@ class MainActivity : Activity() {
             val comboOk = userRead.status == CryptoStore.ReadStatus.FOUND &&
                 cookieRead.status == CryptoStore.ReadStatus.FOUND &&
                 !userRead.value.isNullOrBlank() && !cookieRead.value.isNullOrBlank()
+            // S2 rev2 第 9 项：教务读取竞态门控点，位于读完用户和 Cookie 之后、coldRestoreAllowed 与随后的 stillConfirmed 检查之前。仅隔离测试变体。
+            S2VariantHooks.gate("read_jw", "jw", "启动检查")
             val restoreOk = comboOk && coldRestoreAllowed(
                 pendingPresent = store.hasPending(),
                 persistenceUnconfirmed = CryptoStore.persistenceUnconfirmed,
@@ -64,7 +75,8 @@ class MainActivity : Activity() {
                 user = userRead.value,
                 cookies = cookieRead.value
             )
-            if (!restoreOk) {
+            val stillConfirmed = !store.hasPending() && !CryptoStore.persistenceUnconfirmed
+            if (!restoreOk || !stillConfirmed) {
                 CryptoStore.jwRollbackOwner()
                 chaoxing.restore(null, null)
             } else {

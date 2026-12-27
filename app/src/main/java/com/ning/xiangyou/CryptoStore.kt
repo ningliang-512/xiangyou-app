@@ -26,6 +26,20 @@ class CryptoStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
 
+    init {
+        // 启动时只读独立记录，不清除。存在或不可读则恢复本侧未确认。
+        UnconfirmedRecords.bind(context.filesDir)
+        S2Diag.safe { S2Diag.bind(context.filesDir) }
+        S2Diag.safe { S2VariantHooks.bind(context.filesDir) }
+        // S2 rev2 第 5 项：启动时、恢复判断之前，分别记录会话标志和独立记录状态（只读）。
+        S2Diag.recordStartup("CryptoStore.init")
+        // 启动恢复会据此标记未确认。独立记录的读取放进 persistLock，避免读到 clear() 尚未结束的瞬时状态。
+        persistLock.withLock {
+            if (UnconfirmedRecords.jwUnconfirmed()) jwSession.markPersistenceUnconfirmed()
+            if (UnconfirmedRecords.sdUnconfirmed()) sdSession.markPersistenceUnconfirmed()
+        }
+    }
+
     /**
      * 教务认证互斥门控：原生登录（后台线程）、网页登录（UI 线程回调）、退出
      * 共享 ChaoxingClient 与本存储，任一时刻只允许一个完整认证过程进行。
@@ -70,10 +84,36 @@ class CryptoStore(context: Context) {
 
     fun put(name: String, value: String?) {
         if (value == null) {
-            prefs.edit().remove(name).apply()
+            val ed = prefs.edit().remove(name)
+            s2ApplyObserved("put", name, ed)
             return
         }
-        prefs.edit().putString(name, encrypt(value)).apply()
+        val ed = prefs.edit().putString(name, encrypt(value))
+        s2ApplyObserved("put", name, ed)
+    }
+
+    /**
+     * S2 rev2 第 6 项：记录 put()/clear() 在 apply() 调用之前与 apply() 返回之后。
+     * 门控点（仅隔离测试变体）也只在这两个位置。不记录写入内容。不改变 apply() 的行为与异常传播。
+     */
+    private fun s2ApplyObserved(entry: String, name: String, ed: android.content.SharedPreferences.Editor) {
+        val side = s2SideOfKey(name)
+        S2Diag.record(side, entry, "apply_before", "BEFORE_APPLY", "key=" + name)
+        S2VariantHooks.gate("apply_before", side, entry)
+        try {
+            ed.apply()
+        } catch (t: Throwable) {
+            S2Diag.record(side, entry, "apply_after", "EXCEPTION", "key=" + name + " exception=" + t.javaClass.name)
+            throw t
+        }
+        S2Diag.record(side, entry, "apply_after", "RETURNED", "key=" + name)
+        S2VariantHooks.gate("apply_after", side, entry)
+    }
+
+    private fun s2SideOfKey(name: String): String = when {
+        name.startsWith("jiaowu_") || name.startsWith("jw_") -> "jw"
+        name.startsWith("shuidian_") || name.startsWith("sd_") -> "sd"
+        else -> "-"
     }
 
     /**
@@ -99,8 +139,50 @@ class CryptoStore(context: Context) {
     private inner class PrefsTxPersistence(
         private val pendingKey: String,
         private val legacyKey: String? = null,
-        private val writesJwEpoch: Boolean = false
+        private val writesJwEpoch: Boolean = false,
+        private val jwSide: Boolean = true
     ) : TxPersistence {
+        private fun markSide(): Boolean =
+            if (jwSide) UnconfirmedRecords.markJw() else UnconfirmedRecords.markSd()
+
+        private fun clearSide(): Boolean =
+            if (jwSide) UnconfirmedRecords.clearJw() else UnconfirmedRecords.clearSd()
+
+        private val side: String get() = if (jwSide) "jw" else "sd"
+
+        @Volatile private var s2CommitCalled = false
+
+        private fun markMemory(entry: String) {
+            if (jwSide) jwSession.markPersistenceUnconfirmed()
+            else sdSession.markPersistenceUnconfirmed()
+            // S2 rev2 第 5 项：记录侧别、入口、调用后该侧会话标志（只读）。
+            S2Diag.safe {
+                val flag = if (jwSide) jwSession.persistenceUnconfirmed else sdSession.persistenceUnconfirmed
+                val ind = if (jwSide) UnconfirmedRecords.jwUnconfirmed() else UnconfirmedRecords.sdUnconfirmed()
+                S2Diag.record(side, entry, "markMemory", "CALLED", "sessionFlagAfter=" + flag + " independentUnconfirmed=" + ind)
+            }
+        }
+
+        /** S2 rev2 第 6 项：persistLock 取得与释放。语义与 withLock 相同（finally 释放）。 */
+        private inline fun <T> s2Locked(entry: String, block: () -> T): T {
+            persistLock.lock()
+            try {
+                S2Diag.record(side, entry, "persistLock", "ACQUIRED")
+                return block()
+            } finally {
+                S2Diag.record(side, entry, "persistLock", "RELEASED")
+                persistLock.unlock()
+            }
+        }
+
+        /** 调用点记录 clearSide 返回值（调用方仍丢弃它）。不改变 clearSide 的返回值。 */
+        private fun s2ClearSideObserved(entry: String): Boolean {
+            val r = clearSide()
+            S2Diag.record(side, entry, "clearSide", if (r) "TRUE" else "FALSE", "clearSideReturn=" + r)
+            return r
+        }
+
+        private fun s2CommitResult(ok: Boolean) = if (ok) "TRUE" else "FALSE"
         override fun readPendingTxId(): String? = try {
             when {
                 prefs.contains(pendingKey) -> prefs.getString(pendingKey, null) ?: ""
@@ -113,15 +195,38 @@ class CryptoStore(context: Context) {
             "" // 不可读：未知归属，fail-closed
         }
 
-        override fun writePending(txId: String): Boolean = persistLock.withLock {
+        override fun writePending(txId: String): Boolean = s2Locked("writePending") {
+            if (!markSide()) {
+                markMemory("writePending")
+                return false
+            }
+            markMemory("writePending")
             try {
-                prefs.edit().putString(pendingKey, txId).commit()
-            } catch (_: Exception) { false }
+                val before = S2Diag.allocSeq()
+                S2Diag.recordSeq(before, side, "writePending", "commit_before", "START", "txId=" + txId)
+                S2VariantHooks.beforeCommit(side, "writePending")
+                s2CommitCalled = true
+                val r = prefs.edit().putString(pendingKey, txId).commit()
+                val after = S2Diag.allocSeq()
+                S2Diag.recordSeq(after, side, "writePending", "commit_after", s2CommitResult(r), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
+                r
+            } catch (e: Exception) {
+                val after = S2Diag.allocSeq()
+                S2Diag.record(side, "writePending", "catch", "EXCEPTION", "exception=" + e.javaClass.name + " entryReturn=false commitCalled=" + s2CommitCalled + " afterSeq=" + after + " txId=" + txId)
+                false
+            } finally {
+                s2CommitCalled = false
+            }
         }
 
         override fun commitLogin(txId: String, entries: Map<String, String?>): TxCommitResult =
-            persistLock.withLock {
+            s2Locked("commitLogin") {
                 if (!txCommitAllowed(readPendingTxId(), txId)) return TxCommitResult.SUPERSEDED
+                if (!markSide()) {
+                    markMemory("commitLogin")
+                    return TxCommitResult.FAILED
+                }
+                markMemory("commitLogin")
                 try {
                     val ed = prefs.edit()
                     for ((k, v) in entries) {
@@ -132,18 +237,34 @@ class CryptoStore(context: Context) {
                     }
                     ed.remove(pendingKey)
                     if (legacyKey != null) ed.remove(legacyKey)
-                    if (ed.commit()) {
+                    val before = S2Diag.allocSeq()
+                    S2Diag.recordSeq(before, side, "commitLogin", "commit_before", "START", "txId=" + txId)
+                    S2VariantHooks.beforeCommit(side, "commitLogin")
+                    s2CommitCalled = true
+                    val committed = ed.commit()
+                    val after = S2Diag.allocSeq()
+                    S2Diag.recordSeq(after, side, "commitLogin", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
+                    if (committed) {
                         if (writesJwEpoch) epochMigrationFailed = false
+                        s2ClearSideObserved("commitLogin")
                         TxCommitResult.COMMITTED
                     } else TxCommitResult.FAILED
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    S2Diag.record(side, "commitLogin", "catch", "EXCEPTION", "exception=" + e.javaClass.name + " entryReturn=FAILED commitCalled=" + s2CommitCalled + " txId=" + txId)
                     TxCommitResult.FAILED // pending 保留，冷启动 fail-closed
+                } finally {
+                    s2CommitCalled = false
                 }
             }
 
         override fun commitClear(txId: String, keys: List<String>): TxCommitResult =
-            persistLock.withLock {
+            s2Locked("commitClear") {
                 if (!txCommitAllowed(readPendingTxId(), txId)) return TxCommitResult.SUPERSEDED
+                if (!markSide()) {
+                    markMemory("commitClear")
+                    return TxCommitResult.FAILED
+                }
+                markMemory("commitClear")
                 try {
                     val ed = prefs.edit()
                     keys.forEach { ed.remove(it) }
@@ -152,34 +273,61 @@ class CryptoStore(context: Context) {
                     }
                     ed.remove(pendingKey)
                     if (legacyKey != null) ed.remove(legacyKey)
-                    if (ed.commit()) {
+                    val before = S2Diag.allocSeq()
+                    S2Diag.recordSeq(before, side, "commitClear", "commit_before", "START", "txId=" + txId)
+                    S2VariantHooks.beforeCommit(side, "commitClear")
+                    s2CommitCalled = true
+                    val committed = ed.commit()
+                    val after = S2Diag.allocSeq()
+                    S2Diag.recordSeq(after, side, "commitClear", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
+                    if (committed) {
                         if (writesJwEpoch) epochMigrationFailed = false
+                        s2ClearSideObserved("commitClear")
                         TxCommitResult.COMMITTED
                     } else TxCommitResult.FAILED
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    S2Diag.record(side, "commitClear", "catch", "EXCEPTION", "exception=" + e.javaClass.name + " entryReturn=FAILED commitCalled=" + s2CommitCalled + " txId=" + txId)
                     TxCommitResult.FAILED
+                } finally {
+                    s2CommitCalled = false
                 }
             }
 
         override fun writeAuthIfNoPending(entries: Map<String, String?>): Boolean =
-            persistLock.withLock {
+            s2Locked("writeAuthIfNoPending") {
                 if (readPendingTxId() != null) return false
+                if (!markSide()) {
+                    markMemory("writeAuthIfNoPending")
+                    return false
+                }
+                markMemory("writeAuthIfNoPending")
                 try {
                     val ed = prefs.edit()
                     for ((k, v) in entries) {
                         if (v == null) ed.remove(k) else ed.putString(k, encrypt(v))
                     }
-                    ed.commit()
-                } catch (_: Exception) {
+                    val before = S2Diag.allocSeq()
+                    S2Diag.recordSeq(before, side, "writeAuthIfNoPending", "commit_before", "START")
+                    S2VariantHooks.beforeCommit(side, "writeAuthIfNoPending")
+                    s2CommitCalled = true
+                    val committed = ed.commit()
+                    val after = S2Diag.allocSeq()
+                    S2Diag.recordSeq(after, side, "writeAuthIfNoPending", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after)
+                    if (!committed) return false
+                    s2ClearSideObserved("writeAuthIfNoPending")
+                } catch (e: Exception) {
+                    S2Diag.record(side, "writeAuthIfNoPending", "catch", "EXCEPTION", "exception=" + e.javaClass.name + " entryReturn=false commitCalled=" + s2CommitCalled)
                     false
+                } finally {
+                    s2CommitCalled = false
                 }
             }
     }
 
     private val jwPersistence = PrefsTxPersistence(
-        KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING, writesJwEpoch = true
+        KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING, writesJwEpoch = true, jwSide = true
     )
-    private val sdPersistence = PrefsTxPersistence(KEY_SD_TX_PENDING)
+    private val sdPersistence = PrefsTxPersistence(KEY_SD_TX_PENDING, jwSide = false)
 
     /** pending 存在性判断，不依赖解密（fail-closed）。 */
     fun hasPending(): Boolean = try {
@@ -279,7 +427,10 @@ class CryptoStore(context: Context) {
         }
     }
 
-    fun clear(name: String) = put(name, null)
+    fun clear(name: String) {
+        val ed = prefs.edit().remove(name)
+        s2ApplyObserved("clear", name, ed)
+    }
 
     companion object {
         private const val ALIAS = "xiangyou_store_key"
@@ -311,8 +462,18 @@ class CryptoStore(context: Context) {
         val jwSession = AuthSession(io)
         val sdSession = AuthSession(io)
 
-        val persistenceUnconfirmed: Boolean get() = jwSession.persistenceUnconfirmed
-        val sdPersistenceUnconfirmed: Boolean get() = sdSession.persistenceUnconfirmed
+        // 恢复、登录放行和对外未确认判断走这里。独立记录在 persistLock 内读取。
+        // persistLock 是 ReentrantLock：同一线程已持锁时可以重入。
+        // 其他线程若在 clear() 尚未返回时读取，会等到这次 clear() 结束。
+        // 生产路径没有门控暂停。隔离测试变体的窗口门控停在 persistLock 内，等待期间这些读取会一直等到门控释放或超时。
+        val persistenceUnconfirmed: Boolean
+            get() = persistLock.withLock {
+                jwSession.persistenceUnconfirmed || UnconfirmedRecords.jwUnconfirmed()
+            }
+        val sdPersistenceUnconfirmed: Boolean
+            get() = persistLock.withLock {
+                sdSession.persistenceUnconfirmed || UnconfirmedRecords.sdUnconfirmed()
+            }
 
         fun addObserver(o: (AuthState) -> Unit) = jwSession.addObserver(o)
         fun removeObserver(o: (AuthState) -> Unit) = jwSession.removeObserver(o)
