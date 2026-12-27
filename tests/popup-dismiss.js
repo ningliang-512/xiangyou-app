@@ -46,14 +46,15 @@ const blank = target({});
 eval(extract('clickInside'));
 eval(extract('dismissPopupsOnOutsideClick'));
 
-// 公告：点遮罩关，点内容不关，且不连带收起下层 U 面板
+// 公告 Modal：点遮罩/内容都不关，只能点「知道了」
 reset();
 els['announce-mask'].style.display = 'flex';
 els['jw-recover-panel'].style.display = 'block';
 dismissPopupsOnOutsideClick({ target: target({ '.announce-modal': {} }) });
 eq('公告点内容不关', els['announce-mask'].style.display, 'flex');
 dismissPopupsOnOutsideClick({ target: els['announce-mask'] });
-eq('公告点遮罩关', els['announce-mask'].style.display, 'none');
+eq('公告点遮罩不关', els['announce-mask'].style.display, 'flex');
+els['announce-mask'].style.display = 'none'; // 模拟点「知道了」
 eq('公告遮罩点击不连带关U面板', els['jw-recover-panel'].style.display, 'block');
 
 // U/恢复面板：点面板外收起视觉，点面板内不关

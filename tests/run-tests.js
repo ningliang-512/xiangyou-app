@@ -1992,6 +1992,7 @@ global.__asyncTests.push((async () => {
       if (fn === 'getState') return Promise.resolve(jsOnlyCredsRemain);
       return Promise.resolve({});
     };
+    global.currentPage = 'course'; // 面板只在登录页显示
     await recoverJwLogout();
     eq('S6 凭证残留旧格式意图进分支4面板不自动清理',
       els['jw-recover-panel'].style.display === 'block' && cleanupCalls === 0 && logoutCalls === 0, true);
