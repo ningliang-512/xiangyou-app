@@ -339,6 +339,8 @@
   /* 设置页分组与反馈 */
   .set-card { padding:6px 18px; }
   .perm-state { font-weight:800; }
+  .perm-tip-btn { border:0; background:var(--tint); color:var(--primary); width:22px; height:22px; border-radius:50%; font-size:13px; font-weight:800; cursor:pointer; vertical-align:middle; margin-left:6px; padding:0; }
+  .perm-tip { display:none; } .perm-tip.open { display:block; }
   .perm-state.ok { color:var(--primary); }
   .perm-state.warn { color:var(--error); }
   .set-card .row { min-height:52px; }
@@ -1210,6 +1212,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (tabbar && tabbar.style && tabbar.style.setProperty)
       tabbar.style.setProperty('--tab-i', String(Math.max(PAGE_ORDER.indexOf(tabName), 0)));
     window.scrollTo(0, 0);
+    if (typeof syncJwPanelVisibility === 'function') syncJwPanelVisibility(name);
     if (isPrimary) syncLoginStates();
   }
   // 硬件返回：true=已消费（回上一级，或恢复/U 面板打开时留在面板内做选择）；
@@ -2168,7 +2171,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     el.innerHTML = permViewModel(permState).map(r =>
       '<div class="row"><div>' + esc(r.title) +
       ' <span class="perm-state ' + (r.ok ? 'ok' : 'warn') + '">' + esc(r.state) + '</span>' +
-      '<div class="hint">' + esc(r.hint) + '</div></div>' +
+      '<button class="perm-tip-btn" data-perm-tip="' + esc(r.key) + '" aria-label="说明">i</button>' +
+      '<div class="hint perm-tip" id="perm-tip-' + esc(r.key) + '">' + esc(r.hint) + '</div></div>' +
       (r.btn ? '<button class="btn btn-secondary ghost" data-perm-action="' + esc(r.action) +
         '" style="white-space:nowrap">' + esc(r.btn) + '</button>' : '') +
       '</div>').join('');
@@ -2333,6 +2337,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       }
       try { Native.requestNotifyPermission(); } catch(e) {}
       showToast('请在系统弹窗中允许通知');
+    });
+    document.addEventListener('click', e => {
+      const t = e && e.target;
+      const b = t && t.closest ? t.closest('[data-perm-tip]') : null;
+      if (!b) return;
+      const tip = $('perm-tip-' + b.dataset.permTip);
+      if (tip) tip.classList.toggle('open');
     });
     // 权限管理页按钮（事件委托，行由 renderPermissionPage 重绘）
     $('perm-list').addEventListener('click', async e => {
@@ -2707,7 +2718,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     store.get('jw_logout_pending', null) ? 'restart-pending' : 'restart-clean', false);
   let jwLastNativeState = null;
   let jwRecoverCleaning = false;
-  let jwRecoverChoice = null;  // 分支2/3/4 展示所绑定的那次快照分类（期望值来源）
+  let jwRecoverChoice = null;
+  let jwPanelWanted = false;  // 分支2/3/4 展示所绑定的那次快照分类（期望值来源）
   // 启动分类完成前同步阻止登录与旧会话展示；JS 退出意图本身不授权自动清理。
   let jwLoginHold = true;
   let jwSessionDataBlocked = true;
@@ -2745,7 +2757,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const show = jwRecoverLogoutNeeded(store.get('jw_logout_pending', null), jwLastNativeState)
       || (typeof jwLoginHold !== 'undefined' && jwLoginHold);
     wrap.style.display = show ? 'flex' : 'none';
-    if (!show) { const panel = $('jw-recover-panel'); if (panel) panel.style.display = 'none'; }
+    if (!show) hideJwRecoverPanel();
     if (!jwRecoverCleaning) {
       btn.disabled = false;
       btn.textContent = '退出并清理旧凭证';
@@ -3510,7 +3522,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 4 显式二选一（选项2 条件清理）/ 1B 只重读。任何拒绝不降级无条件 jwLogout，
   // 不自动循环清理；期望值绑定触发分类/生成确认展示的那次快照，不刷新替换。
   function hideJwRecoverPanel() {
+    jwPanelWanted = false;
     const panel = $('jw-recover-panel'); if (panel) panel.style.display = 'none';
+  }
+  // 面板只在课表页常驻显示；触发当下先显示，切页后隐藏，回课表页再现，
+  // 不在仪表盘/设置等无关页面持久碍眼（ning 2026-12-28）。
+  function syncJwPanelVisibility(page) {
+    const panel = $('jw-recover-panel'); if (!panel) return;
+    panel.style.display = (jwPanelWanted && page === 'course') ? 'block' : 'none';
   }
   let jwRecoverRestartArmed = false;
   function showJwRecoverPanel(msg, opts) {
@@ -3527,6 +3546,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     restart.style.display = opts.restart ? '' : 'none';
     restart.disabled = false;
     restart.textContent = '重新启动应用';
+    jwPanelWanted = true;
     panel.style.display = 'block';
   }
   // 风险7 S7（rev8 5.8）：U=true 持久化未确认面板。说明未删凭证/登录
@@ -3767,6 +3787,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       try { st = await callNative('getState'); }
       catch (e) { presentJwRecovery(classifyJwRecovery(null, null), null, '原生状态读取失败'); return; }
       rememberJwNativeState(st);
+      if (jwNativeCleanupConfirmed(st) && !store.get('jw_logout_pending', null)) {
+        hideJwRecoverPanel();
+        if (typeof releaseJwHoldAfterConfirmedRecovery === 'function') releaseJwHoldAfterConfirmedRecovery();
+        showError($('jw-error'), '');
+        return;
+      }
       presentJwRecovery(classifyJwRecovery(store.get('jw_logout_pending', null), st), st, '已重新读取');
     } finally { settleJwRecoverUi(); }
   }
