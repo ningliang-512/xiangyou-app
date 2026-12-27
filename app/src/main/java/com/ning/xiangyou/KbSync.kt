@@ -48,7 +48,35 @@ object KbSync {
         )
     }
 
+    /** A10：免打扰（设置 biz_settings.dnd，默认开）时段 23:00-07:00 后台通知入队，
+     *  与 JS store 同键 biz_notify_pending，回前台由 JS flushPendingNotify 补发；同 id 只留最新。 */
+    private fun inDnd(store: CryptoStore): Boolean {
+        val raw = store.get("biz_settings") ?: return true
+        val dnd = try { org.json.JSONObject(raw).optBoolean("dnd", true) } catch (_: Exception) { true }
+        if (!dnd) return false
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return h >= 23 || h < 7
+    }
+
+    private fun queuePending(store: CryptoStore, id: Int, title: String, body: String) {
+        val arr = try {
+            org.json.JSONArray(store.get("biz_notify_pending") ?: "[]")
+        } catch (_: Exception) { org.json.JSONArray() }
+        val out = org.json.JSONArray()
+        for (i in 0 until arr.length()) {
+            val x = arr.optJSONObject(i) ?: continue
+            if (x.optInt("id") != id) out.put(x)
+        }
+        out.put(org.json.JSONObject().put("id", id).put("title", title)
+            .put("body", body).put("at", System.currentTimeMillis()))
+        val trimmed = org.json.JSONArray()
+        for (i in maxOf(0, out.length() - 20) until out.length()) trimmed.put(out.get(i))
+        store.put("biz_notify_pending", trimmed.toString())
+    }
+
     fun notify(context: Context, id: Int, title: String, body: String) {
+        val store = CryptoStore(context)
+        if (inDnd(store)) { queuePending(store, id, title, body); return }
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

@@ -443,12 +443,39 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const h = new Date().getHours();
     return h >= 23 || h < 7;
   }
+  // A10 后台待通知：免打扰时段不丢弃，入队待时段结束/回前台补发（同 id 只留最新一条）
+  function mergePendingNotify(queue, item) {
+    const list = (Array.isArray(queue) ? queue : []).filter(x => x && x.id !== item.id);
+    list.push(item);
+    return list.slice(-20);
+  }
+  function queuePendingNotify(id, title, body) {
+    store.set('notify_pending', mergePendingNotify(store.get('notify_pending', []),
+      { id: id, title: title, body: body, at: Date.now() }));
+  }
+  function flushPendingNotify() {
+    if (inDnd()) return 0;
+    let queue = store.get('notify_pending', []);
+    // 后台 KbSync 可能在进程存活期间直接写了加密层，绕过 JS 内存缓存：回前台重读
+    try {
+      if (typeof Native !== 'undefined' && Native.secureGet) {
+        const raw = Native.secureGet('notify_pending');
+        if (raw) queue = JSON.parse(raw);
+      }
+    } catch (e) {}
+    if (!Array.isArray(queue) || !queue.length) return 0;
+    const fresh = queue.filter(x => x && Date.now() - (x.at || 0) < 3 * 86400000);
+    store.set('notify_pending', []);
+    fresh.forEach(x => { try { Native.notify(x.id, x.title, x.body); } catch (e) {} });
+    return fresh.length;
+  }
   function notifyOnce(kind, id, title, body) {
     const today = new Date().toDateString();
     const sent = store.get('notify_sent', {});
     if (sent[kind] === today) return;
     sent[kind] = today; store.set('notify_sent', sent);
-    if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
+    if (inDnd()) queuePendingNotify(id, title, body);
+    else { try { Native.notify(id, title, body); } catch(e) {} }
   }
 
   // 事件化提醒：唯一事件 ID + 已通知标记，重启/重登不重复弹
@@ -456,7 +483,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const done = store.get('notify_events', []);
     if (done.includes(eventId)) return;
     done.push(eventId); store.set('notify_events', done.slice(-200));
-    if (!inDnd()) { try { Native.notify(id, title, body); } catch(e) {} }
+    if (inDnd()) queuePendingNotify(id, title, body);
+    else { try { Native.notify(id, title, body); } catch(e) {} }
   }
 
   // ---------- 页面分级 ----------
@@ -662,12 +690,39 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return d.toDateString() === now.toDateString() ? '今天 ' + hm
       : (d.getMonth()+1) + '月' + d.getDate() + '日 ' + hm;
   };
-  const totalOf = rooms => rooms.reduce((s,r) =>
-    s + (parseFloat(r.meterBalance)||0) + (parseFloat(r.walletBalance)||0), 0);
+  // v2 水电口径：有分表明细时以分表和为准（meterBalance 汇总字段可能与明细不一致），
+  // 账户钱包单独计入；无明细才用汇总字段。分表按 meterNo+类型去重（同表重复上报只计一次）。
+  function waterRoomTotal(r) {
+    const meters = Array.isArray(r.meters) ? r.meters : [];
+    let meterSum = null;
+    if (meters.length) {
+      const seen = new Set(); meterSum = 0;
+      for (const mt of meters) {
+        const key = (mt.meterNo || '') + '|' + (mt.meterType || '');
+        if (mt.meterNo && seen.has(key)) continue;
+        if (mt.meterNo) seen.add(key);
+        meterSum += parseFloat(mt.meterBalance) || 0;
+      }
+    }
+    const meter = meterSum !== null ? meterSum : (parseFloat(r.meterBalance) || 0);
+    return meter + (parseFloat(r.walletBalance) || 0);
+  }
+  const totalOf = rooms => rooms.reduce((s, r) => s + waterRoomTotal(r), 0);
 
   function waterStatus() { return store.get('status_water', null); }
-  function setWaterStatus(ok, msg) {
-    store.set('status_water', { ok, msg: msg || '', at: Date.now() });
+  function setWaterStatus(ok, msg, kind) {
+    store.set('status_water', { ok, msg: msg || '', at: Date.now(), kind: kind || (ok ? 'ok' : 'unknown') });
+  }
+  // A4 水电错误分类：按原生错误文案归类，决定是否弹登录失效通知/是否值得自动重试
+  function classifySdError(msg) {
+    const m = String(msg || '');
+    if (/未绑定|绑定宿舍|绑定微信房间/.test(m)) return { kind: 'no-room', label: '未绑定房间', notifyLogin: false, retryable: false };
+    if (/会话已变更|已被新登录取代|清理未确认|正在退出/.test(m)) return { kind: 'session-changed', label: '会话已变更', notifyLogin: false, retryable: true };
+    if (/尚未登录|登录失败|账号或密码|密码不对|登录失效/.test(m)) return { kind: 'auth', label: '登录失效', notifyLogin: true, retryable: false };
+    if (/不是 JSON|无法解析|结构可能变了|没拿到 openid/.test(m)) return { kind: 'parse', label: '响应异常', notifyLogin: false, retryable: false };
+    if (/HTTP \d+/.test(m)) return { kind: 'http', label: '服务异常', notifyLogin: false, retryable: true };
+    if (/网络错误|timed out|timeout|Unable to resolve|Failed to connect/i.test(m)) return { kind: 'network', label: '网络异常', notifyLogin: false, retryable: true };
+    return { kind: 'unknown', label: '未知错误', notifyLogin: false, retryable: false };
   }
 
   function renderWater(rooms, fromCache) {
@@ -778,16 +833,17 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     // P0：阻断期间任何失败回调（含同账号登录失败）都不得回显旧缓存；阻断仅由明确登录验证成功解除
     if (cap && sdDisplayBlocked) return;
     if (cap && displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
-    setWaterStatus(false, err.message);
+    const cls = (typeof classifySdError === 'function') ? classifySdError(err.message) : { kind: 'unknown', label: '未知错误', notifyLogin: /登录|会话|密码|账号/.test(err.message) };
+    setWaterStatus(false, err.message, cls.kind);
     const rawCache = store.get('cache_water', null);
     const cache = cacheVisible(rawCache, sdSess.owner) ? rawCache : null;
     if (cache) {
       renderWater(cache.rooms, true);   // 失败不覆盖最后一次有效数据
-      showError($('sd-error2'), '刷新失败，显示的是缓存：' + err.message);
+      showError($('sd-error2'), '刷新失败（' + cls.label + '），显示的是缓存：' + err.message);
     } else if (!silent) {
       showError($('sd-error'), err.message);
     }
-    if (settings.notifyLogin && /登录|会话|密码|账号/.test(err.message)) {
+    if (settings.notifyLogin && cls.notifyLogin) {
       notifyOnce('login', 2002, '智慧水电登录失效', err.message + '，打开 App 重新登录');
     }
     renderHome();
@@ -1110,7 +1166,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     restoreSdLoginBtn();
     $('water-result').style.display = 'none';
     $('water-login').style.display = 'block';
-    $('sd-pass').value = '';
+    $('sd-pass').value = ''; $('sd-user').value = '';  // N2：退出后不留账号回填
     renderHome();
     await runLogoutExclusive(sdLogoutState, () => callNative('shuidianLogout'), () => {
       sdDisplayBlocked = true; sdBlockEpoch++;
@@ -1119,12 +1175,29 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!sdLogoutState.pending) { $('water-result').style.display = 'none'; renderHome(); }
   });
 
-  // 回到前台时课表缓存超过 30 分钟就静默同步（防调课漏看）
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !settings.autoRefresh) return;
+  // A6 前台刷新：回前台时课表/水电缓存超过 30 分钟静默同步；60 秒节流防 visibility+resume 双触发
+  function foregroundRefreshPlan(now, lastAt, autoRefresh, kbUpdatedAt, waterUpdatedAt) {
+    if (!autoRefresh || now - lastAt < 60000) return [];
+    const plan = [];
+    if (kbUpdatedAt && now - kbUpdatedAt > 30 * 60000) plan.push('kb');
+    if (waterUpdatedAt && now - waterUpdatedAt > 30 * 60000) plan.push('water');
+    return plan;
+  }
+  let lastForegroundAt = 0;
+  function onForeground() {
+    if (typeof flushPendingNotify === 'function') flushPendingNotify();
     const kb = jwCache('kb');
-    if (kb && Date.now() - kb.updatedAt > 30 * 60000) refreshJw(true, ['kb']);
-  });
+    const rawWater = store.get('cache_water', null);
+    const water = (!sdDisplayBlocked && cacheVisible(rawWater, sdSess.owner)) ? rawWater : null;
+    const plan = foregroundRefreshPlan(Date.now(), lastForegroundAt, settings.autoRefresh,
+      kb ? kb.updatedAt : 0, water ? water.updatedAt : 0);
+    if (!plan.length) return;
+    lastForegroundAt = Date.now();
+    if (plan.includes('kb')) refreshJw(true, ['kb']);
+    if (plan.includes('water')) refreshWater(true);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) onForeground(); });
+  window.__foregroundResume = onForeground;
   // 网络恢复自动同步
   function onNetworkOnline() {
     if (!settings.autoRefresh) return;
@@ -1703,7 +1776,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function clearJwSessionData() {
     invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
     ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-    store.del('cache_academic');
+    store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
     store.del('jw_status'); store.del('status_jw');
     clearWidgetData();
   }
@@ -1718,7 +1791,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (jwPending) {
       jwRefreshBlocked = jwGateAfter('restart-pending', jwRefreshBlocked);
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-      store.del('cache_academic');
+      store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
       store.del('status_jw'); store.del('jw_status');
       jwOwner = ''; store.del('jw_owner');
       clearWidgetData();
@@ -1809,6 +1882,34 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     d.setDate(d.getDate() + (week - a.week) * 7);
     return d;
   }
+  // A9 校历分段：周次按连续段切分（假期断周形成多段），段内周一必须严格 7 天递增
+  function calendarSegments(weeks) {
+    const arr = (weeks || []).slice().sort((a, b) => a.week - b.week);
+    const segs = [];
+    for (const w of arr) {
+      const last = segs[segs.length - 1];
+      if (last && w.week === last.endWeek + 1) { last.endWeek = w.week; last.weeks.push(w); }
+      else segs.push({ startWeek: w.week, endWeek: w.week, weeks: [w] });
+    }
+    return segs;
+  }
+  function calendarWeeksValid(weeks) {
+    if (!Array.isArray(weeks) || weeks.length < 8) return false;
+    const seen = new Set();
+    for (const w of weeks) {
+      if (!w || seen.has(w.week) || w.week < 1 || w.week > 30) return false;
+      seen.add(w.week);
+      const d = new Date(w.monday + 'T00:00:00');
+      if (isNaN(d) || d.getDay() !== 1) return false;  // 锚点必须是周一
+    }
+    const arr = weeks.slice().sort((a, b) => a.week - b.week);
+    for (let i = 1; i < arr.length; i++) {
+      const gapDays = Math.round((new Date(arr[i].monday + 'T00:00:00') -
+        new Date(arr[i - 1].monday + 'T00:00:00')) / 86400000);
+      if (gapDays !== 7 * (arr[i].week - arr[i - 1].week)) return false;
+    }
+    return true;
+  }
   // 校历同步：抓教务校历页，解析「周次 + 日期」行；失败保留旧锚点并报片段
   function parseCalendar(html) {
     const doc = parseDoc(html);
@@ -1823,23 +1924,29 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (!dates.length) return;
       dates.sort();
       const week = +wm[1];
-      if (week >= 1 && week <= 30 && !weeks.has(week)) weeks.set(week, dates[0]);
+      // 行内最早日期归一到该周周一（起止字段口径未核实，不假设首日就是周一）
+      const first = new Date(dates[0] + 'T00:00:00');
+      first.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+      const monday = first.getFullYear() + '-' + String(first.getMonth() + 1).padStart(2, '0') +
+        '-' + String(first.getDate()).padStart(2, '0');
+      if (week >= 1 && week <= 30 && !weeks.has(week)) weeks.set(week, monday);
     });
     const arr = [...weeks.entries()].map(([week, monday]) => ({ week, monday }))
       .sort((a, b) => a.week - b.week);
-    // 校验：至少 8 周、日期随周次递增
-    if (arr.length < 8) return null;
-    for (let i = 1; i < arr.length; i++) {
-      if (arr[i].monday <= arr[i-1].monday) return null;
-    }
+    // 校验（A9）：至少 8 周、锚点为周一、段内/跨段日期与周次差严格 7 天倍数
+    if (!calendarWeeksValid(arr)) return null;
     const sem = (doc.body.textContent.match(/\d{4}-\d{4}-[12]/) || [])[0] || '';
-    return { semester: sem, weeks: arr, updatedAt: Date.now() };
+    return { semester: sem, weeks: arr, segments: calendarSegments(arr).map(
+      g => ({ startWeek: g.startWeek, endWeek: g.endWeek })), updatedAt: Date.now() };
   }
   function renderCalState() {
     const el = $('cal-state'); if (!el) return;
     const cal = store.get('cache_calendar', null);
+    const segs = cal ? calendarSegments(cal.weeks) : [];
     el.textContent = cal
-      ? `${cal.semester || '本学期'} · 共 ${Math.max(...cal.weeks.map(w => w.week))} 周 · 第1周 ${cal.weeks[0].monday} 起 · 校准于 ${fmtTime(cal.updatedAt)}`
+      ? `${cal.semester || '本学期'} · 共 ${Math.max(...cal.weeks.map(w => w.week))} 周` +
+        (segs.length > 1 ? ` · ${segs.length} 段（` + segs.map(g => g.startWeek + '-' + g.endWeek + '周').join('、') + '）' : '') +
+        ` · 第${cal.weeks[0].week}周 ${cal.weeks[0].monday} 起 · 校准于 ${fmtTime(cal.updatedAt)}`
       : '未校准（手工锚点推算周次）';
   }
   async function syncCalendar() {
@@ -1857,6 +1964,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         lastHtml = res.html || res.data || '';
         cal = parseCalendar(lastHtml);
         if (cal) break;
+      }
+      if (cal && kbSem && cal.semester && cal.semester !== kbSem) {
+        throw new Error('校历学期 ' + cal.semester + ' 与课表学期 ' + kbSem + ' 不一致，保留旧锚点');
       }
       if (!cal) {
         const doc = parseDoc(lastHtml);
@@ -2151,19 +2261,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           const gsem = r => r['学年学期'] || r['学期'] || '';
           const oldKeys = new Set(prev.data.rows.map(r => gsem(r) + '|' + gname(r)));
           data.rows.filter(r => !oldKeys.has(gsem(r) + '|' + gname(r)))
-            .forEach(r => notifyEvent('grade:' + gsem(r) + ':' + gname(r), 2101,
+            .forEach(r => notifyEvent('grade:' + ownerAtStart + ':' + gsem(r) + ':' + gname(r), 2101,
               '新成绩公布', gname(r) + ' 已出分，打开 App 查看'));
         }
         if (kind === 'exam' && prev && prevCount > 0 && settings.notifyExam) {
           const sig = rows => rows.map(r => [r['课程'],r['日期'],r['场次'],r['考场'],r['考场座位号']].join('|')).sort().join(';');
           if (sig(data.rows) !== sig(prev.data.rows))
-            notifyEvent('exam-change:' + sig(data.rows).length + ':' + data.rows.length, 2102,
+            notifyEvent('exam-change:' + ownerAtStart + ':' + sig(data.rows).length + ':' + data.rows.length, 2102,
               '考试安排有变化', '打开 App 课表页的考试栏核对最新安排');
         }
         if (kind === 'kb' && prev && prevCount > 0 && settings.notifyKb !== false) {
           const sig = cs => cs.map(c => [c.day,c.section,c.name,c.detail].join('|')).sort().join(';');
           if (sig(data.courses) !== sig(prev.data.courses))
-            notifyEvent('kb-change:' + sig(data.courses).length + ':' + data.courses.length, 2104,
+            notifyEvent('kb-change:' + ownerAtStart + ':' + sig(data.courses).length + ':' + data.courses.length, 2104,
               '课表有变化（可能调课）', '打开 App 课表页核对最新安排');
         }
         store.set('cache_jw_' + kind, {
@@ -2316,7 +2426,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       jwRefreshBlocked = jwGateAfter(logoutError ? 'logout-failure' : 'logout-success', jwRefreshBlocked);
       invalidateJwRequests();  // 二次失效：退出期间万一启动的请求也无法回写
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-      store.del('cache_academic');
+      store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
       store.del('status_jw'); store.del('jw_status');
       jwOwner = ''; store.del('jw_owner');  // 清归属，残留带 owner 缓存按严格门控隐藏
       clearWidgetData();
@@ -2419,7 +2529,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function clearJwRecoverySessionData() {
     if (typeof invalidateJwRequests === 'function') invalidateJwRequests();
     ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
-    store.del('cache_academic'); store.del('status_jw'); store.del('jw_status');
+    store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理 store.del('status_jw'); store.del('jw_status');
     jwOwner = ''; store.del('jw_owner');
     if (typeof clearWidgetData === 'function') clearWidgetData();
   }
@@ -2697,6 +2807,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     store.del('cache_lxt_balance'); store.del('cache_lxt_probe');
     $('lxt-result').style.display = 'none';
     $('lxt-login').style.display = 'block';
+    $('lxt-mobile').value = ''; $('lxt-pass').value = ''; $('lxt-code').value = '';  // N2
+    $('lxt-body').innerHTML = ''; $('lxt-meta').textContent = '';
   });
   callNative('lxtState').then(st => {
     if (st.loggedIn) {
@@ -2830,7 +2942,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
     $('conduct-result').style.display = 'none';
     $('conduct-login').style.display = 'block';
-    $('ywtb-pass').value = '';
+    $('ywtb-pass').value = ''; $('ywtb-user').value = '';  // N2
     await runLogoutExclusive(ywtbLogoutState, () => callNative('conductLogout'), () => {
       ywtbDisplayBlocked = true; ywtbBlockEpoch++; hideYwtbDisplay();
     });
@@ -2887,6 +2999,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh
         && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);
     pushBgSync(); pushWidget();
+    if (typeof flushPendingNotify === 'function') flushPendingNotify();  // A10：冷启动补发免打扰期间入队的待通知
   }
   bootApp();
 </script>

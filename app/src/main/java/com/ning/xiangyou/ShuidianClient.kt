@@ -107,10 +107,14 @@ class ShuidianClient {
             val meters = JSONArray()
             var meterTotal = 0.0
             var hasMeter = false
+            val seenMeters = mutableSetOf<String>()
             val meterArr = r.optJSONArray("meter")
             if (meterArr != null) {
                 for (j in 0 until meterArr.length()) {
                     val m = meterArr.optJSONObject(j) ?: continue
+                    // v2 口径：同 meter_no+类型重复上报只保留一条，避免汇总翻倍
+                    val meterKey = m.optString("meter_no") + "|" + m.optString("meter_type")
+                    if (m.optString("meter_no").isNotBlank() && !seenMeters.add(meterKey)) continue
                     val bal = m.optString("meter_balance")
                     bal.toDoubleOrNull()?.let { meterTotal += it; hasMeter = true }
                     meters.put(
@@ -126,7 +130,7 @@ class ShuidianClient {
                 JSONObject()
                     .put("houseNo", r.optString("house_no"))
                     .put("houseAddr", r.optString("house_addr"))
-                    .put("meterBalance", if (hasMeter) String.format("%.2f", meterTotal) else r.optString("meter_balance"))
+                    .put("meterBalance", if (hasMeter) String.format(java.util.Locale.US, "%.2f", meterTotal) else r.optString("meter_balance"))
                     .put("walletBalance", r.optString("wallet_balance"))
                     .put("payType", r.optString("pay_type"))
                     .put("payCustomerFlag", r.optString("pay_customer_flag"))

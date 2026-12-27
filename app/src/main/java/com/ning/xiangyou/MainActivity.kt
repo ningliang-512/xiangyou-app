@@ -135,6 +135,16 @@ class MainActivity : Activity() {
         registerNetworkCallback()
     }
 
+    /** A6：WebView visibilitychange 在切应用回前台时不保证触发，原生 resume 补一刀（JS 侧节流）。 */
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "window.__foregroundResume && window.__foregroundResume()", null
+            )
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (jwWebLogin.isOpen) {
