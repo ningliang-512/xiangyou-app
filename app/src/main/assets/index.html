@@ -1140,6 +1140,47 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const mask = $('announce-mask');
     if (mask) mask.style.display = 'none';
   }
+  // 弹窗统一收起（ning 2026-12-28）：点遮罩/空白/非弹窗区域关闭，
+  // 点内容区不误关。覆盖公告弹窗、U/恢复面板、权限说明展开、周选择、toast；
+  // 系统权限弹窗与原生网页登录浮层不归 JS 管。只收起视觉，不吞掉这次点击
+  // 本身的动作（点底栏照常切页）。
+  function clickInside(target, selector) {
+    return !!(target && target.closest && target.closest(selector));
+  }
+  function dismissPopupsOnOutsideClick(e) {
+    const t = e && e.target;
+    if (!t) return;
+    const mask = $('announce-mask');
+    if (mask && mask.style && mask.style.display && mask.style.display !== 'none') {
+      if (t === mask) closeAnnounceModal();
+      return; // 公告打开时点击只作用于公告，不连带收起下层浮层
+    }
+    const panel = $('jw-recover-panel');
+    if (panel && panel.style && panel.style.display && panel.style.display !== 'none'
+        && !clickInside(t, '#jw-recover-panel')) {
+      // U/恢复面板只收起视觉：不解除登录门控、不删退出意图、不清已绑定选择，
+      // 回课表页由 syncJwPanelVisibility 再现，仍须在面板内做选择。
+      panel.style.display = 'none';
+    }
+    const tipBtn = t.closest ? t.closest('[data-perm-tip]') : null;
+    if (!clickInside(t, '.perm-tip')) {
+      document.querySelectorAll('.perm-tip.open').forEach(tip => {
+        if (!tipBtn || tip.id !== 'perm-tip-' + tipBtn.dataset.permTip)
+          tip.classList.remove('open');
+      });
+    }
+    const picker = $('week-picker');
+    if (picker && picker.innerHTML && !clickInside(t, '#week-picker')
+        && !clickInside(t, '#kb-week-title')) {
+      picker.innerHTML = '';
+    }
+    const toast = $('toast');
+    if (toast && toast.classList && toast.classList.contains('show')
+        && Date.now() - (+(toast.dataset && toast.dataset.shownAt) || 0) > 300) {
+      // 300ms 护栏：触发 toast 的那次点击冒泡到 document 时不能立刻把它关掉
+      toast.classList.remove('show');
+    }
+  }
   function showAnnouncement(a) {
     const el = $('announcement');
     if (el) el.innerHTML = announcementHtml(a, esc);
@@ -1261,7 +1302,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('announce-close')?.addEventListener('click', closeAnnounceModal);
   $('announce-x')?.addEventListener('click', closeAnnounceModal);
-  $('announce-mask')?.addEventListener('click', e => { if (e.target === $('announce-mask')) closeAnnounceModal(); });
+  document.addEventListener('click', dismissPopupsOnOutsideClick);
   document.querySelector('nav button[data-page=settings]')?.addEventListener('click', () => { renderCalState(); renderSettingsStatus(); });
   $('btn-detail-back').addEventListener('click', () => {
     if (!window.__handleBack()) showPage('course');
@@ -2140,7 +2181,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
             : '已被系统拒绝，点右侧去系统设置里开启',
         btn: notifyAction === 'request' ? '去开启' : '去设置',
         action: notifyAction === 'request' ? 'request' : 'guide_settings' },
-      { key: 'battery', title: '电池优化豁免',
+      { key: 'battery', title: '电池优化',
         state: p.batteryStatus === 'exempt' ? '已豁免' : '未豁免',
         ok: p.batteryStatus === 'exempt',
         hint: p.batteryStatus === 'exempt'
@@ -2148,16 +2189,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           : '未豁免时省电模式可能延迟后台同步与提醒，点右侧去系统设置',
         btn: '去设置',
         action: 'battery_settings' },
-      { key: 'autostart', title: '自启动 / 后台运行',
+      { key: 'autostart', title: '自启动项',
         state: '系统设置项', ok: true,
         hint: 'ColorOS 路径：应用详情 → 耗电管理 → 允许自启动、允许后台活动；' +
           '或手机管家 → 权限隐私 → 自启动管理。关着时后台同步可能被杀、开机不恢复',
         btn: '去设置', action: 'app_details' },
-      { key: 'boot', title: '开机自启',
+      { key: 'boot', title: '开机启动',
         state: '已声明 · 无需授权', ok: true,
         hint: '开机/升级后自动重排课程考试提醒与后台同步；若 ColorOS 关了自启动，仍需在上一项放行',
         btn: '去设置', action: 'app_details' },
-      { key: 'network', title: '网络',
+      { key: 'network', title: '网络访问',
         state: '已声明 · 无需授权', ok: true,
         hint: '查课表/水电/操行分/乐校通与网络恢复自动同步用，安装时已授予；流量/联网控制在应用详情里调',
         btn: '去设置', action: 'app_details' }
@@ -2247,12 +2288,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast';
       el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.textContent = msg;
+    el.dataset.shownAt = String(Date.now());
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'未发布', d:'2026-12-28', items:['权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
+    { v:'未发布', d:'2026-12-28', items:['权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页','所有弹窗点空白处可收起，点内容不误关'] },
     { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
     { v:'0.13.3', d:'2026-12-27', items:['前台刷新、水电错误分类','免打扰待通知补发','各数据源退出清理','校历分段校验、水电口径去重'] },
     { v:'风险7 收尾', d:'2026-12-27', items:['旧数据 epoch 迁移','账号清理未确认恢复面板','条件退出与凭证清理加固'] },
