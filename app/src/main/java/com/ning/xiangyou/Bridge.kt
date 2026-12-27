@@ -2,8 +2,13 @@ package com.ning.xiangyou
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -110,9 +115,82 @@ class Bridge(
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            // 记录问过：与 shouldShowRequestPermissionRationale 一起区分
+            // 「从未问过/可再弹」与「永久拒绝只能跳设置」（PermissionLogic）
+            store.put(KEY_NOTIFY_ASKED, "1")
             activity.runOnUiThread {
                 activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
             }
+        }
+    }
+
+    /**
+     * 权限管理页状态（只读查询，不弹窗、不跳页）：
+     * 通知（运行时授权）/ 电池优化豁免（系统设置）/ 开机自启（已声明）。
+     * 自启动与后台运行是 ColorOS 系统设置项，无标准 API 可查，
+     * JS 只展示说明 + 跳应用详情页。
+     */
+    @JavascriptInterface
+    fun getPermissionState(cbId: String) {
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        val asked = store.get(KEY_NOTIFY_ASKED) == "1"
+        val rationale = Build.VERSION.SDK_INT >= 33 &&
+            activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        val pm = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val exempt = pm.isIgnoringBatteryOptimizations(activity.packageName)
+        reply(
+            cbId, JSONObject()
+                .put("ok", true)
+                .put("sdk", Build.VERSION.SDK_INT)
+                .put("manufacturer", Build.MANUFACTURER ?: "")
+                .put("notifyGranted", granted)
+                .put(
+                    "notifyStatus",
+                    PermissionLogic.notifyStatus(Build.VERSION.SDK_INT, granted, asked, rationale)
+                )
+                .put("batteryExempt", exempt)
+                .put("batteryStatus", PermissionLogic.batteryStatus(exempt))
+                .put("bootDeclared", true)
+        )
+    }
+
+    /**
+     * 跳系统电池优化页。不声明 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+     * （不为一个跳转新增权限）：豁免请求弹窗页无此声明会被系统静默
+     * 关闭（s2b 实测），故直达电池优化列表页，用户在列表里把本应用
+     * 改为不优化；列表页不存在时退应用详情页。
+     */
+    @JavascriptInterface
+    fun openBatterySettings() {
+        activity.runOnUiThread {
+            val pkg = Uri.parse("package:" + activity.packageName)
+            val candidates = listOf(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+            )
+            for (intent in candidates) {
+                try {
+                    activity.startActivity(intent)
+                    return@runOnUiThread
+                } catch (_: Exception) { /* 试下一个 */ }
+            }
+        }
+    }
+
+    /** 跳应用详情设置页（自启动/后台运行在 ColorOS 里从这里进耗电管理）。 */
+    @JavascriptInterface
+    fun openAppDetailsSettings() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + activity.packageName)
+                    )
+                )
+            } catch (_: Exception) {}
         }
     }
 
@@ -570,5 +648,9 @@ class Bridge(
         } catch (e: Exception) {
             reply(cbId, JSONObject().put("ok", false).put("error", "水电退出启动失败，请重试"))
         }
+    }
+
+    private companion object {
+        const val KEY_NOTIFY_ASKED = "perm_notify_asked"
     }
 }

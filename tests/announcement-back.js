@@ -92,7 +92,11 @@ eq('桥方法无URL参数', /fun fetchAnnouncement\(cbId: String\)/.test(bridgeK
 const mainKt = fs.readFileSync(path.join(root,
   'app/src/main/java/com/ning/xiangyou/MainActivity.kt'), 'utf8');
 eq('原生返回问JS路由栈', mainKt.includes('window.__handleBack'), true);
-eq('公告占位在仪表盘', html.includes('<div id="announcement"></div>'), true);
+eq('公告占位在设置子页', html.includes('id="page-announce"') && html.includes('<div id="announcement"></div>'), true);
+eq('仪表盘无公告占位', html.split('id="page-home"')[1].split('</section>')[0].includes('announcement'), false);
+eq('公告弹窗存在', html.includes('id="announce-mask"') && html.includes('id="announce-close"'), true);
+eq('设置分级子页', ['page-set-remind','page-set-sync'].every(id => html.includes('id="' + id + '"')), true);
+eq('设置首页入口', html.includes('data-goto="set-remind"') && html.includes('data-goto="set-sync"') && html.includes('data-goto="announce"'), true);
 const sample = JSON.parse(fs.readFileSync(path.join(root, 'announcement.json'), 'utf8'));
 eq('仓库公告示例可解析', parseAnnouncement(sample) !== null, true);
 

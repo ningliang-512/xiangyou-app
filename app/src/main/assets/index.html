@@ -38,13 +38,24 @@
   .page-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 2px 4px; }
   .page-sub { margin:4px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
   .now-line { margin:10px 2px 0; color:var(--muted); font-size:12px; }
-  /* 公告卡（仪表盘，拉不到时不占位） */
+  /* 公告卡（设置子页 + 打开弹窗，拉不到时不占位） */
   .announce-card { background:var(--tint); border-radius:22px; padding:14px 16px; margin:12px 0 0; }
   .announce-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
   .announce-title { font-size:15px; font-weight:800; }
   .announce-date { flex:none; color:var(--muted); font-size:12px; }
   .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
     white-space:pre-wrap; word-break:break-word; }
+  .announce-mask { position:fixed; inset:0; z-index:60; background:rgba(20,32,54,.45);
+    display:flex; align-items:center; justify-content:center; padding:24px; }
+  .announce-modal { background:var(--surface); border-radius:28px; padding:20px;
+    width:100%; max-width:420px; max-height:80vh; overflow:auto;
+    box-shadow:0 18px 48px rgba(47,85,164,.25); animation:subpage-in .22s ease; }
+  .announce-modal .announce-card { background:var(--tint); margin:0 0 14px; }
+  .announce-modal .btn { width:100%; }
+  .announce-modal { position:relative; }
+  .announce-x { position:absolute; top:10px; right:12px; width:36px; height:36px;
+    border:0; border-radius:999px; background:var(--tint); color:var(--muted);
+    font-size:20px; line-height:1; font-weight:700; }
   .capsule { flex:none; min-height:44px; padding:10px 18px; border:0; border-radius:999px;
     background:var(--surface); color:var(--primary); font-size:14px; font-weight:700;
     box-shadow:0 4px 14px rgba(47,85,164,.12); }
@@ -327,6 +338,9 @@
 
   /* 设置页分组与反馈 */
   .set-card { padding:6px 18px; }
+  .perm-state { font-weight:800; }
+  .perm-state.ok { color:var(--primary); }
+  .perm-state.warn { color:var(--error); }
   .set-card .row { min-height:52px; }
   .set-field { padding:10px 0 14px; border-top:1px solid var(--line); }
   .set-field label { margin:0 0 6px; }
@@ -358,7 +372,6 @@
       <p class="page-sub" id="home-subtitle"></p></div>
       <button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button>
     </div>
-    <div id="announcement"></div>
     <div id="home-status"></div>
     <div class="now-line" id="home-now"></div>
     <div id="reminders"></div>
@@ -499,6 +512,7 @@
     <div class="card" id="lxt-card">
       <h2>乐校通个人余额</h2>
       <p class="hint">洗澡/饮水/洗衣的个人预付费账户，和宿舍水电表分开。只查余额，不充值不消费；密码不保存，只加密存会话。</p>
+      <p class="hint" style="color:var(--warn,#b45309)">提醒：乐校通是单会话，在这里登录会把小程序/原 App 里的账号顶掉线；反过来那边登录也会顶掉这里。没必要就别登录，余额在小程序里看也一样。</p>
       <div id="lxt-login">
         <label for="lxt-mobile">手机号</label>
         <input type="tel" id="lxt-mobile" placeholder="乐校通绑定的手机号">
@@ -602,7 +616,40 @@
         <span class="acct-mgmt-state" id="set-src-lxt">未登录</span>
         <span class="acct-mgmt-chev">›</span></button>
     </div>
-    <h3 class="group">提醒</h3>
+    <h3 class="group">功能</h3>
+    <div class="card">
+      <button class="acct-mgmt-row" data-goto="set-remind">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒</span>
+        <span class="acct-mgmt-sub">课程 / 考试 / 调课 / 低余额 / 免打扰</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="set-sync">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">同步与缓存</span>
+        <span class="acct-mgmt-sub">自动刷新 / 校历 / 后台同步 / 清除</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="set-perm">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">权限管理</span>
+        <span class="acct-mgmt-sub" id="set-perm-sub">通知 / 电池优化 / 自启动</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+    </div>
+    <h3 class="group">关于</h3>
+    <div class="card set-card">
+      <button class="acct-mgmt-row" data-goto="announce">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">公告</span>
+        <span class="acct-mgmt-sub" id="set-announce-sub">查看最新公告</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="changelog">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">版本更新日志</span>
+        <span class="acct-mgmt-sub">每个版本修改与新增的内容</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
+    </div>
+  </section>
+
+  <!-- 提醒配置（设置子页） -->
+  <section class="page subpage" id="page-set-remind">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>提醒</h1>
+      <p class="page-sub">通知权限与各类提醒开关</p></div></div>
     <div class="card set-card">
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
         <button class="btn btn-secondary ghost" id="btn-notify-perm">去开启</button></div>
@@ -629,7 +676,13 @@
       <div class="row"><div>测试通知<div class="hint">验证通知权限与通道是否可用</div></div>
         <button class="btn btn-secondary ghost" id="btn-notify-test">发送</button></div>
     </div>
-    <h3 class="group">同步与缓存</h3>
+  </section>
+
+  <!-- 同步与缓存配置（设置子页） -->
+  <section class="page subpage" id="page-set-sync">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>同步与缓存</h1>
+      <p class="page-sub">自动刷新、校历与缓存清理</p></div></div>
     <div class="card set-card">
       <div class="row"><div>打开自动刷新<div class="hint">含网络恢复后自动同步</div></div>
         <input type="checkbox" id="set-auto-refresh"></div>
@@ -641,14 +694,27 @@
       <div class="row"><span>清除余额历史</span><button class="btn btn-secondary ghost" id="btn-clear-history">清除</button></div>
       <p>清除缓存不影响登录状态；退出登录在各数据页。</p>
     </div>
-    <h3 class="group">关于</h3>
-    <div class="card set-card">
-      <button class="acct-mgmt-row" data-goto="changelog">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">版本更新日志</span>
-        <span class="acct-mgmt-sub">每个版本修改与新增的内容</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-      <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
+  </section>
+
+  <!-- 权限管理（设置子页；状态由原生 getPermissionState 提供） -->
+  <section class="page subpage" id="page-set-perm">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>权限管理</h1>
+      <p class="page-sub">提醒能不能准时弹，看这几项</p></div></div>
+    <div class="card set-card" id="perm-list">
+      <div class="row"><div>检查中…<div class="hint">正在读取系统权限状态</div></div></div>
     </div>
+    <p class="hint" style="margin:12px 4px">自启动、后台运行、电池优化是 ColorOS 系统设置，不是应用权限，
+      只能在系统设置里手动开；本应用不声明精确闹钟，提醒用非精确闹钟，省电模式下可能延迟几分钟。</p>
+  </section>
+
+  <!-- 公告（设置子页；打开 App 也会弹窗） -->
+  <section class="page subpage" id="page-announce">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>公告</h1>
+      <p class="page-sub">开发者推送的最新消息</p></div></div>
+    <div id="announcement"></div>
+    <div class="card" id="announce-empty"><p>暂时没有公告。</p></div>
   </section>
 
   <!-- 版本更新日志（关于子页，条目按 git 历史整理） -->
@@ -659,6 +725,15 @@
     <div class="card set-card" id="changelog-list"></div>
   </section>
 </main>
+
+<!-- 公告弹窗：每次打开 App 弹出，关闭后当次不再弹 -->
+<div class="announce-mask" id="announce-mask" style="display:none">
+  <div class="announce-modal" role="dialog" aria-label="公告">
+    <button class="announce-x" id="announce-x" aria-label="关闭公告">×</button>
+    <div id="announce-modal-body"></div>
+    <button class="btn btn-primary" id="announce-close">知道了</button>
+  </div>
+</div>
 
 <!-- 恢复面板固定在导航上方；按钮显隐逻辑不变 -->
 <div class="recovery" id="jw-recover-panel" style="display:none">
@@ -1027,7 +1102,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       renderHome();
     } catch(e) {}
   }
-  // ---------- 公告（仪表盘） ----------
+  // ---------- 公告（设置子页 + 打开弹窗） ----------
   // 原生层写死地址拉取 announcement.json 原文；解析失败/停用一律不展示。
   // 字段 {title, body, date, enabled}，body 也接受 content 别名。
   function parseAnnouncement(raw) {
@@ -1055,22 +1130,37 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const body = a.body ? '<div class="announce-body">' + escFn(a.body) + '</div>' : '';
     return '<div class="announce-card">' + head + body + '</div>';
   }
-  // 启动拉一次；拉不到/解析失败静默清空，不报错不弹框，不收集数据。
+  // 启动拉一次：渲染到设置公告页，并弹窗（每次打开弹，关闭后当次不再弹；
+  // 公告内容变化视为新公告再弹）。拉不到/解析失败静默，不报错。
+  let dismissedAnnounceSig = '';
+  function announceSig(a) { return a ? (a.title + '|' + a.date + '|' + a.body) : ''; }
+  function closeAnnounceModal() {
+    const mask = $('announce-mask');
+    if (mask) mask.style.display = 'none';
+  }
   async function loadAnnouncement() {
     try {
       const res = await callNative('fetchAnnouncement');
       const a = parseAnnouncement(res && res.body);
       const el = $('announcement');
       if (el) el.innerHTML = announcementHtml(a, esc);
-    } catch (e) {
-      try { const el = $('announcement'); if (el) el.innerHTML = ''; } catch (e2) {}
-    }
+      const empty = $('announce-empty');
+      if (empty) empty.style.display = a ? 'none' : 'block';
+      const sub = $('set-announce-sub');
+      if (sub) sub.textContent = a ? ((a.title || '最新公告') + (a.date ? ' · ' + a.date : '')) : '暂时没有公告';
+      if (a && announceSig(a) !== dismissedAnnounceSig) {
+        const body = $('announce-modal-body');
+        const mask = $('announce-mask');
+        if (body && mask) { body.innerHTML = announcementHtml(a, esc); mask.style.display = 'flex'; }
+        dismissedAnnounceSig = announceSig(a);
+      }
+    } catch (e) { /* 静默：设置页保留空状态 */ }
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -1117,6 +1207,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 不提交不取消；网页登录浮层由原生先行处理，不进这里。
   window.__handleBack = function() {
     try {
+      const mask = $('announce-mask');
+      if (mask && mask.style && mask.style.display && mask.style.display !== 'none') {
+        closeAnnounceModal(); return true;
+      }
       const panel = $('jw-recover-panel');
       if (panel && panel.style && panel.style.display && panel.style.display !== 'none')
         return true;
@@ -1143,6 +1237,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const el = t && t.closest ? t.closest('[data-goto]') : null;
     if (!el || !el.dataset || !el.dataset.goto) return;
     showPage(el.dataset.goto);
+    if (el.dataset.goto === 'set-perm' && typeof refreshPermState === 'function') refreshPermState();
     if (el.dataset.jwTab && typeof JW_RENDER !== 'undefined' && JW_RENDER[el.dataset.jwTab]) {
       jwTab = el.dataset.jwTab;
       document.querySelectorAll('#jw-seg button').forEach(b =>
@@ -1151,6 +1246,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       JW_RENDER[jwTab]();
     }
   });
+  $('announce-close')?.addEventListener('click', closeAnnounceModal);
+  $('announce-x')?.addEventListener('click', closeAnnounceModal);
+  $('announce-mask')?.addEventListener('click', e => { if (e.target === $('announce-mask')) closeAnnounceModal(); });
   document.querySelector('nav button[data-page=settings]')?.addEventListener('click', () => { renderCalState(); renderSettingsStatus(); });
   $('btn-detail-back').addEventListener('click', () => {
     if (!window.__handleBack()) showPage('course');
@@ -1744,6 +1842,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   let lastForegroundAt = 0;
   function onForeground() {
     if (typeof flushPendingNotify === 'function') flushPendingNotify();
+    if (typeof refreshPermState === 'function') refreshPermState();
     const kb = jwCache('kb');
     const rawWater = store.get('cache_water', null);
     const water = (!sdDisplayBlocked && cacheVisible(rawWater, sdSess.owner)) ? rawWater : null;
@@ -2000,6 +2099,96 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
        <div><div class="t">${esc(r.t)}</div><div class="d">${esc(r.d)}</div></div></div>`).join('');
   }
 
+
+  // ---------- 权限管理（状态来自原生 getPermissionState，判定与 PermissionLogic 一致） ----------
+  // 纯函数：开启提醒类功能时的动作。none=已授权；request=弹原生授权；
+  // guide_settings=已拒绝，给引导跳系统设置（开关照常保存，开权限后生效）。
+  function permNotifyAction(notifyStatus) {
+    if (notifyStatus === 'granted' || notifyStatus === 'not_required') return 'none';
+    if (notifyStatus === 'can_request') return 'request';
+    return 'guide_settings';
+  }
+  // 纯函数：权限页行模型。btn 为空=只说明不给开关（网络/开机无需授权）。
+  function permViewModel(p) {
+    p = p || {};
+    const notifyAction = permNotifyAction(p.notifyStatus);
+    const rows = [
+      { key: 'notify', title: '通知权限',
+        state: p.notifyStatus === 'not_required' ? '系统免授权'
+          : p.notifyStatus === 'granted' ? '已开启'
+          : p.notifyStatus === 'denied_settings' ? '已拒绝' : '未开启',
+        ok: notifyAction === 'none',
+        hint: notifyAction === 'none'
+          ? '课程/考试/调课/低余额提醒可正常弹出'
+          : notifyAction === 'request'
+            ? '未开启时提醒只能进提醒中心，点右侧弹系统授权'
+            : '已被系统拒绝，点右侧去系统设置里开启',
+        btn: notifyAction === 'none' ? '' : notifyAction === 'request' ? '去开启' : '去系统设置',
+        action: notifyAction },
+      { key: 'battery', title: '电池优化豁免',
+        state: p.batteryStatus === 'exempt' ? '已豁免' : '未豁免',
+        ok: p.batteryStatus === 'exempt',
+        hint: p.batteryStatus === 'exempt'
+          ? '后台同步与提醒不受省电限制'
+          : '未豁免时省电模式可能延迟后台同步与提醒，点右侧去系统设置',
+        btn: p.batteryStatus === 'exempt' ? '' : '去设置',
+        action: 'battery_settings' },
+      { key: 'autostart', title: '自启动 / 后台运行',
+        state: '系统设置项', ok: true,
+        hint: 'ColorOS 路径：应用详情 → 耗电管理 → 允许自启动、允许后台活动；' +
+          '或手机管家 → 权限隐私 → 自启动管理。关着时后台同步可能被杀、开机不恢复',
+        btn: '去设置', action: 'app_details' },
+      { key: 'boot', title: '开机自启',
+        state: '已声明 · 无需授权', ok: true,
+        hint: '开机/升级后自动重排课程考试提醒与后台同步；若 ColorOS 关了自启动，仍需在上一项放行',
+        btn: '', action: 'none' },
+      { key: 'network', title: '网络',
+        state: '已声明 · 无需授权', ok: true,
+        hint: '查课表/水电/操行分/乐校通与网络恢复自动同步用，安装时已授予',
+        btn: '', action: 'none' }
+    ];
+    return rows;
+  }
+  let permState = null;
+  function renderPermissionPage() {
+    const el = $('perm-list'); if (!el) return;
+    if (!permState) return;
+    el.innerHTML = permViewModel(permState).map(r =>
+      '<div class="row"><div>' + esc(r.title) +
+      ' <span class="perm-state ' + (r.ok ? 'ok' : 'warn') + '">' + esc(r.state) + '</span>' +
+      '<div class="hint">' + esc(r.hint) + '</div></div>' +
+      (r.btn ? '<button class="btn btn-secondary ghost" data-perm-action="' + esc(r.action) +
+        '" style="white-space:nowrap">' + esc(r.btn) + '</button>' : '') +
+      '</div>').join('');
+    const sub = $('set-perm-sub');
+    if (sub) sub.textContent = permNotifyAction(permState.notifyStatus) === 'none'
+      ? '通知已开启 / 电池优化 / 自启动' : '通知未开启，提醒可能不弹';
+    const ns = $('notify-state');
+    if (ns) ns.textContent = permNotifyAction(permState.notifyStatus) === 'none'
+      ? '已开启' : '未开启，提醒只能进提醒中心';
+  }
+  async function refreshPermState() {
+    try {
+      if (typeof Native === 'undefined' || !Native.getPermissionState) return null;
+      permState = await callNative('getPermissionState');
+      renderPermissionPage();
+      return permState;
+    } catch (e) { return null; }
+  }
+  // 开提醒类功能时：未授权弹原生，已拒绝给引导。返回是否已处理提示。
+  async function ensureNotifyPermission() {
+    const p = permState || await refreshPermState();
+    const action = permNotifyAction(p && p.notifyStatus);
+    if (action === 'none') return false;
+    if (action === 'request') {
+      try { Native.requestNotifyPermission(); } catch (e) {}
+      showToast('请在系统弹窗中允许通知，提醒才能弹出');
+    } else {
+      showToast('通知已被拒绝，去「设置 → 权限管理」开启后提醒即生效');
+    }
+    return true;
+  }
+
   // ---------- 设置页 ----------
   function renderSettingsStatus() {
     const kb = jwCache('kb');
@@ -2047,7 +2236,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'未发布', d:'2026-12-28', items:['原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：仪表盘可显示远程公告','返回键逐级返回，不再直接回桌面','设置页分组整理，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
+    { v:'未发布', d:'2026-12-28', items:['权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页'] },
     { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
     { v:'0.13.3', d:'2026-12-27', items:['前台刷新、水电错误分类','免打扰待通知补发','各数据源退出清理','校历分段校验、水电口径去重'] },
     { v:'风险7 收尾', d:'2026-12-27', items:['旧数据 epoch 迁移','账号清理未确认恢复面板','条件退出与凭证清理加固'] },
@@ -2084,8 +2273,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',
       notifyCourse:'课程提醒', notifyExamSoon:'考试提醒',
       lowThreshold:'低余额阈值', courseLead:'提前提醒' };
+    const NOTIFY_KEYS = ['notifyLow','notifyLogin','notifyAnomaly','notifyGrade',
+      'notifyExam','notifyKb','notifyCourse','notifyExamSoon'];
     const on = (id, key, parse) => $(id).addEventListener('change', e => {
       settings[key] = parse ? parse(e.target.value) : e.target.checked;
+      if (!parse && settings[key] && NOTIFY_KEYS.includes(key)) ensureNotifyPermission();
       saveSettings(); renderHome(); if (typeof pushReminders === 'function') pushReminders();
       showToast('✓ ' + (SET_LABEL[key] || '设置') + (parse
         ? '已设为 ' + settings[key] + (key === 'courseLead' ? ' 分钟' : ' 元')
@@ -2100,7 +2292,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     on('set-notify-grade', 'notifyGrade');
     on('set-notify-exam', 'notifyExam');
     on('set-notify-kb', 'notifyKb');
-    $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
+    $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); if (settings.bgSync) ensureNotifyPermission(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
       saveSettings(); renderHome(); if (typeof pushReminders === 'function') pushReminders();
@@ -2117,19 +2309,36 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       v => Math.min(9999, Math.max(0, parseFloat(v) || 0)));
     on('set-course-lead', 'courseLead',
       v => Math.min(180, Math.max(1, parseInt(v, 10) || 15)));
-    $('btn-notify-perm').addEventListener('click', () => {
-      if (state.notifyGranted) { showToast('✓ 通知权限已开启'); return; }
-      if (window._notifyPermAsked) {
+    $('btn-notify-perm').addEventListener('click', async () => {
+      const p = await refreshPermState();
+      const action = permNotifyAction(p ? p.notifyStatus
+        : (state.notifyGranted ? 'granted' : 'can_request'));
+      if (action === 'none') { showToast('✓ 通知权限已开启'); return; }
+      if (action === 'guide_settings') {
         try { Native.openNotifySettings(); } catch(e) {}
         showToast('在系统设置里开启通知后返回即可');
         return;
       }
-      window._notifyPermAsked = true;
       try { Native.requestNotifyPermission(); } catch(e) {}
       showToast('请在系统弹窗中允许通知');
     });
-    $('btn-notify-test').addEventListener('click', () => {
-      if (!state.notifyGranted) { showToast('通知权限未开启，先点「去开启」'); return; }
+    // 权限管理页按钮（事件委托，行由 renderPermissionPage 重绘）
+    $('perm-list').addEventListener('click', async e => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-perm-action]') : null;
+      if (!btn) return;
+      const action = btn.dataset.permAction;
+      try {
+        if (action === 'request') { Native.requestNotifyPermission(); showToast('请在系统弹窗中允许通知'); }
+        else if (action === 'guide_settings') { Native.openNotifySettings(); showToast('在系统设置里开启通知后返回即可'); }
+        else if (action === 'battery_settings') { Native.openBatterySettings(); showToast('在系统页里允许不受电池优化限制后返回'); }
+        else if (action === 'app_details') { Native.openAppDetailsSettings(); showToast('耗电管理里允许自启动与后台活动'); }
+      } catch (err) {}
+    });
+    refreshPermState();
+    $('btn-notify-test').addEventListener('click', async () => {
+      const p = await refreshPermState();
+      const granted = p ? permNotifyAction(p.notifyStatus) === 'none' : state.notifyGranted;
+      if (!granted) { showToast('通知权限未开启，先点「去开启」'); return; }
       try { Native.notify(2999, '湘邮助手测试通知', '通知通道可用，课程/考试/调课/低余额提醒会这样弹出'); } catch(e) {}
       showToast('✓ 测试通知已发送');
     });
