@@ -26,7 +26,7 @@ enum class JwPendingOrigin { LOGIN, LOGOUT, LEGACY, NONE, UNKNOWN }
  * 走 C5）；C6（I 不存在且 E 有效）；C7（I≠EI）；C8（E≠EE）。
  * C1（参数空）与 C0（busy）在准入入口处理，C10/C11（写入/入队/
  * 清理失败、被取代）在编排与 FIFO 终态处理，C13（迁移 commit
- * 失败置位 M）未实施（迁移缺口），仅保留 C12 判定位置。
+ * 失败置位 M）在快照迁移路径实施（尾巴1），失败后按 C12 拒绝。
  */
 fun jwConditionalLogoutDecision(
     migrationFailed: Boolean,
@@ -60,7 +60,7 @@ fun jwConditionalLogoutDecision(
  * - R6a 非 EN 且复核时无凭证 → state_changed
  * - R7 非 EN 且 I≠EI → state_changed
  * - R8 非 EN 且 E≠EE 或 E 缺失 → state_changed / state_unknown
- *   （E 缺失无法证明同代际，迁移未实施，按不可信拒绝）
+ *   （E 缺失无法证明同代际；迁移在快照读取时完成，未经快照的准入按不可信拒绝）
  * - R9 来源 NONE 与 P=true 矛盾，或来源 txId 防御复核不一致
  *   → state_unknown
  * - R10 非 EN、身份与代际号均匹配、来源不矛盾 → 匹配（null）
@@ -143,12 +143,14 @@ fun jwLegacyOrigin(
  * persistLock 内同一次读完身份 I、代际号 E、pending P、未确认 U
  * 与迁移失败标记 M 后调用本函数；本函数只组装，不读存储、不取锁。
  *
- * 口径（如实记录缺口，不冒充已实施）：
- * - 升级迁移未实施：E 缺失时不补写代际号，epoch 返回 null，
- *   migrationState="epoch_missing"，条件/恢复清理按既有 C5/R8/R11
- *   拒绝。旧数据（有凭证无代际号）因此走不通条件清理，fail-closed。
- * - epochMigrationFailed 现无置位路径（迁移未实施），M 恒为 false
- *   除非测试注入；M=true 时按 rev8 4.4 第 5 条 epoch 返回 null、
+ * 口径（尾巴1 迁移已实施）：
+ * - 升级迁移在 CryptoStore.jwAuthSnapshot 持锁读取时完成：旧数据
+ *   （E 缺失/不可读/为空）补写新代际号后，本函数收到的是迁移后
+ *   的 E，migrationState="epoch_present"。本函数本身不写存储；
+ *   直接以 E 缺失调用时仍如实组装 epoch_missing（防御口径，
+ *   条件/恢复清理按既有 C5/R8/R11 拒绝）。
+ * - 迁移 commit 失败置 epochMigrationFailed（C13）；M=true 时
+ *   按 rev8 4.4 第 5 条 epoch 返回 null、
  *   migrationState="migration_failed"，快照本身仍 available，
  *   JS 必须据 M 与 epoch=null 拒绝清理（分支 1B），不得授权。
  * - I 或 E 读取异常（ERROR）或读到空串：快照整体不可用
@@ -217,4 +219,43 @@ fun assembleJwAuthSnapshot(
         epochMigrationFailed = migrationFailed,
         migrationState = migrationState
     )
+}
+
+/**
+ * 风险7尾巴1：升级迁移判定（纯函数）。CryptoStore 在
+ * jwAuthSnapshot 的 persistLock 临界区内同次读完身份 I 与
+ * 代际号 E 后调用；本函数只判定，不读存储、不取锁、不写入。
+ *
+ * - 身份不可读（ERROR 或空串）：不迁移。无法把新代际号绑定到
+ *   可信身份，快照整体 unavailable 已 fail-closed；不置 M，
+ *   下次读取再判。
+ * - E 有效且 M=false：无需迁移（现行格式）。
+ * - 其余一律迁移：E 缺失（升级旧数据）、E 不可读/为空（旧格式
+ *   损坏，代际号本身只是随机 UUID，覆盖不损失凭证），或
+ *   M=true（上次迁移 commit 失败后重试——此时内存中可能已有
+ *   未落盘的代际号，不得据此认为已迁移，必须重新 commit 成功
+ *   才清 M）。无凭证（I 不存在）同样迁移，使 EN 恢复清理能
+ *   拿到快照代际号。pending/U 不参与判定：迁移只写代际号一键，
+ *   不动凭证/pending/独立记录，清理授权仍由 P/U 与身份+代际
+ *   双匹配门控，遗留 pending 的旧数据因此可经 1A 恢复清理。
+ */
+enum class JwEpochMigrationAction { NOT_NEEDED, MIGRATE, DEFER_IDENTITY_UNREADABLE }
+
+fun jwEpochMigrationAction(
+    migrationFailed: Boolean,
+    identity: CryptoStore.ReadResult,
+    epoch: CryptoStore.ReadResult
+): JwEpochMigrationAction {
+    if (identity.status == CryptoStore.ReadStatus.ERROR ||
+        (identity.status == CryptoStore.ReadStatus.FOUND && identity.value.isNullOrEmpty())
+    ) {
+        return JwEpochMigrationAction.DEFER_IDENTITY_UNREADABLE
+    }
+    if (!migrationFailed &&
+        epoch.status == CryptoStore.ReadStatus.FOUND &&
+        !epoch.value.isNullOrEmpty()
+    ) {
+        return JwEpochMigrationAction.NOT_NEEDED
+    }
+    return JwEpochMigrationAction.MIGRATE
 }

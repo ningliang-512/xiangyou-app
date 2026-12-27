@@ -1480,8 +1480,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 风险7 S6（D0=方案A）：rev5 恢复分类。顺序 1B(快照不可用先查) -> 1A -> 2 -> 3 -> 4。
   // 期望值只取同一次 getState 一致性快照的权威身份/代际号，jwUser 只作辅助展示；
   // web-unverified 是普通权威身份；展示与权威不可解释地不一致按 UNKNOWN(1B)。
-  // 缺口如实：迁移未实施时 epoch_missing 走 1B 只重读；EN 且无代际号的 1A 仍按
-  // rev8 传空 epoch，现原生返回 state_unknown，JS 按结果码处理，不降级无条件退出。
+  // 尾巴1：旧数据代际号在原生快照读取时迁移，epoch_missing 仅作防御口径
+  // （迁移失败走 epoch_migration_failed 1B 只重读）；EN 无凭证快照同样带
+  // 迁移后的代际号。JS 按结果码处理，不降级无条件退出。
   function classifyJwRecovery(intent, st) {
     const cls = { branch: '1B', identity: null, epoch: null, noCredentials: false,
       pending: false, unconfirmed: false, reason: 'snapshot_unavailable' };

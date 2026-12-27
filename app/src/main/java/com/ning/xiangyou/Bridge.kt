@@ -72,7 +72,8 @@ class Bridge(
                 .put("persistenceUnconfirmed", snapshot.persistenceUnconfirmed)
                 // S5 一致性快照权威字段（rev8 4.4）：available=false 或
                 // jwEpochMigrationFailed=true 或 jwAuthEpoch=null（且非无凭证
-                // 情形）时不得授权清理；迁移未实施时 epoch_missing 如实返回
+                // 情形）时不得授权清理。尾巴1：旧数据在快照读取时迁移，
+                // 迁移失败如实返回 migration_failed + epoch=null。
                 .put("jwAuthSnapshotAvailable", snapshot.available)
                 .put("jwAuthIdentity", snapshot.identity ?: JSONObject.NULL)
                 .put("jwAuthEpoch", snapshot.epoch ?: JSONObject.NULL)

@@ -27,8 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Bridge 以真实 MainActivity 为宿主构造（JS 启动在干净状态下
  * 先行完成，之后才播种合成数据，避免现 JS 启动自动恢复干扰）；
  * 调用直达 Bridge 方法，不经 index.html（S6 未接）。
- * 已知缺口在用例中如实断言现行为：迁移未实施（epoch 缺失不补）、
- * epochMigrationFailed 无置位路径（c04 测试注入）、U 含 S2 独立
+ * 尾巴1 后 c02 断言旧数据在 getState 快照时迁移；c04 以注入 M
+ * 证明快照重试迁移（真实失败置位路径见 Tail1 f05）、
+ * U 含 S2 独立
  * 记录使真实 pending 恢复走 R4（c13）、EN 且 epoch 为空被 S4
  * 准入拒绝（c10）。
  */
@@ -180,23 +181,26 @@ class S5BridgeDeviceTest {
         log("c01 snapshotIdentity=user-a displayUser=display-user epochPresent=true")
     }
 
-    @Test fun c02GetStateEpochMissingNoMigration() {
+    @Test fun c02GetStateEpochMissingMigrates() {
         val store = freshStore(); val h = makeBridge(store)
+        // 升级旧数据形态：有凭证、无代际号。getState 快照时迁移（尾巴1）。
         seed(store, "user-a", null)
         val st = getState(h)
         assertTrue(st.getBoolean("jwAuthSnapshotAvailable"))
         assertEquals("user-a", st.getString("jwAuthIdentity"))
-        assertTrue(st.isNull("jwAuthEpoch"))
-        assertEquals("epoch_missing", st.getString("jwAuthMigrationState"))
+        assertFalse(st.isNull("jwAuthEpoch"))
+        val migrated = st.getString("jwAuthEpoch")
+        assertTrue(migrated.isNotEmpty())
+        assertEquals("epoch_present", st.getString("jwAuthMigrationState"))
         assertFalse(st.getBoolean("jwEpochMigrationFailed"))
-        // 缺口：getState 不补迁移，代际号仍缺失；条件清理拒绝保留。
-        assertEquals(
-            CryptoStore.ReadStatus.NOT_FOUND,
-            store.getResult(CryptoStore.KEY_JW_AUTH_EPOCH).status
-        )
-        assertResult(conditional(h, "user-a", "epoch-1"), false, "state_unknown")
+        // 迁移已落盘且与快照同值；二次读取不重复迁移（代际号稳定）。
+        assertEquals(migrated, store.getResult(CryptoStore.KEY_JW_AUTH_EPOCH).value)
+        assertEquals(migrated, getState(h).getString("jwAuthEpoch"))
+        // 旧期望值不匹配迁移后代际号：拒绝保留，不降级清理。
+        assertResult(conditional(h, "user-a", "epoch-1"), false, "state_changed")
         assertEquals("user-a", store.getResult("jiaowu_user").value)
-        log("c02 epochMissing=true migrationNotPerformed=true conditional=state_unknown")
+        assertEquals(migrated, store.getResult(CryptoStore.KEY_JW_AUTH_EPOCH).value)
+        log("c02 epochMissingMigrated=true epochPresent=true stable=true staleExpected=state_changed")
     }
 
     @Test fun c03GetStateNoCredentials() {
@@ -210,26 +214,28 @@ class S5BridgeDeviceTest {
         log("c03 noCredentials=true epoch=epoch-1")
     }
 
-    @Test fun c04GetStateMigrationFailedInjected() {
+    @Test fun c04GetStateMigrationFailedRetryMigrates() {
         val store = freshStore(); val h = makeBridge(store)
         seed(store, "user-a", "epoch-1"); seedLegacyPending()
-        // 缺口：M 无置位路径，此处测试注入证明快照/准入口径。
+        // 尾巴1：M 置位（上次迁移失败）时快照先重试迁移；成功后
+        // M 清除、代际号换新。真实失败置位路径见 Tail1 f05。
         CryptoStore.epochMigrationFailed = true
-        try {
-            val st = getState(h)
-            assertTrue(st.getBoolean("jwAuthSnapshotAvailable"))
-            assertEquals("user-a", st.getString("jwAuthIdentity"))
-            assertTrue("M 置位 epoch 必须 null", st.isNull("jwAuthEpoch"))
-            assertTrue(st.getBoolean("jwEpochMigrationFailed"))
-            assertEquals("migration_failed", st.getString("jwAuthMigrationState"))
-            assertResult(conditional(h, "user-a", "epoch-1"), false, "state_unknown")
-            assertResult(recovery(h, "user-a", "epoch-1", false), false, "state_unknown")
-        } finally {
-            CryptoStore.epochMigrationFailed = false
-        }
-        assertRetained(store, "user-a", "epoch-1")
+        val st = getState(h)
+        assertTrue(st.getBoolean("jwAuthSnapshotAvailable"))
+        assertEquals("user-a", st.getString("jwAuthIdentity"))
+        assertFalse(st.isNull("jwAuthEpoch"))
+        val migrated = st.getString("jwAuthEpoch")
+        assertTrue(migrated.isNotEmpty() && migrated != "epoch-1")
+        assertFalse(st.getBoolean("jwEpochMigrationFailed"))
+        assertEquals("epoch_present", st.getString("jwAuthMigrationState"))
+        assertTrue(st.getBoolean("jwAuthPending"))
+        // 旧代际号期望值失效：条件清理 native_pending、恢复清理
+        // state_changed，均不清理；凭证与 pending 保留。
+        assertResult(conditional(h, "user-a", "epoch-1"), false, "native_pending")
+        assertResult(recovery(h, "user-a", "epoch-1", false), false, "state_changed")
+        assertRetained(store, "user-a", migrated)
         assertTrue(store.hasPending())
-        log("c04 migrationFailedInjected=true epochNull=true bothRefused=true")
+        log("c04 migrationRetry=true mCleared=true epochRotated=true staleRefused=true")
     }
 
     @Test fun c05GetStateIdentityUnreadableUnavailable() {

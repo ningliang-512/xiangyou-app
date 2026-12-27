@@ -10,8 +10,8 @@ import org.junit.Test
  * 风险7 S5 JVM 测试：一致性快照组装判定（assembleJwAuthSnapshot，
  * rev8 4.4）。只构造输入值，不代表 Android SharedPreferences
  * 平台行为；persistLock 内同次读取与 Bridge 字段形态由 s2b
- * 设备测试覆盖。迁移未实施、epochMigrationFailed 无置位路径
- * 为已知缺口，本测试只证明组装口径，不证明迁移已存在。
+ * 设备测试覆盖。尾巴1 迁移判定见 Tail1MigrationTest 与设备
+ * 测试；本测试只证明组装口径（含防御性 epoch_missing 组装）。
  */
 class S5SnapshotTest {
 
@@ -40,8 +40,9 @@ class S5SnapshotTest {
         assertEquals("epoch_present", s.migrationState)
     }
 
-    @Test fun epochMissingNoMigrationPerformed() {
-        // 旧数据有凭证无代际号：不补迁移，epoch=null，fail-closed。
+    @Test fun epochMissingAssemblesFailClosed() {
+        // 组装层防御口径：E 缺失直接组装时 epoch=null，fail-closed。
+        // 生产路径上旧数据先经快照迁移，组装收到的是迁移后 E。
         val s = snap(e = notFound)
         assertTrue(s.available)
         assertEquals("user-a", s.identity)

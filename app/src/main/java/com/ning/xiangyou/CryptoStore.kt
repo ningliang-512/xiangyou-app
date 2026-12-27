@@ -393,9 +393,14 @@ class CryptoStore(context: Context) {
      * 完整状态；快照后状态仍可变化，安全性由条件/恢复准入在
      * 互斥内复核保证。持锁教务读取中顺带判定 LEGACY 来源
      * （计划 v2 第 4.1.3 节，与恢复准入同一口径）。
-     * 缺口（如实）：升级迁移未实施——代际号缺失时不在此补写，
-     * epoch=null、migrationState="epoch_missing"；
-     * epochMigrationFailed 无置位路径，恒 false 除非测试注入。
+     * 尾巴1 升级迁移：同一次持锁读取中，旧数据（代际号缺失/
+     * 旧格式不可读/为空，或上次迁移失败 M=true）在此补写新
+     * 代际号并单 commit 落盘，成功后本次快照即返回
+     * epoch_present；失败置 epochMigrationFailed（C13），快照
+     * epoch=null、migrationState="migration_failed" fail-closed，
+     * 下次快照重试。身份不可读时不迁移（快照整体 unavailable）。
+     * pending/U 不阻止迁移：迁移只写代际号一键，不动凭证/
+     * pending/独立记录，清理授权仍由 P/U 与双匹配门控。
      * 读取异常时快照整体不可用（available=false），P/U 保留
      * 同次原值不强置（见 assembleJwAuthSnapshot 说明）。
      */
@@ -437,14 +442,71 @@ class CryptoStore(context: Context) {
         } catch (_: Exception) {
             ReadResult(ReadStatus.ERROR, null)
         }
+        // 先迁移、后读 M：组装参数按序求值，若把迁移调用写进
+        // epoch 参数，migrationFailed 会读到迁移前的旧值，迁移
+        // 刚失败置位的 M 在本次快照里不可见（f05 实测抓到）。
+        val epochAfterMigration = migrateJwEpochIfNeededLocked(identity, epoch)
         assembleJwAuthSnapshot(
             migrationFailed = epochMigrationFailed,
             pendingPresent = pendingPresent,
             persistenceUnconfirmed = unconfirmed,
             identity = identity,
-            epoch = epoch,
+            epoch = epochAfterMigration,
             readError = readError
         )
+    }
+
+    /**
+     * 尾巴1：升级迁移的写入半边。调用方须持 persistLock（快照
+     * 同次读取内），判定见 jwEpochMigrationAction。只写
+     * jw_auth_epoch 一键、单 commit：不动凭证/pending/独立
+     * 未确认记录，故不标记 U——进程在 commit 中被杀时，代际号
+     * 或已落盘（下次读到 epoch_present）或未落盘（下次快照
+     * 重试），两种结果都不改变凭证与清理授权。commit 返回
+     * false 时内存值已更新但磁盘未落盘，必须置 M 隐藏该值
+     * （快照 epoch=null），不得当作已迁移。成功清 M 并返回
+     * 新代际号供本次快照组装；失败置 M 并返回迁移前读数，
+     * 由组装层按 M fail-closed。
+     */
+    private fun migrateJwEpochIfNeededLocked(
+        identity: ReadResult,
+        epoch: ReadResult
+    ): ReadResult {
+        if (jwEpochMigrationAction(epochMigrationFailed, identity, epoch) !=
+            JwEpochMigrationAction.MIGRATE
+        ) {
+            return epoch
+        }
+        val newEpoch = UUID.randomUUID().toString()
+        return try {
+            val encrypted = encrypt(newEpoch)
+            S2VariantHooks.beforeCommit("jw", "epochMigration")
+            val committed = prefs.edit()
+                .putString(KEY_JW_AUTH_EPOCH, encrypted)
+                .commit()
+            S2Diag.safe {
+                S2Diag.record(
+                    "jw", "epochMigration", "commit_after",
+                    if (committed) "TRUE" else "FALSE"
+                )
+            }
+            if (committed) {
+                epochMigrationFailed = false
+                ReadResult(ReadStatus.FOUND, newEpoch)
+            } else {
+                epochMigrationFailed = true
+                epoch
+            }
+        } catch (e: Exception) {
+            S2Diag.safe {
+                S2Diag.record(
+                    "jw", "epochMigration", "catch", "EXCEPTION",
+                    "exception=" + e.javaClass.name
+                )
+            }
+            epochMigrationFailed = true
+            epoch
+        }
     }
 
     /** 接受教务登录事务（pending 落盘→gen 推进→FIFO 入队，准入串行）。来源记 LOGIN。 */
@@ -513,7 +575,7 @@ class CryptoStore(context: Context) {
      * 拒绝路径在结果交付后释放，匹配路径保持到 FIFO 终态。
      * cleanup 缺省为 clearJwCredentials；未来 Bridge 接线时可传入
      * 沿用 jwLogout 的内存会话/Cookie 清理（best-effort），不得另起
-     * 一套清理。代际号缺失/不可读按 C5 拒绝，不在此补迁移。
+     * 一套清理。代际号缺失/不可读按 C5 拒绝；准入本身不补迁移（迁移在快照读取时完成，尾巴1），M=true 按 C12 拒绝。
      */
     fun jwConditionalLogout(
         expectedIdentity: String?,
@@ -585,8 +647,9 @@ class CryptoStore(context: Context) {
      * 不降级为无条件 jwLogout。终态恰好交付一次：拒绝类同步交付，
      * cleared/cleanup_failed/superseded 等 FIFO 终态（R13/R14）。
      * U 用含 S2 独立记录的 persistenceUnconfirmed：同进程 U=true
-     * 一律 R4 拒绝。迁移未实施：epochMigrationFailed 现无置位路径，
-     * E 缺失按 R8/R11 拒绝，不在此补迁移。
+     * 一律 R4 拒绝。E 缺失按 R8/R11 拒绝；准入本身不补迁移
+     * （迁移在触发分类的那次快照读取时完成，尾巴1），M=true
+     * 按 R2 拒绝。
      */
     fun jwRecoveryConditionalLogout(
         expectedIdentity: String?,
@@ -748,7 +811,7 @@ class CryptoStore(context: Context) {
         /** 教务认证持久化代际号（随机 UUID，随教务凭证同一次 commit 更新；不参与 pending 判断）。 */
         const val KEY_JW_AUTH_EPOCH = "jw_auth_epoch"
 
-        /** 迁移失败标记：进程级内存状态，不落盘；仅在教务提交成功写入新代际号后清除。 */
+        /** 迁移失败标记：进程级内存状态，不落盘；快照迁移 commit 失败时置位（C13），迁移重试成功或教务提交成功写入新代际号后清除。 */
         @Volatile var epochMigrationFailed: Boolean = false
 
         /**

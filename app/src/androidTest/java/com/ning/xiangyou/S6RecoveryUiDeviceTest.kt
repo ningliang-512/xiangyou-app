@@ -25,8 +25,8 @@ import java.util.concurrent.TimeUnit
  * 单独进程。播种后启动真实 MainActivity，index.html 启动分类与
  * 恢复面板按钮经 WebView evaluateJavascript 驱动，断言磁盘凭证/
  * 代际号/JS 意图与界面门控。覆盖启动 1A 自动恢复、分支 4 选项
- * 1/2、分支 3、分支 2、1B epoch_missing、U 独立记录 R4 拒绝。
- * 缺口如实：迁移未实施使 epoch_missing 走 1B；U 含 S2 独立记录
+ * 1/2、分支 3、分支 2、旧数据迁移后分支 4（尾巴1）、U 独立
+ * 记录 R4 拒绝。U 含 S2 独立记录
  * 使真实 pending 1A 走 R4 persistence_unconfirmed，不降级清理。
  */
 @RunWith(AndroidJUnit4::class)
@@ -227,20 +227,31 @@ class S6RecoveryUiDeviceTest {
     }
 
     @Test
-    fun d06EpochMissing1B() {
+    fun d06EpochMissingMigratesBranch4() {
         val store = freshStore()
+        // 升级旧数据：有凭证、无代际号、仅 JS 退出意图。启动快照
+        // 迁移代际号后按分支 4 处理（尾巴1），不再卡 1B epoch_missing。
         seed(store, "user-a", null, pending = false, intentOwner = null)
         launch()
-        waitFor("1B startup hold") { it.getBoolean("loginDisabled") }
-        click("jw-recover-logout")
-        val panel = waitFor("1B panel") { it.getString("panel") == "block" }
-        assertTrue(panel.getString("msg").contains("epoch_missing"))
-        assertEquals("none", panel.getString("retain"))
-        assertEquals("none", panel.getString("confirm"))
-        assertTrue(panel.getBoolean("loginDisabled"))
-        assertFalse(intentGone(store))
+        waitFor("branch4 startup hold") {
+            it.getBoolean("loginDisabled") && it.getString("recover") == "flex"
+        }
+        val migrated = store.get(CryptoStore.KEY_JW_AUTH_EPOCH)
+        assertTrue("启动快照应已迁移代际号", !migrated.isNullOrEmpty())
         assertEquals("user-a", store.get("jiaowu_user"))
-        log("d06 epochMissing 1B retained=true intentKept=true")
+        click("jw-recover-logout")
+        val panel = waitFor("branch4 panel") { it.getString("panel") == "block" }
+        assertTrue(panel.getString("msg").contains("user-a"))
+        assertFalse(panel.getString("confirm") == "none")
+        assertFalse(panel.getString("retain") == "none")
+        click("jw-recover-confirm-logout")
+        waitFor("opt2 cleared hold released") { !it.getBoolean("loginDisabled") }
+        Thread.sleep(500)
+        assertTrue(intentGone(store))
+        assertEquals(null, store.get("jiaowu_user"))
+        val epoch = store.get(CryptoStore.KEY_JW_AUTH_EPOCH)
+        assertTrue(epoch != null && epoch != migrated)
+        log("d06 epochMissingMigrated=true branch4 cleared=true intentGone=true")
     }
 
     @Test

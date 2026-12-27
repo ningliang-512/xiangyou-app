@@ -13,6 +13,17 @@ import java.io.FileOutputStream
  * 窗口 A/B 修复：删除原记录之前先持久落下伴随文件 <name>.clearing。
  * 伴随文件只在原记录的删除已经同步成功、且原记录和原记录 .tmp 都不在之后才删。
  * 先删伴随文件 .tmp，最后删伴随文件。
+ *
+ * 尾巴间隙（伴随文件最终删除后、最后 syncDir 前进程终止/掉电）评估结论（2026-12-27，
+ * evidence/tail3-gap-20261227.md）：不消除，语义无害。clear 的全部调用点都在
+ * SharedPreferences commit() 返回 true 之后（commitLogin/commitClear/writeAuthIfNoPending），
+ * 即事务已提交才删记录；且原记录删除的 syncDir 已在删伴随文件之前成功。重启后两种
+ * 结果都与事实一致：伴随文件删除生效 -> 四文件皆不在 -> 已确认（事务确实已提交）；
+ * 删除被掉电回滚 -> 伴随文件重现 -> 未确认（保守误报，可由后续事务清除）。
+ * 不存在「事务未提交却被判已确认」的路径，前提是 clear 永不被 commit 成功之外的
+ * 路径调用——新增调用点必须守住这条不变量。消除间隙需改「文件不在=已确认」口径
+ * （如持久确认标记/代际文件），会把初装与存量用户的「无文件」变成永久未确认或
+ * 引入标记删除侧的同类间隙，代价与新风险大于收益，故保留。
  */
 internal object UnconfirmedRecords {
     const val JW_NAME = "auth_unconfirmed_jw"
