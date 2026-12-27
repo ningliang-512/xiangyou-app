@@ -1138,23 +1138,33 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const mask = $('announce-mask');
     if (mask) mask.style.display = 'none';
   }
+  function showAnnouncement(a) {
+    const el = $('announcement');
+    if (el) el.innerHTML = announcementHtml(a, esc);
+    const empty = $('announce-empty');
+    if (empty) empty.style.display = a ? 'none' : 'block';
+    const sub = $('set-announce-sub');
+    if (sub) sub.textContent = a ? ((a.title || '最新公告') + (a.date ? ' · ' + a.date : '')) : '暂时没有公告';
+    if (a && announceSig(a) !== dismissedAnnounceSig) {
+      const body = $('announce-modal-body');
+      const mask = $('announce-mask');
+      if (body && mask) { body.innerHTML = announcementHtml(a, esc); mask.style.display = 'flex'; }
+      dismissedAnnounceSig = announceSig(a);
+    }
+  }
   async function loadAnnouncement() {
-    try {
-      const res = await callNative('fetchAnnouncement');
-      const a = parseAnnouncement(res && res.body);
-      const el = $('announcement');
-      if (el) el.innerHTML = announcementHtml(a, esc);
-      const empty = $('announce-empty');
-      if (empty) empty.style.display = a ? 'none' : 'block';
-      const sub = $('set-announce-sub');
-      if (sub) sub.textContent = a ? ((a.title || '最新公告') + (a.date ? ' · ' + a.date : '')) : '暂时没有公告';
-      if (a && announceSig(a) !== dismissedAnnounceSig) {
-        const body = $('announce-modal-body');
-        const mask = $('announce-mask');
-        if (body && mask) { body.innerHTML = announcementHtml(a, esc); mask.style.display = 'flex'; }
-        dismissedAnnounceSig = announceSig(a);
-      }
-    } catch (e) { /* 静默：设置页保留空状态 */ }
+    // 缓存先弹（启动即出，不等网络），后台拉新：内容变了再弹新公告
+    try { const cached = parseAnnouncement(store.get('cache_announcement', null)); if (cached) showAnnouncement(cached); } catch (e) {}
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await callNative('fetchAnnouncement');
+        const a = parseAnnouncement(res && res.body);
+        if (a) { try { store.set('cache_announcement', a); } catch (e) {} showAnnouncement(a); }
+        else { try { store.del('cache_announcement'); } catch (e) {} }
+        return;
+      } catch (e) { if (attempt < 2) await new Promise(r => setTimeout(r, 800)); }
+    }
+    /* 三次拉取失败静默：缓存公告已先弹 */
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
@@ -1380,21 +1390,23 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (!sums[label]) sums[label] = { total: 0, seen: false };
         if (!isNaN(v)) { sums[label].total += v; sums[label].seen = true; }
       });
+      // 低余额只按总余额判（与设置阈值/通知同一口径）：分表金额小不等于总余额低，
+      // 否则总余额 30 元、水表 2 元时也会误报偏低（2026-12-28 真机）。
+      const totalLow = total < low;
       const meterRows = Object.keys(sums).map(label => {
         const v = sums[label].seen ? sums[label].total : NaN;
-        return `<div class="bal ${!isNaN(v) && v < low ? 'low' : ''}"><div class="k">${label}</div>
-          <div class="v">${money(v)}</div></div>` +
-          (!isNaN(v) && v < low ? `<div class="low-text">${label}余额偏低</div>` : '');
+        return `<div class="bal"><div class="k">${label}</div>
+          <div class="v">${money(v)}</div></div>`;
       }).join('');
       const w = parseFloat(r.walletBalance);
       const walletRow = (r.payCustomerFlag === '1' || (!isNaN(w) && w !== 0))
-        ? `<div class="bal ${!isNaN(w) && w < low ? 'low' : ''}"><div class="k">账户钱包</div>
+        ? `<div class="bal"><div class="k">账户钱包</div>
             <div class="v">${money(w)}</div></div>` : '';
       const fallback = !meterRows && !walletRow
         ? `<div class="bal"><div class="k">余额</div><div class="v">${money(r.meterBalance)}</div></div>` : '';
       return `<div class="room">
         <div class="addr">账户余额${r.houseAddr ? ' · ' + esc(r.houseAddr) : ''}${r.houseNo ? ' · 房号 ' + esc(r.houseNo) : ''}</div>
-        <div class="money-big">${money(total)}</div>
+        <div class="money-big">${money(total)}</div>${totalLow ? '<div class="low-text">余额偏低，记得充值</div>' : ''}
         <div class="balances">${walletRow}${meterRows}${fallback}</div></div>`;
     }).join('');
     const rawMeta = store.get('cache_water', null);
@@ -1966,7 +1978,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         if (!isNaN(v)) sums[label] += v;
       }));
       const labels = Object.keys(sums);
-      waterLow = total < settings.lowThreshold || labels.some(k => sums[k] < settings.lowThreshold);
+      waterLow = total < settings.lowThreshold;  // 只按总余额，与设置阈值/通知同一口径
       const stale = Date.now() - cache.updatedAt > 86400000;
       const meta = (stale || (wst && !wst.ok))
         ? '<div class="meta" id="home-water-meta">' +
@@ -1976,8 +1988,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (labels.length >= 2) {
         waterHtml = '<div class="duo" id="home-water">' + labels.slice(0, 2).map(k =>
           '<div class="card"><div class="k">' + esc(k) + '</div><div class="v">' + fmtMoney(sums[k]) + '</div>' +
-          (sums[k] < settings.lowThreshold
-            ? '<div class="low-text">偏低</div>'
+          (waterLow
+            ? '<div class="low-text">总余额偏低</div>'
             : '<div class="meta">更新于 ' + fmtTime(cache.updatedAt) + '</div>') + '</div>').join('') +
           '</div>' + meta;
       } else {
@@ -2108,7 +2120,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (notifyStatus === 'can_request') return 'request';
     return 'guide_settings';
   }
-  // 纯函数：权限页行模型。btn 为空=只说明不给开关（网络/开机无需授权）。
+  // 纯函数：权限页行模型。每行都有设置跳转按钮可调试（ning 2026-12-28）。
   function permViewModel(p) {
     p = p || {};
     const notifyAction = permNotifyAction(p.notifyStatus);
@@ -2123,15 +2135,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           : notifyAction === 'request'
             ? '未开启时提醒只能进提醒中心，点右侧弹系统授权'
             : '已被系统拒绝，点右侧去系统设置里开启',
-        btn: notifyAction === 'none' ? '' : notifyAction === 'request' ? '去开启' : '去系统设置',
-        action: notifyAction },
+        btn: notifyAction === 'request' ? '去开启' : '去设置',
+        action: notifyAction === 'request' ? 'request' : 'guide_settings' },
       { key: 'battery', title: '电池优化豁免',
         state: p.batteryStatus === 'exempt' ? '已豁免' : '未豁免',
         ok: p.batteryStatus === 'exempt',
         hint: p.batteryStatus === 'exempt'
           ? '后台同步与提醒不受省电限制'
           : '未豁免时省电模式可能延迟后台同步与提醒，点右侧去系统设置',
-        btn: p.batteryStatus === 'exempt' ? '' : '去设置',
+        btn: '去设置',
         action: 'battery_settings' },
       { key: 'autostart', title: '自启动 / 后台运行',
         state: '系统设置项', ok: true,
@@ -2141,11 +2153,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       { key: 'boot', title: '开机自启',
         state: '已声明 · 无需授权', ok: true,
         hint: '开机/升级后自动重排课程考试提醒与后台同步；若 ColorOS 关了自启动，仍需在上一项放行',
-        btn: '', action: 'none' },
+        btn: '去设置', action: 'app_details' },
       { key: 'network', title: '网络',
         state: '已声明 · 无需授权', ok: true,
-        hint: '查课表/水电/操行分/乐校通与网络恢复自动同步用，安装时已授予',
-        btn: '', action: 'none' }
+        hint: '查课表/水电/操行分/乐校通与网络恢复自动同步用，安装时已授予；流量/联网控制在应用详情里调',
+        btn: '去设置', action: 'app_details' }
     ];
     return rows;
   }

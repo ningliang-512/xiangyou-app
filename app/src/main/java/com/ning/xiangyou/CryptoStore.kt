@@ -93,15 +93,17 @@ class CryptoStore(context: Context) {
     }
 
     /**
-     * S2 rev2 第 6 项：记录 put()/clear() 在 apply() 调用之前与 apply() 返回之后。
-     * 门控点（仅隔离测试变体）也只在这两个位置。不记录写入内容。不改变 apply() 的行为与异常传播。
+     * put()/clear() 同步落盘（commit）：业务缓存/设置/非事务凭证都走这里，
+     * apply() 异步写盘在大退杀进程时可能整批丢失（2026-12-28 真机：大退后
+     * 数据与登录态全没）。写入均为低频操作，同步代价可接受。
+     * S2 诊断门控点保留原名（apply_before/after），只记录不改变行为。
      */
     private fun s2ApplyObserved(entry: String, name: String, ed: android.content.SharedPreferences.Editor) {
         val side = s2SideOfKey(name)
         S2Diag.record(side, entry, "apply_before", "BEFORE_APPLY", "key=" + name)
         S2VariantHooks.gate("apply_before", side, entry)
         try {
-            ed.apply()
+            ed.commit()
         } catch (t: Throwable) {
             S2Diag.record(side, entry, "apply_after", "EXCEPTION", "key=" + name + " exception=" + t.javaClass.name)
             throw t

@@ -22,8 +22,8 @@ object AnnouncementClient {
         val conn = url.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
+            conn.connectTimeout = 3500
+            conn.readTimeout = 3500
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Accept", "application/json")
             conn.setRequestProperty("User-Agent", "XiangyouAssistant")

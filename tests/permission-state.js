@@ -33,16 +33,17 @@ eq('未知状态引导兜底', permNotifyAction(undefined), 'guide_settings');
 const granted = permViewModel({ notifyStatus: 'granted', batteryStatus: 'exempt' });
 eq('行数', granted.length, 5);
 eq('行序', granted.map(r => r.key), ['notify', 'battery', 'autostart', 'boot', 'network']);
-eq('通知已开启无按钮', [granted[0].state, granted[0].btn], ['已开启', '']);
-eq('电池已豁免无按钮', [granted[1].state, granted[1].btn], ['已豁免', '']);
-eq('开机只说明', [granted[3].state, granted[3].btn], ['已声明 · 无需授权', '']);
-eq('网络只说明不列开关', [granted[4].state, granted[4].btn], ['已声明 · 无需授权', '']);
+eq('通知已开启有去设置', [granted[0].state, granted[0].btn, granted[0].action], ['已开启', '去设置', 'guide_settings']);
+eq('电池已豁免有去设置', [granted[1].state, granted[1].btn, granted[1].action], ['已豁免', '去设置', 'battery_settings']);
+eq('开机有去设置', [granted[3].state, granted[3].btn, granted[3].action], ['已声明 · 无需授权', '去设置', 'app_details']);
+eq('网络有去设置', [granted[4].state, granted[4].btn, granted[4].action], ['已声明 · 无需授权', '去设置', 'app_details']);
+eq('每行都有按钮', granted.every(r=>r.btn&&r.action!=='none'), true);
 eq('自启动跳应用详情', granted[2].action, 'app_details');
 eq('自启动含ColorOS路径', granted[2].hint.includes('耗电管理'), true);
 
 const denied = permViewModel({ notifyStatus: 'denied_settings', batteryStatus: 'restricted' });
 eq('通知已拒绝跳设置', [denied[0].state, denied[0].btn, denied[0].action, denied[0].ok],
-  ['已拒绝', '去系统设置', 'guide_settings', false]);
+  ['已拒绝', '去设置', 'guide_settings', false]);
 eq('电池未豁免去设置', [denied[1].state, denied[1].btn, denied[1].action],
   ['未豁免', '去设置', 'battery_settings']);
 
