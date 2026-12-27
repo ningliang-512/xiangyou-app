@@ -46,7 +46,10 @@
   .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
     white-space:pre-wrap; word-break:break-word; }
   .announce-mask { position:fixed; inset:0; z-index:60; background:rgba(20,32,54,.45);
-    display:flex; align-items:center; justify-content:center; padding:24px; }
+    display:flex; align-items:center; justify-content:center; padding:24px;
+    touch-action:none; overscroll-behavior:contain; }
+  /* 公告 Modal 期间后方定住：锁滚动+防触摸穿透，点「知道了」恢复 */
+  body.announce-locked { overflow:hidden; touch-action:none; }
   .announce-modal { background:var(--surface); border-radius:28px; padding:20px;
     width:100%; max-width:420px; max-height:80vh; overflow:auto;
     box-shadow:0 18px 48px rgba(47,85,164,.25); animation:subpage-in .22s ease; }
@@ -1135,9 +1138,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 公告内容变化视为新公告再弹）。拉不到/解析失败静默，不报错。
   let dismissedAnnounceSig = '';
   function announceSig(a) { return a ? (a.title + '|' + a.date + '|' + a.body) : ''; }
+  function openAnnounceModal() {
+    const mask = $('announce-mask');
+    if (mask) mask.style.display = 'flex';
+    if (document.body && document.body.classList) document.body.classList.add('announce-locked');
+  }
   function closeAnnounceModal() {
     const mask = $('announce-mask');
     if (mask) mask.style.display = 'none';
+    if (document.body && document.body.classList) document.body.classList.remove('announce-locked');
   }
   // 弹窗统一收起（ning 2026-12-28）：点遮罩/空白/非弹窗区域关闭，
   // 点内容区不误关。覆盖公告弹窗、U/恢复面板、权限说明展开、周选择、toast；
@@ -1189,7 +1198,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (a && announceSig(a) !== dismissedAnnounceSig) {
       const body = $('announce-modal-body');
       const mask = $('announce-mask');
-      if (body && mask) { body.innerHTML = announcementHtml(a, esc); mask.style.display = 'flex'; }
+      if (body && mask) { body.innerHTML = announcementHtml(a, esc); openAnnounceModal(); }
       dismissedAnnounceSig = announceSig(a);
     }
   }
