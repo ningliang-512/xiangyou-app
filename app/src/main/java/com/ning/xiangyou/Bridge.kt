@@ -95,6 +95,15 @@ class Bridge(
         )
     }
 
+    /**
+     * 仪表盘公告原文（地址写死在 AnnouncementClient，JS 不能传 URL）。
+     * 拉不到/非 200 时 ok=false，JS 静默不展示、不弹框。
+     */
+    @JavascriptInterface
+    fun fetchAnnouncement(cbId: String) {
+        runAsync(cbId) { JSONObject().put("body", AnnouncementClient.fetch()) }
+    }
+
     @JavascriptInterface
     fun requestNotifyPermission() {
         if (Build.VERSION.SDK_INT >= 33 &&

@@ -38,6 +38,13 @@
   .page-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 2px 4px; }
   .page-sub { margin:4px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
   .now-line { margin:10px 2px 0; color:var(--muted); font-size:12px; }
+  /* 公告卡（仪表盘，拉不到时不占位） */
+  .announce-card { background:var(--tint); border-radius:22px; padding:14px 16px; margin:12px 0 0; }
+  .announce-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+  .announce-title { font-size:15px; font-weight:800; }
+  .announce-date { flex:none; color:var(--muted); font-size:12px; }
+  .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
+    white-space:pre-wrap; word-break:break-word; }
   .capsule { flex:none; min-height:44px; padding:10px 18px; border:0; border-radius:999px;
     background:var(--surface); color:var(--primary); font-size:14px; font-weight:700;
     box-shadow:0 4px 14px rgba(47,85,164,.12); }
@@ -332,6 +339,7 @@
       <p class="page-sub" id="home-subtitle"></p></div>
       <button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button>
     </div>
+    <div id="announcement"></div>
     <div id="home-status"></div>
     <div class="now-line" id="home-now"></div>
     <div id="reminders"></div>
@@ -908,9 +916,72 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       renderHome();
     } catch(e) {}
   }
+  // ---------- 公告（仪表盘） ----------
+  // 原生层写死地址拉取 announcement.json 原文；解析失败/停用一律不展示。
+  // 字段 {title, body, date, enabled}，body 也接受 content 别名。
+  function parseAnnouncement(raw) {
+    let obj = raw;
+    if (typeof raw === 'string') {
+      try { obj = JSON.parse(raw); } catch (e) { return null; }
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    if (obj.enabled === false) return null;
+    const text = v => (typeof v === 'string' ? v.trim() : '');
+    const title = text(obj.title).slice(0, 100);
+    const body = (text(obj.body) || text(obj.content)).slice(0, 2000);
+    const date = text(obj.date).slice(0, 32);
+    if (!title && !body) return null;
+    return { title: title, body: body, date: date };
+  }
+  function announcementHtml(a, escFn) {
+    if (!a) return '';
+    const head = (a.title || a.date)
+      ? '<div class="announce-head">' +
+        (a.title ? '<span class="announce-title">' + escFn(a.title) + '</span>' : '<span></span>') +
+        (a.date ? '<span class="announce-date">' + escFn(a.date) + '</span>' : '') +
+        '</div>'
+      : '';
+    const body = a.body ? '<div class="announce-body">' + escFn(a.body) + '</div>' : '';
+    return '<div class="announce-card">' + head + body + '</div>';
+  }
+  // 启动拉一次；拉不到/解析失败静默清空，不报错不弹框，不收集数据。
+  async function loadAnnouncement() {
+    try {
+      const res = await callNative('fetchAnnouncement');
+      const a = parseAnnouncement(res && res.body);
+      const el = $('announcement');
+      if (el) el.innerHTML = announcementHtml(a, esc);
+    } catch (e) {
+      try { const el = $('announcement'); if (el) el.innerHTML = ''; } catch (e2) {}
+    }
+  }
+
   const PAGE_ORDER = ['home','campus','settings'];
   const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus' };
-  function showPage(name) {
+  // 二级页无栈记录时的上一级（与各页返回按钮一致）
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course' };
+  // ---------- 返回键路由栈 ----------
+  // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
+  // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
+  let currentPage = 'home';
+  let navStack = [];
+  function navPush(stack, current, target, primaryPages) {
+    if (!target || target === current) return stack.slice();
+    if (primaryPages.includes(target)) return [];
+    const next = stack.slice();
+    if (next[next.length - 1] !== current) next.push(current);
+    return next.slice(-20);
+  }
+  function navBack(stack, current, primaryPages, parents) {
+    if (primaryPages.includes(current)) return { action: 'exit', stack: [] };
+    if (stack.length) {
+      return { action: 'page', page: stack[stack.length - 1], stack: stack.slice(0, -1) };
+    }
+    const parent = parents && parents[current];
+    if (parent) return { action: 'page', page: parent, stack: [] };
+    return { action: 'exit', stack: [] };
+  }
+  function showPage(name, opts) {
     const from = PAGE_ORDER.indexOf(primaryPage), to = PAGE_ORDER.indexOf(name);
     const el = $('page-' + name);
     if (el && el.style && el.style.setProperty)
@@ -918,6 +989,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     el.classList.add('active');
     const isPrimary = PAGE_ORDER.includes(name);
+    if (!(opts && opts.fromBack)) navStack = navPush(navStack, currentPage, name, PAGE_ORDER);
+    currentPage = name;
     if (isPrimary) primaryPage = name;
     const tabName = isPrimary ? name : (PAGE_TAB[name] || primaryPage);
     document.querySelectorAll('nav button').forEach(b =>
@@ -928,6 +1001,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     window.scrollTo(0, 0);
     if (isPrimary) syncLoginStates();
   }
+  // 硬件返回：true=已消费（回上一级，或恢复/U 面板打开时留在面板内做选择）；
+  // false=一级页，原生退出。登录表单只是二级页的一部分，返回正常回上一级，
+  // 不提交不取消；网页登录浮层由原生先行处理，不进这里。
+  window.__handleBack = function() {
+    try {
+      const panel = $('jw-recover-panel');
+      if (panel && panel.style && panel.style.display && panel.style.display !== 'none')
+        return true;
+    } catch (e) {}
+    const r = navBack(navStack, currentPage, PAGE_ORDER, PAGE_PARENT);
+    if (r.action !== 'page') return false;
+    navStack = r.stack;
+    showPage(r.page, { fromBack: true });
+    return true;
+  };
   // 分段滑块：按选中按钮下标移动 ::before
   function moveSegThumb(seg) {
     if (!seg || !seg.querySelectorAll || !seg.style || !seg.style.setProperty) return;
@@ -953,7 +1041,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
   });
   document.querySelector('nav button[data-page=settings]')?.addEventListener('click', () => { renderCalState(); renderSettingsStatus(); });
-  $('btn-detail-back').addEventListener('click', () => showPage('course'));
+  $('btn-detail-back').addEventListener('click', () => {
+    if (!window.__handleBack()) showPage('course');
+  });
   // 课程详情二级页：完整字段 + 实际开课周 + 原始记录可追溯
   function showCourseDetail(x) {
     if (!x) return;
@@ -3542,6 +3632,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 启动 ----------
   async function bootApp() {
+    if (typeof loadAnnouncement === 'function') loadAnnouncement();  // 公告异步拉取，不阻塞启动，失败静默
     const sdBootCap = captureSdStartup();
     let state = { shuidianLoggedIn:false, shuidianUser:'', notifyGranted:false, version:'?' };
     let jwNativeStateKnown = false;

@@ -153,8 +153,21 @@ class MainActivity : Activity() {
             if (cb != null) reply(
                 cb, JSONObject().put("ok", false).put("error", "已取消网页登录")
             )
-        } else {
+            return
+        }
+        // 二级页返回上一级由 JS 路由栈决定（__handleBack 返回 true 表示已消费）；
+        // 一级页（仪表盘/查询/设置）或 JS 未就绪时才退出。恢复/U 面板打开时
+        // JS 消费返回键但不导航、不退出，用户必须在面板内做选择。
+        if (!::webView.isInitialized || destroyed) {
             @Suppress("DEPRECATION") super.onBackPressed()
+            return
+        }
+        webView.evaluateJavascript(
+            "window.__handleBack ? window.__handleBack() : false"
+        ) { result ->
+            if (!destroyed && result != "true") {
+                @Suppress("DEPRECATION") super.onBackPressed()
+            }
         }
     }
 
