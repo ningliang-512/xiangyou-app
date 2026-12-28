@@ -6,6 +6,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 一网通办 SSO + 学工系统隐藏 WebView 取数（P0-5 从 MainActivity 拆出，桥协议不变）。 */
 class ConductFetcher(
@@ -24,10 +27,42 @@ class ConductFetcher(
 fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
     pageUrl: String = "https://xg.eduzhyx.cn/wise/pages/xsgl/dycx/studycxdetailpage",
     apiPath: String = "/api/flySource-xsgl/dycxRecord/queryDataPage",
-    domKeywords: List<String> = listOf("操行", "德育", "总分")) {
-    if (BuildConfig.XG_CLIENT_BASIC.isBlank()) {
+    domKeywords: List<String> = listOf("操行", "德育", "总分"),
+    waitedMs: Long = 0) {
+    val xgBasic = XgSecret.basic()
+    if (xgBasic.isBlank()) {
         reply(cbId, JSONObject().put("ok", false)
             .put("error", "本地未配置 OAuth 客户端凭证（secrets.properties），无法接入操行分"))
+        return
+    }
+    // 请求限频（2026-12-28）：同一时刻只跑一个 SSO 取数，相邻两次启动至少间隔
+    // MIN_INTERVAL_MS；撞上的请求排队等（上限 MAX_WAIT_MS），不报错、不丢，
+    // 正常单次查询零影响，防连点/并发把凭证打成滥用流量。
+    val now = System.currentTimeMillis()
+    // 闸门判定+占位原子化（JS 桥在 binder 线程并发进来）
+    val waitMs = synchronized(GATE_LOCK) {
+        val busy = IN_FLIGHT.get() && now - STARTED_AT < STALE_MS
+        val sinceLast = now - LAST_START_AT
+        when {
+            busy -> 800L
+            sinceLast < MIN_INTERVAL_MS -> MIN_INTERVAL_MS - sinceLast
+            else -> {
+                IN_FLIGHT.set(true)
+                STARTED_AT = now
+                LAST_START_AT = now
+                0L
+            }
+        }
+    }
+    if (waitMs > 0) {
+        if (waitedMs + waitMs > MAX_WAIT_MS) {
+            reply(cbId, JSONObject().put("ok", false)
+                .put("error", "操行分查询太频繁，请稍候再试"))
+            return
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            fetch(cbId, user, pass, remember, pageUrl, apiPath, domKeywords, waitedMs + waitMs)
+        }, waitMs)
         return
     }
     activity.runOnUiThread {
@@ -48,6 +83,7 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
         fun finish(result: JSONObject) {
             if (done) return
             done = true
+            IN_FLIGHT.set(false)
             wv.evaluateJavascript(
                 "try{localStorage.removeItem('uisAccessToken');" +
                     "localStorage.removeItem('uisRefreshToken')}catch(e){}", null
@@ -79,7 +115,7 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                     window.__conductResult='';
                     fetch('/uis/oauth2/token',{method:'POST',
                       headers:{'Content-Type':'application/x-www-form-urlencoded',
-                        'Authorization':'Basic '+${JSONObject.quote(BuildConfig.XG_CLIENT_BASIC)}},
+                        'Authorization':'Basic '+${JSONObject.quote(xgBasic)}},
                       body:'grant_type=password&username='+encodeURIComponent(${JSONObject.quote(user)})+
                         '&password='+encodeURIComponent(${JSONObject.quote(pass)})})
                     .then(function(r){return r.text().then(function(t){
@@ -204,4 +240,14 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
     }
 }
 
+
+    companion object {
+        private val IN_FLIGHT = AtomicBoolean(false)
+        private val GATE_LOCK = Any()
+        @Volatile private var STARTED_AT = 0L
+        @Volatile private var LAST_START_AT = 0L
+        private const val MIN_INTERVAL_MS = 3_000L
+        private const val MAX_WAIT_MS = 75_000L
+        private const val STALE_MS = 90_000L
+    }
 }

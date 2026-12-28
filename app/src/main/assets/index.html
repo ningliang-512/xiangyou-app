@@ -574,7 +574,7 @@
           <input type="checkbox" id="jw-remember" checked></div>
         <div class="error" id="jw-error"></div>
         <button class="btn btn-primary primary" id="jw-login-btn">登录并同步课表</button>
-        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
+        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统（HTTPS 加密传输），不经过开发者服务器，开发者看不到。</p>
         <div class="actions"><button class="btn btn-secondary ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
         <p class="hint">多次失败需要滑块验证时，用网页登录完成验证后继续。</p>
         <div class="actions"><button class="btn btn-secondary ghost" id="jw-forgot-btn" data-origin="jw">忘记密码（去教务原系统找回）</button></div>
@@ -630,7 +630,7 @@
           <button class="btn btn-secondary" id="sd-recover-btn" style="display:none">用已存账号恢复登录</button>
         </div>
         <button class="btn btn-primary primary" id="sd-login-btn">登录并查余额</button>
-        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
+        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。⚠️ 水电系统是明文 HTTP，传输不加密，请勿与重要账号共用密码。</p>
       </div>
     </div>
     <div id="water-result" style="display:none">
@@ -707,7 +707,7 @@
         <input id="ywtb-remember" type="checkbox" checked></label>
       <div class="error" id="conduct-error" style="display:none"></div>
       <button class="btn btn-primary primary" id="btn-conduct">登录并查操行分</button>
-      <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
+      <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。⚠️ 一网通办是明文 HTTP，传输不加密，请勿与重要账号共用密码。</p>
     </div>
     <div id="conduct-result" style="display:none">
       <div id="conduct-list"></div>
@@ -821,6 +821,10 @@
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
         <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
         <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="safety">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">数据去哪了</span>
+        <span class="acct-mgmt-sub">每个系统发什么、是否加密，一页说清</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="feedback">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">意见反馈</span>
         <span class="acct-mgmt-sub">发邮件给开发者 serendipity07q@qq.com</span></span>
@@ -930,6 +934,25 @@
     <div class="page-head"><div><h1>更新日志</h1>
       <p class="page-sub">每个版本修改与新增的内容</p></div></div>
     <div class="card set-card" id="changelog-list"></div>
+  </section>
+
+  <!-- 数据去哪了（关于子页；2026-12-28 安全说明，域名与原生白名单一致） -->
+  <section class="page subpage" id="page-safety">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>数据去哪了</h1>
+      <p class="page-sub">没有开发者服务器，数据只在你的手机和学校系统之间走</p></div></div>
+    <div class="card set-card">
+      <div class="row"><div>教务（课表/考试/成绩）<div class="hint perm-tip" style="display:block">发给 hnydzyjsxy.jw.chaoxing.com，HTTPS 加密传输。发学号和密码换登录会话，之后只带会话查数据。</div></div></div>
+      <div class="row"><div>水电（余额/用量）<div class="hint perm-tip" style="display:block">发给 hnydsd.189jxt.com。⚠️ 学校水电系统只有明文 HTTP，传输不加密，这是上游限制；请勿与重要账号共用密码。只读查询，不开阀、不充值。</div></div></div>
+      <div class="row"><div>操行分（一网通办/学工）<div class="hint perm-tip" style="display:block">登录发给 ywtb.hnxyjf.com。⚠️ 一网通办只有明文 HTTP，传输不加密，请勿与重要账号共用密码。取数在 xg.eduzhyx.cn（HTTPS）。只读查询。</div></div></div>
+      <div class="row"><div>乐校通（余额）<div class="hint perm-tip" style="display:block">发给 lxt6.cn，HTTPS。密码不保存，只加密存会话；只读查余额，不消费、不充值。</div></div></div>
+      <div class="row"><div>公告与更新<div class="hint perm-tip" style="display:block">从 GitHub（raw.githubusercontent.com 及国内镜像）拉公告和新版安装包，不带账号、不带设备标识，安装包下载后校验 SHA-256 才安装。</div></div></div>
+      <div class="row"><div>意见反馈<div class="hint perm-tip" style="display:block">你点发送才打开邮件 App 发给开发者邮箱，内容只有你写的话和版本号，不自动上传任何数据。</div></div></div>
+    </div>
+    <div class="card set-card">
+      <div class="row"><div>存在手机里的<div class="hint perm-tip" style="display:block">账号密码和会话用 Android Keystore 加密存在本机，不进日志、不上传。课表/余额等缓存也在本机，设置→同步与缓存可清除；各数据页退出登录会清对应账号。</div></div></div>
+      <div class="row"><div>没有的<div class="hint perm-tip" style="display:block">没有开发者服务器，没有统计埋点，没有广告 SDK。开发者看不到你的账号、密码和数据。</div></div></div>
+    </div>
   </section>
 
   <!-- 意见反馈（关于子页；邮件发开发者邮箱，无邮件 App 复制邮箱兜底） -->
@@ -2113,9 +2136,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -3366,6 +3389,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.1', d:'2026-12-28', items:['安全加固：操行分凭证混淆拆分存储，查询限频，体验不变','设置→关于新增「数据去哪了」：每个系统发什么、是否加密一页说清','水电/一网通办登录提示明文 HTTP 风险，请勿与重要账号共用密码'] },
     { v:'0.20.0', d:'2026-12-28', items:['改用正式签名，为开发者身份验证做准备','签名变更，旧版无法覆盖升级：请卸载旧版后重新安装并重新登录','教务登录加忘记密码：点开教务原系统登录页自助找回，改完回 App 重新登录','修复水电大退后掉登录：记住登录后杀进程重开不再变未登录'] },
     { v:'0.19.1', d:'2026-12-28', items:['密码输入框加小眼睛：点按显示/隐藏输入的密码，默认隐藏'] },
     { v:'0.19.0', d:'2026-12-28', items:['公告置顶与往期：使用说明置顶在公告页最上，以后公告在其下按最新在前排列','启动弹窗只弹最新公告，往期与置顶不混弹','修复操行分：正式包补齐接入凭证，不再报本地未配置','应用内更新加国内镜像兜底：主源下不动自动换镜像，校验不变'] },

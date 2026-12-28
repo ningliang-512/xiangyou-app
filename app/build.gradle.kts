@@ -4,6 +4,7 @@ plugins {
 }
 
 import java.util.Properties
+import java.util.Base64
 import java.security.MessageDigest
 
 // OAuth 客户端凭证只从本地 gitignored secrets.properties 注入，不进仓库（DeepSeek 审查 ①）
@@ -27,14 +28,31 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 63
-        versionName = "0.20.0"
+        versionCode = 64
+        versionName = "0.20.1"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField(
-            "String", "XG_CLIENT_BASIC",
-            "\"${secrets.getProperty("xg.client.basic", "")}\""
-        )
+        // 操行分 OAuth 凭证混淆拆分（2026-12-28）：明文不进 BuildConfig/dex，
+        // 构建期切 4 段、逐段倒序+XOR+Base64，运行时 XgSecret 原生重组。
+        // 只提高提取成本，不是加密；根治需学校正式凭证或 WebView 登录。
+        val xgMask = listOf(0x3F, 0xA7, 0x19, 0xC4, 0x5E, 0x82, 0xD1, 0x6B)
+        val xgRaw = secrets.getProperty("xg.client.basic", "")
+        fun xgPart(idx: Int): String {
+            if (xgRaw.isBlank()) return ""
+            val chunk = (xgRaw.length + 3) / 4
+            val start = idx * chunk
+            if (start >= xgRaw.length) return ""
+            val seg = xgRaw.substring(start, minOf(start + chunk, xgRaw.length))
+            val bytes = seg.reversed().toByteArray(Charsets.UTF_8)
+            for (i in bytes.indices) {
+                bytes[i] = (bytes[i].toInt() xor xgMask[(start + i) % xgMask.size]).toByte()
+            }
+            return Base64.getEncoder().encodeToString(bytes)
+        }
+        buildConfigField("String", "XG_A", "\"${xgPart(0)}\"")
+        buildConfigField("String", "XG_B", "\"${xgPart(1)}\"")
+        buildConfigField("String", "XG_C", "\"${xgPart(2)}\"")
+        buildConfigField("String", "XG_D", "\"${xgPart(3)}\"")
     }
 
     // S2 rev2：生产变体与隔离测试变体。门控与异常注入源码只放在 src/isolated。
@@ -229,7 +247,7 @@ afterEvaluate {
 }
 
 // ---------------------------------------------------------------------------
-// 操行分 OAuth 凭证守卫（0.19.0）：production 包必须注入 XG_CLIENT_BASIC，
+// 操行分 OAuth 凭证守卫（0.19.0）：production 包必须注入操行分凭证（混淆拆分 XG_A..D），
 // 缺失直接构建失败，防再发「本地未配置 secrets.properties」的空凭证包。
 // 凭证只在本地 gitignored secrets.properties（键 xg.client.basic），不入库。
 // CI/克隆无凭证只做编译检查时：加 -PallowEmptyXgSecret=true 显式放行，
