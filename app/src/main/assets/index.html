@@ -501,6 +501,13 @@ try {
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation:none !important; transition:none !important; }
   }
+
+  .hygiene-hero{display:flex;align-items:baseline;gap:12px;padding:6px 0 2px}
+  .hygiene-score{font-size:44px;font-weight:800;line-height:1}
+  .hygiene-level{font-size:15px;font-weight:700}
+  .hygiene-sub{color:var(--muted);font-size:13px;margin:2px 0 10px}
+  .hygiene-row{display:flex;justify-content:space-between;padding:9px 2px;border-top:1px solid var(--line);font-size:14px}
+  .hygiene-row b{font-weight:700}
 </style>
 </head>
 <body>
@@ -3416,6 +3423,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.5', d:'2026-12-28', items:['卫生检查页简略：顶部最新分数与平均/优秀次数，列表一行一条，默认最近 8 条可展开全部'] },
     { v:'0.20.4', d:'2026-12-28', items:['安全修复：乐校通业务域名只接受官方域名，登录响应不能把会话票据带到其他主机','应用内更新支持相对重定向地址，合法镜像下载更稳'] },
     { v:'0.20.3', d:'2026-12-28', items:['修复冷启动深色闪烁：打开 App 首帧即按系统/设置深浅显示，不再先深色一瞬再切换'] },
     { v:'0.20.2', d:'2026-12-28', items:['设置→关于分级：公告、检查更新、意见反馈留外层，其余收进「更多」'] },
@@ -5543,6 +5551,30 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } finally { if (cap.seq === reqSeq.conduct) setBtnLoading('btn-conduct', false); }
   }
   $('btn-conduct').addEventListener('click', refreshConduct);
+
+  function renderHygiene(text){
+    const rows=[]; const re=/(\d{4}-\d{2}-\d{2})\s*\n\s*(\d+(?:\.\d+)?)\s*\(([^)]+)\)/g; let m;
+    while((m=re.exec(text))) rows.push({date:m[1],score:parseFloat(m[2]),level:m[3].trim()});
+    if(!rows.length) return `<div class="raw-text">${esc(text)}</div>`;
+    rows.sort((a,b)=>b.date.localeCompare(a.date));
+    const avg=(rows.reduce((a,r)=>a+r.score,0)/rows.length).toFixed(1);
+    const excellent=rows.filter(r=>r.level.includes('优秀')).length;
+    const latest=rows[0];
+    const rowHtml=r=>`<div class="hygiene-row"><span>${esc(r.date)}</span><span><b>${r.score}</b>（${esc(r.level)}）</span></div>`;
+    const rest=rows.slice(8);
+    return `<div class="hygiene-hero"><span class="hygiene-score">${latest.score}</span><span class="hygiene-level">${esc(latest.level)}</span></div>`
+      +`<div class="hygiene-sub">最新 ${esc(latest.date)} · 共 ${rows.length} 次 · 平均 ${avg} · 优秀 ${excellent} 次</div>`
+      +rows.slice(0,8).map(rowHtml).join('')
+      +(rest.length?`<div id="hygiene-rest" style="display:none">${rest.map(rowHtml).join('')}</div>`
+        +`<div class="actions"><button class="btn btn-secondary ghost" id="btn-hygiene-more">展开全部（还有 ${rest.length} 条）</button></div>`:'');
+  }
+  document.addEventListener('click',e=>{
+    if(e.target&&e.target.id==='btn-hygiene-more'){
+      const rest=$('hygiene-rest'); const open=rest.style.display!=='none';
+      rest.style.display=open?'none':'block';
+      e.target.textContent=open?`展开全部（还有 ${rest.children.length} 条）`:'收起';
+    }
+  });
   $('btn-hygiene').addEventListener('click', async () => {
     if (ywtbLogoutState.pending) { showError($('hygiene-error'), '正在退出，请稍后再查询'); return; }
     const user = $('ywtb-user').value.trim();
@@ -5561,7 +5593,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
       store.set('cache_hygiene', { text, updatedAt: Date.now(), owner: user });
       $('hygiene-body').innerHTML =
-        `<div class="raw-text">${esc(text)}</div>`;
+        renderHygiene(text);
       $('hygiene-meta').textContent = '更新于 ' + fmtTime(Date.now()) + ' · 来源：学工系统';
     } catch (e) {
       const wasValid = sessValid(cap, ywtbSess, reqSeq.hygiene);
