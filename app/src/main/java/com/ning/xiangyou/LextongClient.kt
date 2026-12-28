@@ -20,7 +20,8 @@ class LextongClient {
     fun restore(savedToken: String?, savedHost: String?, savedStudentId: String? = null) {
         token = savedToken
         studentId = savedStudentId
-        if (!savedHost.isNullOrBlank()) bizHost = savedHost
+        // 历史保存的业务域名同样复核，避免旧数据把 token 带到任意主机
+        bizHost = allowedBizHost(savedHost) ?: DEFAULT_BIZ_HOST
     }
 
     fun tokenValue(): String? = token
@@ -49,6 +50,8 @@ class LextongClient {
     private data class Resp(val code: Int, val body: String, val setCookies: List<String>)
 
     private fun request(method: String, url: String, signPayload: String, jsonBody: String?): Resp {
+        // 发出带 token 的请求前最后复核目标，只允许乐校通官方域名
+        require(allowedBizHost(url, requireOrigin = false) != null) { "乐校通请求域名不在白名单" }
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 12000
@@ -116,7 +119,8 @@ class LextongClient {
         // 小程序把登录响应 Data.studentId 存为 studentId，钱包接口用它（非 token 前缀）
         studentId = json.optJSONObject("Data")?.optString("studentId")?.takeIf { it.isNotBlank() }
         val url = json.optJSONObject("Data")?.optString("url").orEmpty()
-        if (url.startsWith("https://")) bizHost = url.trimEnd('/')
+        // 登录响应只能在官方域名内切换业务域名，任意主机一律忽略并回退默认域名
+        bizHost = allowedBizHost(url) ?: DEFAULT_BIZ_HOST
     }
 
     /**
@@ -230,4 +234,23 @@ class LextongClient {
     }
 
     fun logout() { token = null; studentId = null }
+
+    companion object {
+        private const val DEFAULT_BIZ_HOST = "https://v3-app.lxt6.cn"
+
+        /**
+         * 只接受 https://lxt6.cn 或其子域的来源，拒绝用户信息、非 443 端口和带路径的业务域名。
+         * request() 传入完整接口 URL 时只校验来源，返回值仍规范化为来源。
+         */
+        internal fun allowedBizHost(raw: String?, requireOrigin: Boolean = true): String? {
+            if (raw.isNullOrBlank()) return null
+            val u = try { URL(raw.trim()) } catch (_: Exception) { return null }
+            val host = u.host.lowercase()
+            if (u.protocol != "https" || u.userInfo != null || (u.port != -1 && u.port != 443)) return null
+            if (host != "lxt6.cn" && !host.endsWith(".lxt6.cn")) return null
+            if (requireOrigin && u.path.isNotEmpty() && u.path != "/") return null
+            if (requireOrigin && u.query != null) return null
+            return "https://$host"
+        }
+    }
 }

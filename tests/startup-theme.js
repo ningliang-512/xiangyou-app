@@ -1,4 +1,4 @@
-// 冷启动深色闪烁修复（0.20.3）：node tests/startup-theme.js
+// 冷启动深色闪烁修复（0.20.4）：node tests/startup-theme.js
 const fs=require('fs');
 const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
 const gradle=fs.readFileSync('app/build.gradle.kts','utf8');
@@ -21,6 +21,6 @@ eq('首帧定data-theme',html.includes('document.documentElement.dataset.theme =
 eq('原生按设置定底色',main.includes('optString("darkMode", "system")')&&main.includes('window.setBackgroundDrawable(ColorDrawable(startBg))'),true);
 eq('WebView底色',main.includes('webView.setBackgroundColor(startBg)'),true);
 eq('根布局底色',main.includes('setBackgroundColor(startBg); addView(webView)'),true);
-eq('版本',gradle.includes('versionName = "0.20.3"')&&gradle.includes('versionCode = 66'),true);
-eq('更新日志',html.includes("v:'0.20.3'")&&html.includes('冷启动深色闪烁'),true);
+eq('版本',gradle.includes('versionName = "0.20.4"')&&gradle.includes('versionCode = 67'),true);
+eq('更新日志',html.includes("v:'0.20.4'")&&html.includes('乐校通业务域名'),true);
 console.log(`startup-theme ${pass} pass ${fail} fail`); process.exit(fail?1:0);

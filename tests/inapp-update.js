@@ -20,7 +20,7 @@ eq('三源顺序', upd.indexOf('raw.githubusercontent') < upd.indexOf('cdn.jsdel
 eq('apk域名白名单', upd.includes('"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"'), true);
 eq('sha256必填校验', upd.includes('Regex("[0-9a-f]{64}")') && upd.includes('sha != info.sha256'), true);
 eq('校验失败删文件', upd.includes('tmp.delete(); throw SourceException("APK 校验失败'), true);
-eq('重定向逐跳复核', upd.includes('require(isAllowedApk(loc))'), true);
+eq('重定向逐跳复核', upd.includes('require(isAllowedApk(next))'), true);
 eq('大小上限', upd.includes('MAX_APK'), true);
 eq('进度回调', upd.includes('progress(pct)'), true);
 eq('provider只暴露更新apk', prov.includes('xiangyou-\\\\d+\\\\.apk') && prov.includes('cacheDir, "updates"'), true);
@@ -33,7 +33,7 @@ eq('进度推JS', bridge.includes('__onUpdateProgress'), true);
 eq('设置检查更新入口', html.includes('id="btn-check-update"'), true);
 eq('更新Modal', html.includes('id="update-mask"') && html.includes('id="update-progress"'), true);
 eq('启动检查', html.includes('checkForUpdate(false)'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.20.3"') && gradle.includes('versionCode = 66'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.20.4"') && gradle.includes('versionCode = 67'), true);
 eq('更新日志0.15.1', html.includes("v:'0.15.1'"), true);
 eq('检查即时反馈', html.includes("sub.textContent = '检查中…'") && html.includes("showToast('正在检查更新…')") && html.includes('updateCheckBusy'), true);
 eq('检查按钮禁用转圈', html.includes("btn.disabled = true; btn.classList.add('loading')") && html.includes("btn.setAttribute('aria-busy', 'true')"), true);

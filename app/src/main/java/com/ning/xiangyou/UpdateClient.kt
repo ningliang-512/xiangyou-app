@@ -51,6 +51,11 @@ object UpdateClient {
         u.protocol == "https" && (u.host in APK_HOSTS || u.host in MIRROR_HOSTS)
     } catch (_: Exception) { false }
 
+    /** 相对/协议相对 Location 按当前 URL 解析；解析失败返回 null，调用方再做白名单复核。 */
+    internal fun resolveRedirect(current: String, location: String): String? = try {
+        URL(URL(current), location).toString()
+    } catch (_: Exception) { null }
+
     fun parse(json: String): Info {
         val o = JSONObject(json)
         // apkMirrors 可选（旧版不认此字段、直接忽略）：只收白名单内的，非法条目丢弃不拖垮整份解析
@@ -126,9 +131,12 @@ object UpdateClient {
             if (code in 301..308) {
                 val loc = conn.getHeaderField("Location") ?: throw SourceException("重定向无 Location")
                 conn.disconnect()
-                require(isAllowedApk(loc)) { "重定向域名不在白名单" }
+                // 相对/协议相对 Location 先按当前 URL 解析，再逐跳复核白名单
+                val next = resolveRedirect(url, loc)
+                    ?: throw SourceException("重定向地址无效")
+                require(isAllowedApk(next)) { "重定向域名不在白名单" }
                 if (++hops > 5) throw SourceException("重定向过多")
-                url = loc; continue
+                url = next; continue
             }
             if (code != 200) { conn.disconnect(); throw SourceException("apk http $code") }
             val total = conn.contentLengthLong
