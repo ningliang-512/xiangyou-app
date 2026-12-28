@@ -41,10 +41,10 @@ eq('水电掉线走冷却通知', kb.includes('notifySessionExpired(context, "sd
 eq('接收器两源独立跑', kb.includes('KbSync.runSdOnce'), true);
 eq('不新存明文密码', /put\("shuidian_pass"|put\("jiaowu_pass"/.test(kb), false);
 
-// 版本：0.14.0 / code 48，更新日志条目同步
-eq('versionName 0.14.0', gradle.includes('versionName = "0.14.0"'), true);
-eq('versionCode 48', gradle.includes('versionCode = 48'), true);
-eq('更新日志0.14.0条目', html.includes("v:'0.14.0'"), true);
+// 版本：0.14.1 / code 49，更新日志条目同步
+eq('versionName 0.14.1', gradle.includes('versionName = "0.14.1"'), true);
+eq('versionCode 49', gradle.includes('versionCode = 49'), true);
+eq('更新日志0.14.1条目', html.includes("v:'0.14.1'"), true);
 eq('日志含备用源', html.includes('公告拉取加备用源'), true);
 eq('日志含会话检测', html.includes('会话后台检测'), true);
 
