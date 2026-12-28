@@ -739,6 +739,22 @@
           <option value="light">浅色</option>
           <option value="dark">深色</option>
         </select></div>
+      <div class="row"><span>启动页<div class="hint">打开 App 先进哪一页</div></span>
+        <select id="set-start-page" style="width:auto;min-height:44px">
+          <option value="home">仪表盘</option>
+          <option value="course">课表</option>
+        </select></div>
+      <div class="row"><span>字体大小<div class="hint">全局缩放，立即生效</div></span>
+        <select id="set-font-size" style="width:auto;min-height:44px">
+          <option value="small">小</option>
+          <option value="standard">标准</option>
+          <option value="large">大</option>
+          <option value="xlarge">特大</option>
+        </select></div>
+      <div class="row"><div>周末无课时隐藏<div class="hint">周六周日没课就不占位，有课自动显示</div></div>
+        <input type="checkbox" id="set-hide-weekend"></div>
+      <div class="row"><div>震动反馈<div class="hint">点按底栏/开关与长按课程时轻震</div></div>
+        <input type="checkbox" id="set-vibrate"></div>
     </div>
     <h3 class="group">关于</h3>
     <div class="card set-card">
@@ -783,7 +799,7 @@
         <input type="checkbox" id="set-notify-exam-soon"></div>
       <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
-      <div class="row"><div>新成绩提醒<div class="hint">后台约每 3 小时查一次，出新成绩弹通知</div></div>
+      <div class="row"><div>新成绩提醒<div class="hint" id="grade-bg-hint">后台约每 3 小时查一次，出新成绩弹通知</div></div>
         <input type="checkbox" id="set-notify-grade"></div>
       <div class="row"><div>考试安排变更提醒<div class="hint">刷新考试时检测到变化才弹</div></div>
         <input type="checkbox" id="set-notify-exam"></div>
@@ -809,8 +825,16 @@
         <input type="checkbox" id="set-auto-refresh"></div>
       <div class="row"><div>校历校准<div class="hint" id="cal-state">未校准（手工锚点推算周次）</div></div>
         <button class="btn btn-secondary ghost" id="btn-cal-sync" style="white-space:nowrap">同步校历</button></div>
-      <div class="row"><div>后台同步课表<div class="hint">约每 3 小时查一次教务，调课弹通知</div></div>
+      <div class="row"><div>后台同步课表<div class="hint" id="bg-sync-hint">约每 3 小时查一次教务，调课弹通知</div></div>
         <input type="checkbox" id="set-bg-sync"></div>
+      <div class="row"><span>后台刷新频率<div class="hint">课表/成绩/水电后台检测间隔，越频繁越耗电</div></span>
+        <select id="set-bg-hours" style="width:auto;min-height:44px">
+          <option value="1">每 1 小时</option>
+          <option value="3">每 3 小时</option>
+          <option value="6">每 6 小时</option>
+          <option value="12">每 12 小时</option>
+          <option value="24">每 24 小时</option>
+        </select></div>
       <div class="row"><span>清除数据缓存</span><button class="btn btn-secondary ghost" id="btn-clear-cache">清除</button></div>
       <div class="row"><span>清除余额历史</span><button class="btn btn-secondary ghost" id="btn-clear-history">清除</button></div>
       <p>清除缓存不影响登录状态；退出登录在各数据页。</p>
@@ -971,7 +995,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
     notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
-    classDnd: false, announcePopup: 'always'
+    classDnd: false, announcePopup: 'always', startPage: 'home',
+    fontSize: 'standard', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -1077,6 +1102,44 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (sig === dismissedSig) return false;  // 本次打开已弹过同一条
     if (mode === 'new') return sig !== seenSig;
     return true;
+  }
+
+  // ---------- 设置五项纯函数（0.18.0，单测 tests/settings-five.js） ----------
+  function startPageOf(v) { return v === 'course' ? 'course' : 'home'; }
+  function fontScaleOf(v) {
+    return { small: 0.9, standard: 1, large: 1.12, xlarge: 1.25 }[v] || 1;
+  }
+  // 周末显隐：工作日恒显；周六/周日无课且开关开才隐藏，有课自动显示
+  function visibleKbDays(hideEmpty, counts) {
+    const c = counts || {};
+    return [1,2,3,4,5,6,7].filter(d =>
+      d <= 5 || !hideEmpty || (Number(c[d]) || 0) > 0);
+  }
+  function bgSyncHoursOf(v) {
+    const n = parseInt(v, 10);
+    return [1,3,6,12,24].includes(n) ? n : 3;
+  }
+  function hapticMs(enabled, kind) {
+    if (!enabled) return 0;
+    return kind === 'long' ? 30 : 8;
+  }
+  function applyFontSize() {
+    try {
+      if (document.body && document.body.style)
+        document.body.style.zoom = String(fontScaleOf(settings.fontSize));
+    } catch (e) {}
+  }
+  function haptic(kind) {
+    const ms = hapticMs(settings.vibrate !== false, kind);
+    if (!ms) return;
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+  }
+  function renderBgHoursHint() {
+    const h = bgSyncHoursOf(settings.bgSyncHours);
+    const a = $('bg-sync-hint');
+    if (a) a.textContent = '约每 ' + h + ' 小时查一次教务，调课弹通知';
+    const b = $('grade-bg-hint');
+    if (b) b.textContent = '后台约每 ' + h + ' 小时查一次，出新成绩弹通知';
   }
 
   // ---------- UX：深色/下拉/滑切/骨架/小组件投影（纯函数，单测覆盖） ----------
@@ -1803,7 +1866,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     seg.style.setProperty('--seg-i', String(Math.max(i, 0)));
   }
   document.querySelectorAll('nav button').forEach(btn =>
-    btn.addEventListener('click', () => showPage(btn.dataset.page)));
+    btn.addEventListener('click', () => { haptic('tap'); showPage(btn.dataset.page); }));
   // 一键跳转原系统：独立浮层，不影响 App 内会话（原生白名单+只读注入）
   document.addEventListener('click', async e => {
     const t = e && e.target;
@@ -2899,6 +2962,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.18.0', d:'2026-12-28', items:['启动页可选：打开 App 先进仪表盘或课表','字体大小四档：小/标准/大/特大，全局立即生效','课表周末无课时隐藏周六周日，有课自动显示','后台刷新频率可选 1/3/6/12/24 小时','震动反馈开关：点按与长按轻震可关'] },
     { v:'0.17.0', d:'2026-12-28', items:['仪表盘一键刷新全部：教务/水电/操行分/乐校通一次刷完，顶部显示上次同步时间','今日课程倒计时：卡上标进行中 / 还有多少分钟上课','查询页搜课程/教室/老师，点结果看详情','长按课程卡加备忘（作业/带书），卡上显示标记，详情里也能编辑','公告弹窗频率可设置：每次打开 / 仅新公告 / 关闭弹窗'] },
     { v:'0.16.1', d:'2026-12-28', items:['一键跳转原系统：水电/操行分/课表内页与设置账号行加「原系统」按钮，内置打开一网通办/水电/新教务，独立浮层不影响 App 内登录与查询'] },
     { v:'0.16.0', d:'2026-12-28', items:['考试倒计时突出卡：下一场反色大字，临近描边强调','新成绩后台检测：约每 3 小时查一次，出分弹通知','课表导出图片：整周黑白网格图，存相册并分享','水电用量趋势：余额折线+每日消耗+日均统计','上课自动勿扰：上课开系统勿扰、下课恢复，设置可开关'] },
@@ -2939,6 +3003,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-notify-exam-soon').checked = settings.notifyExamSoon !== false;
     const dm = $('set-dark-mode'); if (dm) dm.value = settings.darkMode || 'system';
     const ap = $('set-announce-popup'); if (ap) ap.value = settings.announcePopup || 'always';
+    const sp = $('set-start-page'); if (sp) sp.value = startPageOf(settings.startPage);
+    const fs = $('set-font-size'); if (fs) fs.value = settings.fontSize || 'standard';
+    const hw = $('set-hide-weekend'); if (hw) hw.checked = settings.hideWeekendEmpty !== false;
+    const vb = $('set-vibrate'); if (vb) vb.checked = settings.vibrate !== false;
+    const bh = $('set-bg-hours'); if (bh) bh.value = String(bgSyncHoursOf(settings.bgSyncHours));
+    renderBgHoursHint();
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
@@ -2970,6 +3040,35 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       settings.announcePopup = e.target.value; saveSettings();
       const opt = e.target.selectedOptions && e.target.selectedOptions[0];
       showToast('✓ 公告弹窗：' + (opt ? opt.textContent : e.target.value));
+    });
+    const spEl = $('set-start-page');
+    if (spEl) spEl.addEventListener('change', e => {
+      settings.startPage = startPageOf(e.target.value); saveSettings();
+      showToast('✓ 启动页：' + (settings.startPage === 'course' ? '课表' : '仪表盘') + '（下次打开生效）');
+    });
+    const fsEl = $('set-font-size');
+    if (fsEl) fsEl.addEventListener('change', e => {
+      settings.fontSize = e.target.value; saveSettings(); applyFontSize();
+      const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+      showToast('✓ 字体大小：' + (opt ? opt.textContent : e.target.value));
+    });
+    const hwEl = $('set-hide-weekend');
+    if (hwEl) hwEl.addEventListener('change', e => {
+      settings.hideWeekendEmpty = e.target.checked; saveSettings();
+      if (typeof jwTab !== 'undefined' && jwTab === 'kb') renderKb();
+      showToast('✓ 周末无课时隐藏' + (settings.hideWeekendEmpty ? '已开启' : '已关闭'));
+    });
+    const vbEl = $('set-vibrate');
+    if (vbEl) vbEl.addEventListener('change', e => {
+      settings.vibrate = e.target.checked; saveSettings();
+      if (settings.vibrate) haptic('tap');
+      showToast('✓ 震动反馈' + (settings.vibrate ? '已开启' : '已关闭'));
+    });
+    const bhEl = $('set-bg-hours');
+    if (bhEl) bhEl.addEventListener('change', e => {
+      settings.bgSyncHours = bgSyncHoursOf(e.target.value); saveSettings();
+      renderBgHoursHint(); pushBgSync();
+      showToast('✓ 后台刷新频率：每 ' + settings.bgSyncHours + ' 小时');
     });
     on('set-notify-low', 'notifyLow');
     on('set-notify-login', 'notifyLogin');
@@ -3917,7 +4016,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         ${kbWeek !== currentWeek() ? '<div class="actions"><button class="btn btn-secondary ghost" id="kb-this">回到本周</button></div>' : ''}`;
       // 分天看：一次只显示一天，不和整周/下周混在一起
       if (kbDay === null) kbDay = today;
-      const dayBar = '<div class="day-bar">' + [1,2,3,4,5,6,7].map(day => {
+      const dayCounts = {};
+      [1,2,3,4,5,6,7].forEach(d => {
+        dayCounts[d] = weekCourses.filter(x => x.day === d).length;
+      });
+      const dayBar = '<div class="day-bar">' +
+        visibleKbDays(settings.hideWeekendEmpty !== false, dayCounts).map(day => {
         const date = new Date(monday); date.setDate(date.getDate() + day - 1);
         const count = weekCourses.filter(x => x.day === day).length;
         const isToday = kbWeek === currentWeek() && day === today;
@@ -4411,7 +4515,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     clearTimeout(longPressTimer);
     longPressTimer = setTimeout(() => {
       longPressFiredAt = Date.now();
-      try { if (navigator.vibrate) navigator.vibrate(30); } catch (err) {}
+      haptic('long');
       openMemoEditor(x);
     }, 550);
   });
@@ -5068,7 +5172,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!document.hidden && currentPage === 'home') renderHome();
   }, 60000);
   window.__onSystemTheme = dark => { nativeSystemDark = !!dark; applyTheme(); };
-  applyTheme();
+  applyTheme(); if (typeof applyFontSize === 'function') applyFontSize();
   try {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) mq.addEventListener('change', applyTheme);
@@ -5125,6 +5229,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const conductCache = store.get('cache_conduct', null);
     if (cacheVisible(conductCache, ywtbSess.owner)) renderConduct(conductCache.records, true);
     renderHome();
+    if (typeof startPageOf === 'function' && startPageOf(settings.startPage) === 'course') showPage('course');
     if (sdStartupApplied && !sdRefreshBlockedByLogin() && (state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
     if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh
         && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);

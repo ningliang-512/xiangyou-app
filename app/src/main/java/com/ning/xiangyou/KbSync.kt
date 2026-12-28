@@ -13,7 +13,7 @@ import android.os.Build
 import java.security.MessageDigest
 
 /**
- * 后台课表同步：AlarmManager 非精确周期（约 3 小时）拉一次教务课表页，
+ * 后台课表同步：AlarmManager 非精确周期（间隔由设置 bgSyncHours 决定，默认 3 小时）拉一次教务课表页，
  * 与上次内容指纹比对，有变化弹通知（调课提醒）。零三方依赖，不用 WorkManager。
  * 只查本人账号；会话失效时用保存的账号自动重登一次，触发验证码就停并通知。
  */
@@ -30,13 +30,21 @@ object KbSync {
         am.cancel(pi)
         val store = CryptoStore(context)
         if (store.get(KEY_ENABLED) == "0") return
+        val hours = intervalHours(store)
         // 非精确周期：省电，系统可合并唤醒；调课提醒不需要分钟级精确
         am.setInexactRepeating(
             AlarmManager.RTC_WAKEUP,
             System.currentTimeMillis() + AlarmManager.INTERVAL_HOUR,
-            AlarmManager.INTERVAL_HOUR * 3,
+            AlarmManager.INTERVAL_HOUR * hours,
             pi
         )
+    }
+
+    /** 后台刷新频率（小时）：读 JS 设置 biz_settings.bgSyncHours，只认 1/3/6/12/24，其余回 3。 */
+    fun intervalHours(store: CryptoStore): Long {
+        val raw = store.get("biz_settings") ?: return 3L
+        val h = try { org.json.JSONObject(raw).optInt("bgSyncHours", 3) } catch (_: Exception) { 3 }
+        return if (h in intArrayOf(1, 3, 6, 12, 24)) h.toLong() else 3L
     }
 
     private fun pendingIntent(context: Context): PendingIntent {

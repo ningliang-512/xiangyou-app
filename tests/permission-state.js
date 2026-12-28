@@ -60,7 +60,7 @@ eq('Bridge查询接线', html.includes("callNative('getPermissionState')"), true
 eq('电池跳转接线', html.includes('Native.openBatterySettings()'), true);
 eq('应用详情接线', html.includes('Native.openAppDetailsSettings()'), true);
 
-// --- Manifest 权限清单（0.15 应用内更新 + 0.16 勿扰各加一项） ---
+// --- Manifest 权限清单（0.15 更新 + 0.16 勿扰 + 0.18 震动反馈） ---
 const perms = [...manifest.matchAll(/uses-permission android:name="([^"]+)"/g)].map(m => m[1]).sort();
 eq('权限清单不变', perms, [
   'android.permission.ACCESS_NETWORK_STATE',
@@ -68,7 +68,8 @@ eq('权限清单不变', perms, [
   'android.permission.INTERNET',
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.RECEIVE_BOOT_COMPLETED',
-  'android.permission.REQUEST_INSTALL_PACKAGES'
+  'android.permission.REQUEST_INSTALL_PACKAGES',
+  'android.permission.VIBRATE'
 ]);
 eq('无精确闹钟', manifest.includes('EXACT_ALARM'), false);
 
