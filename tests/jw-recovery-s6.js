@@ -7,7 +7,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const htmlPath = process.argv[2] || path.join(__dirname, '../app/src/main/assets/index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)[0]; // 最长脚本=主脚本（head 有首帧主题小脚本）
 
 function snap(o) {
   o = o || {};

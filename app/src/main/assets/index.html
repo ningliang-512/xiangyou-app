@@ -4,6 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>湘邮助手</title>
+<script>
+/* 首帧主题（ning 2026-12-28 修冷启动深色闪烁）：样式与正文绘制前先定 data-theme，
+   不等页面底部脚本与原生 getState 回来再切。设置读加密层，失败退系统偏好。 */
+try {
+  var __m = 'system', __raw = null;
+  if (typeof Native !== 'undefined' && Native.secureGet) __raw = Native.secureGet('settings');
+  if (!__raw) { try { __raw = localStorage.getItem('settings'); } catch (e) {} }
+  if (__raw) __m = JSON.parse(__raw).darkMode || 'system';
+  var __sys = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  var __dark = __m === 'dark' || (__m !== 'light' && __sys);
+  document.documentElement.dataset.theme = __dark ? 'dark' : 'light';
+  document.documentElement.style.background = __dark ? '#000000' : '#FFFFFF';
+} catch (e) {}
+</script>
 <style>
   /* 全局黑白 UI（ning 2026-12-28）：只用黑/白/灰，强调靠反色填充、描边与字重 */
   :root {
@@ -3402,6 +3416,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.3', d:'2026-12-28', items:['修复冷启动深色闪烁：打开 App 首帧即按系统/设置深浅显示，不再先深色一瞬再切换'] },
     { v:'0.20.2', d:'2026-12-28', items:['设置→关于分级：公告、检查更新、意见反馈留外层，其余收进「更多」'] },
     { v:'0.20.1', d:'2026-12-28', items:['安全加固：操行分凭证混淆拆分存储，查询限频，体验不变','设置→关于新增「数据去哪了」：每个系统发什么、是否加密一页说清','水电/一网通办登录提示明文 HTTP 风险，请勿与重要账号共用密码'] },
     { v:'0.20.0', d:'2026-12-28', items:['改用正式签名，为开发者身份验证做准备','签名变更，旧版无法覆盖升级：请卸载旧版后重新安装并重新登录','教务登录加忘记密码：点开教务原系统登录页自助找回，改完回 App 重新登录','修复水电大退后掉登录：记住登录后杀进程重开不再变未登录'] },

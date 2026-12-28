@@ -56,8 +56,8 @@ eq('返回键关闭', html.includes('closePicker(); return true;'), true);
 eq('打开护栏', html.includes('mask.dataset.openedAt = String(Date.now());'), true);
 
 // 版本与日志
-eq('版本0.18.3', gradle.includes('versionName = "0.20.2"')
-  && gradle.includes('versionCode = 65'), true);
+eq('版本0.18.3', gradle.includes('versionName = "0.20.3"')
+  && gradle.includes('versionCode = 66'), true);
 eq('更新日志0.18.3', html.includes("v:'0.18.3'"), true);
 
 console.log(`custom-picker: ${pass} pass, ${fail} fail`);

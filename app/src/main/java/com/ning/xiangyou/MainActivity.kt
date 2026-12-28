@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -108,7 +110,18 @@ class MainActivity : Activity() {
         lextong.restore(store.get("lxt_token"), store.get("lxt_host"), store.get("lxt_student"))
         NotifyHelper.createChannel(this)
 
+        // 首帧底色按已存深色设置定（ning 2026-12-28 修冷启动深色闪烁）：
+        // 窗口/WebView/根布局在页面绘制前即正确黑白，不先深后浅（或反之）。
+        val startDark = try {
+            val mode = JSONObject(store.get("settings") ?: "{}").optString("darkMode", "system")
+            val sysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            mode == "dark" || (mode != "light" && sysDark)
+        } catch (_: Exception) { false }
+        val startBg = if (startDark) Color.BLACK else Color.WHITE
+        window.setBackgroundDrawable(ColorDrawable(startBg))
         webView = WebView(this)
+        webView.setBackgroundColor(startBg)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         // 主界面只加载本地页面：关文件/内容访问与跨源，导航锁死 android_asset，
@@ -123,7 +136,7 @@ class MainActivity : Activity() {
             ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
         }
         webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { originBrowser }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
-        setContentView(FrameLayout(this).apply { addView(webView) })
+        setContentView(FrameLayout(this).apply { setBackgroundColor(startBg); addView(webView) })
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         originBrowser = OriginBrowser(this, webView.parent as FrameLayout, chaoxing, shuidian)
         // F7: 读状态->注册观察->再读比较版本防漏

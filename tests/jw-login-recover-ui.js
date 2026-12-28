@@ -7,7 +7,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const htmlPath = process.argv[2] || path.join(__dirname, '../app/src/main/assets/index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)[0]; // 最长脚本=主脚本（head 有首帧主题小脚本）
 
 const REJECT = '旧凭证清理未确认，请先退出后重试';
 // S6: getState 带 S5 一致性快照字段；恢复清理走条件/恢复条件入口，不再无条件 jwLogout。

@@ -9,7 +9,7 @@ for(const h of hexes){const r=h.slice(1,3),g=h.slice(3,5),b=h.slice(5,7);eq('gra
 for(const v of ['--bg:#FFFFFF','--ink:#000000','--primary-fill:#000000','--bg:#000000','--ink:#FFFFFF','--primary-fill:#FFFFFF','color-scheme:dark','background:var(--bg); border:1px solid var(--ink)'])
   eq('var '+v,html.includes(v),true);
 eq('acct no fill',/\.acct-row\.ok, \.acct-row\.bad, \.acct-row\.unknown \{ background:var\(--bg\); \}/.test(html),true);
-eq('daynight theme',manifest.includes('Theme.Material.NoActionBar'),true);
+eq('daynight theme',manifest.includes('@style/AppTheme'),true); // 0.20.3 启动底色随系统，parent 仍 Material.NoActionBar
 eq('uiMode config',manifest.includes('uiMode'),true);
 eq('native systemDark',bridge.includes('"systemDark"'),true);
 eq('config push',main.includes('onConfigurationChanged')&&main.includes('__onSystemTheme'),true);

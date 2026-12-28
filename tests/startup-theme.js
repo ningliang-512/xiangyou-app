@@ -1,0 +1,26 @@
+// 冷启动深色闪烁修复（0.20.3）：node tests/startup-theme.js
+const fs=require('fs');
+const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
+const gradle=fs.readFileSync('app/build.gradle.kts','utf8');
+const manifest=fs.readFileSync('app/src/main/AndroidManifest.xml','utf8');
+const main=fs.readFileSync('app/src/main/java/com/ning/xiangyou/MainActivity.kt','utf8');
+const light=fs.readFileSync('app/src/main/res/values/themes.xml','utf8');
+const night=fs.readFileSync('app/src/main/res/values-night/themes.xml','utf8');
+const light31=fs.readFileSync('app/src/main/res/values-v31/themes.xml','utf8');
+const night31=fs.readFileSync('app/src/main/res/values-night-v31/themes.xml','utf8');
+let pass=0,fail=0; const eq=(n,a,b)=>{a===b?pass++:(fail++,console.log('FAIL',n,a,b))};
+eq('清单用AppTheme',manifest.includes('android:theme="@style/AppTheme"'),true);
+eq('浅色启动底白',light.includes('android:windowBackground">#FFFFFF<'),true);
+eq('深色启动底黑',night.includes('android:windowBackground">#000000<'),true);
+eq('浅色闪屏底白',light31.includes('windowSplashScreenBackground">#FFFFFF<'),true);
+eq('深色闪屏底黑',night31.includes('windowSplashScreenBackground">#000000<'),true);
+const early=html.indexOf('首帧主题');
+eq('首帧脚本在样式前',early>0&&early<html.indexOf('<style>'),true);
+eq('首帧读已存设置',html.includes("Native.secureGet('settings')"),true);
+eq('首帧定data-theme',html.includes('document.documentElement.dataset.theme = __dark'),true);
+eq('原生按设置定底色',main.includes('optString("darkMode", "system")')&&main.includes('window.setBackgroundDrawable(ColorDrawable(startBg))'),true);
+eq('WebView底色',main.includes('webView.setBackgroundColor(startBg)'),true);
+eq('根布局底色',main.includes('setBackgroundColor(startBg); addView(webView)'),true);
+eq('版本',gradle.includes('versionName = "0.20.3"')&&gradle.includes('versionCode = 66'),true);
+eq('更新日志',html.includes("v:'0.20.3'")&&html.includes('冷启动深色闪烁'),true);
+console.log(`startup-theme ${pass} pass ${fail} fail`); process.exit(fail?1:0);

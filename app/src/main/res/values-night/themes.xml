@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动窗口底色随系统深浅（ning 2026-12-28 修冷启动深色闪烁）：
+         此前 Theme.Material.NoActionBar 恒深色，浅色系统下先黑一瞬再切白。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+    </style>
+</resources>
