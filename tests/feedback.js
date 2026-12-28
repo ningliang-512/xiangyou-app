@@ -34,7 +34,7 @@ eq('原生邮箱写死', bridge.includes('feedbackEmail = "serendipity07q@qq.com
 eq('原生mailto意图', bridge.includes('Intent.ACTION_SENDTO'), true);
 eq('原生主题带版本', bridge.includes('湘邮助手意见反馈 v$version'), true);
 eq('原生复制兜底', bridge.includes('copyFeedbackEmailToClipboard'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.21.2"') && gradle.includes('versionCode = 73'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.21.3"') && gradle.includes('versionCode = 74'), true);
 eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 console.log(`feedback: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

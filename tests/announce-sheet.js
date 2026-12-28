@@ -1,4 +1,4 @@
-// 公告底部抽屉（0.21.2）：node tests/announce-sheet.js
+// 公告底部抽屉（0.21.3）：node tests/announce-sheet.js
 const fs=require('fs'),path=require('path');const root=path.join(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'app/src/main/assets/index.html'),'utf8');
 let pass=0,fail=0;const eq=(l,g,w)=>{if(g===w)pass++;else{fail++;console.log('FAIL',l,'got',g,'want',w);}};

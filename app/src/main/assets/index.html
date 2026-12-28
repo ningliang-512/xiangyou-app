@@ -1032,7 +1032,7 @@ try {
   <section class="page subpage" id="page-announce">
     <button class="back-btn" data-goto="settings">‹ 设置</button>
     <div class="page-head"><div><h1>公告</h1>
-      <p class="page-sub">置顶与最新展开，其余按月折叠，点标题看全文</p></div></div>
+      <p class="page-sub">全部折叠，点标题看全文</p></div></div>
     <input class="announce-search" id="announce-search" type="search" placeholder="搜索公告标题或内容">
     <div id="announcement"></div>
     <div class="card" id="announce-empty"><p>暂时没有公告。</p></div>
@@ -2002,18 +2002,20 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!data) return '';
     const q = String(query || '').trim().toLowerCase();
     const hit = a => !q || ((a.title || '') + ' ' + (a.body || '') + ' ' + (a.date || '')).toLowerCase().includes(q);
+    // 全部折叠（0.21.3，ning 定）：含置顶只留标题+日期小字，点开抽屉看全文
+    const row = (a, attrs, pin) => '<button class="announce-row" ' + attrs + '>' +
+      (pin ? '<span class="announce-pin">置顶</span>' : '') +
+      '<span class="announce-row-title">' + escFn(a.title || '公告') + '</span>' +
+      (a.date ? '<span class="announce-row-date">' + escFn(a.date) + '</span>' : '') +
+      '<span class="announce-row-chev">›</span></button>';
     let out = '';
-    if (data.pinned && hit(data.pinned)) out += announcementHtml(data.pinned, escFn, true);
+    if (data.pinned && hit(data.pinned)) out += row(data.pinned, 'data-ann-pin="1"', true);
     const items = (data.items || []).map((a, i) => [a, i]).filter(([a]) => hit(a));
-    if (items.length) out += announcementHtml(items[0][0], escFn, false);
     let month = '';
-    for (const [a, i] of items.slice(1)) {
+    for (const [a, i] of items) {
       const mo = announceMonthOf(a);
       if (mo !== month) { month = mo; out += '<div class="announce-month">' + escFn(mo) + '</div>'; }
-      out += '<button class="announce-row" data-ann-idx="' + i + '">' +
-        '<span class="announce-row-title">' + escFn(a.title || '公告') + '</span>' +
-        (a.date ? '<span class="announce-row-date">' + escFn(a.date) + '</span>' : '') +
-        '<span class="announce-row-chev">›</span></button>';
+      out += row(a, 'data-ann-idx="' + i + '"', false);
     }
     if (q && !out) out = '<div class="card"><p>没有找到相关公告。</p></div>';
     return out;
@@ -2227,11 +2229,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const el = $('announcement'); if (!el) return;
     const inp = $('announce-search');
     el.innerHTML = announcementListHtml(announceData, esc, inp ? inp.value : '');
-    el.querySelectorAll('[data-ann-idx]').forEach(btn => btn.addEventListener('click', () => {
-      const a = announceData && (announceData.items || [])[+btn.dataset.annIdx];
+    el.querySelectorAll('[data-ann-idx],[data-ann-pin]').forEach(btn => btn.addEventListener('click', () => {
+      const a = announceData && (btn.dataset.annPin
+        ? announceData.pinned : (announceData.items || [])[+btn.dataset.annIdx]);
       if (!a) return;
       const body = $('announce-modal-body');
-      if (body) { body.innerHTML = announcementHtml(a, esc); openAnnounceModal(); }
+      if (body) { body.innerHTML = announcementHtml(a, esc, !!btn.dataset.annPin); openAnnounceModal(); }
     }));
   }
   function showAnnouncement(data) {
@@ -3686,6 +3689,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.3', d:'2026-12-29', items:['公告页全部折叠（含置顶）：只留标题和日期小字，点开底部抽屉看全文'] },
     { v:'0.21.2', d:'2026-12-29', items:['公告页整合：置顶与最新展开，其余按月折叠成标题行，标题旁带日期小字，点开抽屉看全文，可搜索'] },
     { v:'0.21.1', d:'2026-12-29', items:['公告正文排版：粗体、标题、列表正常显示，链接可点开，不再露出星号井号','公告改底部抽屉：弹性半屏出现，上拉展开全屏，下拉关闭'] },
     { v:'0.21.0', d:'2026-12-29', items:['提醒中心：仪表盘/设置新增入口，新成绩/调课/低余额/登录失效进站内收件箱，未读角标、全部已读、点条目跳对应页；通知没开或免打扰也不丢提醒','布局分级：设置外观收进子页，外层只留账号/功能/关于核心项'] },
