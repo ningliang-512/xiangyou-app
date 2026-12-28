@@ -42,7 +42,8 @@ function makeEnv(seed) {
   const mk = id => ({ id, style: {}, dataset: {}, value: '', checked: false, textContent: '', innerHTML: '', disabled: false,
     classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
     addEventListener(ev, fn) { (listeners[id + ':' + ev] ||= []).push(fn); },
-    querySelectorAll(){ return []; }, querySelector(){ return null; }, appendChild(){}, remove(){}, scrollIntoView(){} });
+    querySelectorAll(){ return []; }, querySelector(){ return null; }, appendChild(){}, remove(){}, scrollIntoView(){},
+    setAttribute(){}, removeAttribute(){}, getAttribute(){ return null; }, focus(){} });
   const $ = id => els[id] ||= mk(id);
   const opt = { who: 'B', hold: false, fetchFail: false, empty: false, loginFail: false };
   let ctx;

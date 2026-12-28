@@ -1,4 +1,4 @@
-// 设置五项（0.18.0）：node tests/settings-five.js
+// 设置五项（0.18.1）：node tests/settings-five.js
 // 1 启动页 2 字体大小 3 周末无课隐藏 4 后台刷新频率 5 震动反馈
 const fs = require('fs'); const path = require('path');
 const root = path.join(__dirname, '..');
@@ -76,8 +76,8 @@ eq('底栏走开关', html.includes("haptic('tap'); showPage(btn.dataset.page)")
 eq('VIBRATE权限', manifest.includes('android.permission.VIBRATE'), true);
 
 // 版本与日志
-eq('版本0.18.0', gradle.includes('versionName = "0.18.0"') && gradle.includes('versionCode = 57'), true);
-eq('更新日志0.18.0', html.includes("v:'0.18.0'"), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.18.1"') && gradle.includes('versionCode = 58'), true);
+eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 eq('默认启动仪表盘', html.includes("startPage: 'home'"), true);
 eq('默认周末隐藏开', html.includes('hideWeekendEmpty: true'), true);
 

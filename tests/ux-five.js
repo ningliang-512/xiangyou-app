@@ -1,4 +1,4 @@
-// UX 五项（0.17.0）：node tests/ux-five.js
+// UX 五项（0.18.1）：node tests/ux-five.js
 // 1 刷新全部+上次同步 2 今日倒计时 3 搜课程/教室 4 长按备忘 5 公告弹窗频率
 const fs = require('fs'); const path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/index.html'), 'utf8');
@@ -104,8 +104,8 @@ eq('设置里可改频率', html.includes('id="set-announce-popup"') &&
 eq('默认保持每次', html.includes("announcePopup: 'always'"), true);
 
 // 版本与日志
-eq('版本0.17.0', gradle.includes('versionName = "0.17.0"') && gradle.includes('versionCode = 56'), true);
-eq('更新日志0.17.0', html.includes("v:'0.17.0'"), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.18.1"') && gradle.includes('versionCode = 58'), true);
+eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 
 console.log(`ux-five: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -32,7 +32,8 @@ function makeEnv(opt, seed) {
   const mk = id => ({ id, style: {}, dataset: {}, value: '', checked: true, textContent: '', innerHTML: '', disabled: false,
     classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle() {}, contains(c) { return this._s.has(c); } },
     addEventListener(ev, fn) { (listeners[id + ':' + ev] ||= []).push(fn); },
-    querySelectorAll() { return []; }, querySelector() { return null; }, appendChild() {}, remove() {}, scrollIntoView() {} });
+    querySelectorAll() { return []; }, querySelector() { return null; }, appendChild() {}, remove() {}, scrollIntoView() {},
+    setAttribute() {}, removeAttribute() {}, getAttribute() { return null; }, focus() {} });
   const $ = id => els[id] ||= mk(id);
   let ctx;
   const reply = (id, o) => setImmediate(() => ctx.window.__nativeCb(id, o));

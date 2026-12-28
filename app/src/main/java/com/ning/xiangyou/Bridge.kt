@@ -2,6 +2,8 @@ package com.ning.xiangyou
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -157,6 +159,56 @@ class Bridge(
                 })
             }
             JSONObject().put("ok", true).put("installing", true)
+        }
+    }
+
+    /** 意见反馈邮箱（写死原生层，JS 传不了收件人）。 */
+    private val feedbackEmail = "serendipity07q@qq.com"
+
+    private fun copyFeedbackEmailToClipboard() {
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("湘邮助手反馈邮箱", feedbackEmail))
+    }
+
+    /** 复制反馈邮箱兜底（无邮件 App / 用户手动发）。 */
+    @JavascriptInterface
+    fun copyFeedbackEmail(cbId: String) {
+        activity.runOnUiThread {
+            try {
+                copyFeedbackEmailToClipboard()
+                reply(cbId, JSONObject().put("ok", true).put("email", feedbackEmail))
+            } catch (e: Exception) {
+                reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "复制失败"))
+            }
+        }
+    }
+
+    /**
+     * 意见反馈：调系统邮件 App，收件人写死、主题带版本号、正文为用户意见。
+     * 无邮件 App 时复制邮箱兜底，ok=false + copied=true 告知 JS。
+     */
+    @JavascriptInterface
+    fun sendFeedback(cbId: String, text: String) {
+        val body = text.trim().take(2000)
+        if (body.isEmpty()) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "意见为空"))
+            return
+        }
+        val version = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "?"
+        } catch (e: Exception) { "?" }
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$feedbackEmail")).apply {
+                    putExtra(Intent.EXTRA_SUBJECT, "湘邮助手意见反馈 v$version")
+                    putExtra(Intent.EXTRA_TEXT, body + "\n\n—— 湘邮助手 v$version")
+                }
+                activity.startActivity(intent)
+                reply(cbId, JSONObject().put("ok", true))
+            } catch (e: Exception) {
+                try { copyFeedbackEmailToClipboard() } catch (_: Exception) {}
+                reply(cbId, JSONObject().put("ok", false).put("copied", true).put("email", feedbackEmail))
+            }
         }
     }
 
