@@ -31,12 +31,13 @@ eq('未知状态引导兜底', permNotifyAction(undefined), 'guide_settings');
 
 // --- 权限页行模型 ---
 const granted = permViewModel({ notifyStatus: 'granted', batteryStatus: 'exempt' });
-eq('行数', granted.length, 5);
-eq('行序', granted.map(r => r.key), ['notify', 'battery', 'autostart', 'boot', 'network']);
+eq('行数', granted.length, 6);
+eq('行序', granted.map(r => r.key), ['notify', 'battery', 'autostart', 'boot', 'dndpolicy', 'network']);
 eq('通知已开启有去设置', [granted[0].state, granted[0].btn, granted[0].action], ['已开启', '去设置', 'guide_settings']);
 eq('电池已豁免有去设置', [granted[1].state, granted[1].btn, granted[1].action], ['已豁免', '去设置', 'battery_settings']);
 eq('开机有去设置', [granted[3].state, granted[3].btn, granted[3].action], ['已声明 · 无需授权', '去设置', 'app_details']);
-eq('网络有去设置', [granted[4].state, granted[4].btn, granted[4].action], ['已声明 · 无需授权', '去设置', 'app_details']);
+eq('勿扰有去设置', [granted[4].state, granted[4].btn, granted[4].action], ['未授权', '去设置', 'dnd_policy']);
+eq('网络有去设置', [granted[5].state, granted[5].btn, granted[5].action], ['已声明 · 无需授权', '去设置', 'app_details']);
 eq('每行都有按钮', granted.every(r=>r.btn&&r.action!=='none'), true);
 eq('自启动跳应用详情', granted[2].action, 'app_details');
 eq('自启动含ColorOS路径', granted[2].hint.includes('耗电管理'), true);
@@ -49,7 +50,7 @@ eq('电池未豁免去设置', [denied[1].state, denied[1].btn, denied[1].action
 
 const fresh = permViewModel({ notifyStatus: 'can_request', batteryStatus: 'restricted' });
 eq('未开启弹原生', [fresh[0].state, fresh[0].btn, fresh[0].action], ['未开启', '去开启', 'request']);
-eq('空状态不崩', permViewModel(null).length, 5);
+eq('空状态不崩', permViewModel(null).length, 6);
 
 // --- 页面与路由接线 ---
 eq('权限页存在', html.includes('id="page-set-perm"'), true);
@@ -59,13 +60,15 @@ eq('Bridge查询接线', html.includes("callNative('getPermissionState')"), true
 eq('电池跳转接线', html.includes('Native.openBatterySettings()'), true);
 eq('应用详情接线', html.includes('Native.openAppDetailsSettings()'), true);
 
-// --- Manifest 不新增权限 ---
+// --- Manifest 权限清单（0.15 应用内更新 + 0.16 勿扰各加一项） ---
 const perms = [...manifest.matchAll(/uses-permission android:name="([^"]+)"/g)].map(m => m[1]).sort();
 eq('权限清单不变', perms, [
   'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.ACCESS_NOTIFICATION_POLICY',
   'android.permission.INTERNET',
   'android.permission.POST_NOTIFICATIONS',
-  'android.permission.RECEIVE_BOOT_COMPLETED'
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+  'android.permission.REQUEST_INSTALL_PACKAGES'
 ]);
 eq('无精确闹钟', manifest.includes('EXACT_ALARM'), false);
 

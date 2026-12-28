@@ -247,6 +247,48 @@ object KbSync {
         }
     }
 
+    /**
+     * 新成绩后台检测（0.16.0，与课表同一 3 小时周期）：拉成绩页，
+     * 可见文本指纹与上次比对，变化且已开启新成绩提醒才弹通知。
+     * 首次只建基线不弹；页面不像成绩页（无「成绩」字样/登录页）不更新基线，
+     * 避免异步壳页指纹污染。会话失效静默（课表线已负责掉线提醒）。
+     */
+    fun runGradesOnce(context: Context) {
+        val store = CryptoStore(context)
+        if (store.get(KEY_ENABLED) == "0") return
+        if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return
+        val user = store.get("jiaowu_user")
+        if (user.isNullOrBlank()) return
+        CryptoStore.jwInitFromDisk(user)
+        val st0 = CryptoStore.jwState()
+        if (st0.owner != user) return
+        val client = ChaoxingClient()
+        client.restore(user, store.get("jiaowu_cookies"))
+        var res = client.fetch("/admin//xsd/xsdcjcx/qbcjcx", null)
+        if (res.optBoolean("loginPage")) {
+            val pass = store.get("jiaowu_pass")
+            if (pass.isNullOrBlank()) return
+            try { client.login(user, pass) } catch (_: Exception) { return }
+            res = client.fetch("/admin//xsd/xsdcjcx/qbcjcx", null)
+            if (res.optBoolean("loginPage")) return
+        }
+        if (res.optInt("code") != 200) return
+        val html = res.optString("html")
+        if (html.isBlank() || !html.contains("成绩")) return
+        val fp = fingerprint(html)
+        val cj = client.cookieJson()
+        CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+            if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return@enqueueJwIfCurrent
+            store.putJwAuth(mapOf("jiaowu_cookies" to cj))
+            val key = "grades_fp_" + user.length + ":" + user
+            val prev = store.get(key)
+            store.put(key, fp)
+            if (prev != null && prev != fp && settingOn(store, "notifyGrade")) {
+                notify(context, 2101, "新成绩公布", "后台检测到成绩页有更新，打开 App 成绩栏查看")
+            }
+        }
+    }
+
     private fun notifyIfCurrent(context: Context, st0: AuthState, id: Int, title: String, body: String) {
         val now = CryptoStore.jwState()
         if (now.gen == st0.gen && now.owner == st0.owner) {
@@ -261,6 +303,7 @@ class KbSyncReceiver : BroadcastReceiver() {
         Thread {
             try {
                 try { KbSync.runOnce(context.applicationContext) } catch (_: Exception) {}
+                try { KbSync.runGradesOnce(context.applicationContext) } catch (_: Exception) {}
                 KbSync.runSdOnce(context.applicationContext)
             } catch (e: Exception) {
                 // 网络失败等静默等下个周期，不打扰
@@ -278,6 +321,7 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             KbSync.schedule(context.applicationContext)
             ReminderScheduler.rescheduleFromStore(context.applicationContext)
+            ClassDnd.rescheduleFromStore(context.applicationContext)
         }
     }
 }

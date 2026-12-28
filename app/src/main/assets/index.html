@@ -267,6 +267,23 @@
   .card-link { width:100%; text-align:left; border:0; font:inherit; color:inherit; cursor:pointer; }
   .exam-days { font-size:19px; font-weight:800; color:var(--primary); white-space:nowrap;
     font-variant-numeric:tabular-nums; }
+  /* 考试倒计时突出卡：反色填充（浅色黑底白字/深色白底黑字），下一场一眼可见 */
+  .exam-hero { display:block; width:100%; text-align:left; border:0; cursor:pointer;
+    background:var(--panel); color:var(--on-panel); border-radius:28px;
+    padding:18px; margin:12px 0; box-shadow:0 6px 20px rgba(0,0,0,.12); }
+  .exam-hero .eh-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .exam-hero .eh-label { font-size:12px; font-weight:800; letter-spacing:.08em; opacity:.75; }
+  .exam-hero .eh-name { font-size:19px; font-weight:800; line-height:1.35; margin-top:4px; }
+  .exam-hero .eh-big { font-size:44px; line-height:1; font-weight:800; white-space:nowrap;
+    font-variant-numeric:tabular-nums; }
+  .exam-hero .eh-big small { font-size:14px; font-weight:800; }
+  .exam-hero .eh-meta { font-size:12px; line-height:1.7; margin-top:10px; opacity:.85; }
+  .exam-hero.urgent { outline:3px solid var(--panel); outline-offset:3px; }
+  .trend-svg { width:100%; height:auto; display:block; margin:8px 0 2px; }
+  .trend-stats { display:flex; gap:10px; margin:10px 0 2px; }
+  .trend-stats .ts { flex:1; background:var(--tint); border-radius:16px; padding:10px 12px; }
+  .trend-stats .ts .k { color:var(--muted); font-size:12px; }
+  .trend-stats .ts .v { font-size:19px; font-weight:800; font-variant-numeric:tabular-nums; }
   .reminder { display:flex; gap:12px; align-items:flex-start; background:var(--stale-bg);
     border-radius:22px; padding:14px 16px; margin:12px 0; }
   .reminder.bad { background:var(--error-bg); }
@@ -509,6 +526,7 @@
       <div class="actions">
         <button class="btn btn-primary" id="jw-refresh-kb">刷新课表</button>
         <button class="btn btn-secondary ghost" id="jw-refresh">全部刷新</button>
+        <button class="btn btn-secondary ghost" id="jw-export-img">导出课表图</button>
         <button class="btn btn-secondary ghost" id="jw-logout">退出登录</button>
       </div>
     </div>
@@ -546,7 +564,7 @@
         <button class="btn btn-secondary ghost" id="sd-logout">退出登录</button>
       </div>
       <div class="card" id="history-card" style="display:none">
-        <h2>余额历史</h2>
+        <h2>用量趋势</h2>
         <div id="history-chart"></div>
         <div class="hist" id="history"></div>
       </div>
@@ -727,7 +745,7 @@
         <input type="checkbox" id="set-notify-exam-soon"></div>
       <div class="row"><span>登录失效提醒</span><input type="checkbox" id="set-notify-login"></div>
       <div class="row"><span>数据异常提醒</span><input type="checkbox" id="set-notify-anomaly"></div>
-      <div class="row"><div>新成绩提醒<div class="hint">刷新成绩时检测到新增才弹</div></div>
+      <div class="row"><div>新成绩提醒<div class="hint">后台约每 3 小时查一次，出新成绩弹通知</div></div>
         <input type="checkbox" id="set-notify-grade"></div>
       <div class="row"><div>考试安排变更提醒<div class="hint">刷新考试时检测到变化才弹</div></div>
         <input type="checkbox" id="set-notify-exam"></div>
@@ -736,6 +754,8 @@
       <input type="text" id="set-section-times" placeholder="未设置"></div>
       <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
+      <div class="row"><div>上课自动勿扰<div class="hint" id="class-dnd-state">上课时段自动开系统勿扰，下课恢复；需系统授权</div></div>
+        <input type="checkbox" id="set-class-dnd"></div>
       <div class="row"><div>测试通知<div class="hint">验证通知权限与通道是否可用</div></div>
         <button class="btn btn-secondary ghost" id="btn-notify-test">发送</button></div>
     </div>
@@ -899,7 +919,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
-    notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system'
+    notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
+    classDnd: false
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -1091,7 +1112,111 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           anchorMonday: a.monday.getTime(), anchorWeek: a.week
         });
       Native.scheduleReminders(JSON.stringify(list));
+      if (typeof pushClassDnd === 'function') pushClassDnd();
     } catch (e) {}
+  }
+
+  // ---------- 0.16.0 五项纯函数（单测覆盖） ----------
+  // 考试倒计时突出卡模型：days 0=今天，<=3 天 urgent（描边强调）
+  function examCountdownModel(ne) {
+    if (!ne || !ne.row) return null;
+    const days = ne.days;
+    return {
+      big: days === 0 ? '今天' : String(days),
+      unit: days === 0 ? '' : '天后',
+      label: days === 0 ? '下一场考试 · 就是今天'
+        : days === 1 ? '下一场考试 · 明天' : '下一场考试',
+      urgent: days <= 3
+    };
+  }
+  // 水电趋势模型：每日消耗（余额下降累计，充值不计）+ 余额折线点 + 均值
+  function trendModel(hist) {
+    const list = (Array.isArray(hist) ? hist : [])
+      .filter(h => h && isFinite(h.t) && isFinite(h.total))
+      .slice().sort((a, b) => a.t - b.t);
+    const byDay = {};
+    for (let i = 1; i < list.length; i++) {
+      const drop = list[i - 1].total - list[i].total;
+      if (drop <= 0) continue;
+      const d = new Date(list[i].t);
+      const key = (d.getMonth() + 1) + '/' + d.getDate();
+      byDay[key] = (byDay[key] || 0) + drop;
+    }
+    const days = Object.entries(byDay).slice(-14)
+      .map(([key, usage]) => ({ key, usage: Math.round(usage * 100) / 100 }));
+    const totalUsage = Math.round(days.reduce((s, d) => s + d.usage, 0) * 100) / 100;
+    const points = list.slice(-60).map(h => ({ t: h.t, total: h.total }));
+    const totals = points.map(p => p.total);
+    return {
+      days, totalUsage,
+      avg: days.length ? Math.round(totalUsage / days.length * 100) / 100 : 0,
+      points,
+      min: totals.length ? Math.min(...totals) : 0,
+      max: totals.length ? Math.max(...totals) : 0,
+      last: totals.length ? totals[totals.length - 1] : null
+    };
+  }
+  // 上课勿扰窗口：未来 14 天每节课 [开始, 开始+45分钟]，重叠/相邻合并
+  function buildClassWindows(courses, opts) {
+    const out = [];
+    if (!opts.sectionTimes || !opts.sectionTimes.length) return out;
+    for (let add = 0; add < 14; add++) {
+      const date = new Date(opts.now); date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() + add);
+      const day = (date.getDay() + 6) % 7 + 1;
+      const monday = new Date(date); monday.setDate(monday.getDate() - (day - 1));
+      const week = opts.anchorWeek + Math.round((monday - opts.anchorMonday) / 604800000);
+      (courses || []).filter(c => c.day === day &&
+        (!c.weeks || c.weeks.includes(week))).forEach(c => {
+        const t = opts.sectionTimes[c.section - 1];
+        if (!t) return;
+        const parts = String(t).split(':').map(Number);
+        if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return;
+        const start = new Date(date); start.setHours(parts[0], parts[1], 0, 0);
+        out.push({ start: start.getTime(), end: start.getTime() + 45 * 60000 });
+      });
+    }
+    out.sort((a, b) => a.start - b.start);
+    const merged = [];
+    out.forEach(w => {
+      const last = merged[merged.length - 1];
+      if (last && w.start <= last.end + 10 * 60000) last.end = Math.max(last.end, w.end);
+      else merged.push({ start: w.start, end: w.end });
+    });
+    return merged.filter(w => w.end > opts.now).slice(0, 64);
+  }
+  function pushClassDnd() {
+    try {
+      if (!Native.setClassDnd) return;
+      const kb = jwCache('kb');
+      const a = calAnchor();
+      const windows = settings.classDnd && kb ? buildClassWindows(kb.data.courses, {
+        now: Date.now(),
+        sectionTimes: (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean),
+        anchorMonday: a.monday.getTime(), anchorWeek: a.week
+      }) : [];
+      Native.setClassDnd(JSON.stringify(windows), !!settings.classDnd);
+    } catch (e) {}
+  }
+  // 课表导出网格模型：第 week 周，7 天 × 12 节，合并连堂
+  function exportGridModel(courses, week, courseInWeekFn) {
+    const inWeek = courseInWeekFn || (c => !c.weeks || c.weeks.includes(week));
+    const cells = [];
+    for (let day = 1; day <= 7; day++) {
+      const list = (courses || []).filter(c => c.day === day && inWeek(c))
+        .sort((a, b) => a.section - b.section);
+      const merged = [];
+      list.forEach(x => {
+        const last = merged[merged.length - 1];
+        if (last && last.name === x.name &&
+            (last.detail || []).join('|') === (x.detail || []).join('|') &&
+            x.section === last.endSection + 1) last.endSection = x.section;
+        else merged.push({ name: x.name, detail: x.detail || [],
+          section: x.section, endSection: x.section, day });
+      });
+      merged.forEach(m => cells.push(m));
+    }
+    return cells;
   }
 
   // ---------- 页面分级 ----------
@@ -1719,25 +1844,38 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function renderHistory() {
     const hist = sdDisplayBlocked ? [] : historyFor(store.get('history_water', []), sdSess.owner);
     $('history-card').style.display = hist.length > 1 ? 'block' : 'none';
-    // 近 14 天每日消耗（余额下降累计，充值不计）
-    const byDay = {};
-    for (let i = 1; i < hist.length; i++) {
-      const drop = hist[i-1].total - hist[i].total;
-      if (drop <= 0) continue;
-      const d = new Date(hist[i].t);
-      const key = (d.getMonth()+1) + '/' + d.getDate();
-      byDay[key] = (byDay[key] || 0) + drop;
+    const tm = trendModel(hist);
+    let chart = '';
+    if (tm.points.length > 1) {
+      const W = 320, H = 90, pad = 6;
+      const span = Math.max(tm.max - tm.min, 1);
+      const pts = tm.points.map((pt, i) => {
+        const x = pad + (W - pad * 2) * i / (tm.points.length - 1);
+        const y = H - pad - (H - pad * 2) * (pt.total - tm.min) / span;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      chart += '<div class="hint">余额趋势（近 ' + tm.points.length + ' 次记录）</div>' +
+        '<svg class="trend-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="余额趋势">' +
+        '<polyline points="' + pts + '" fill="none" stroke="var(--bar)" stroke-width="2.5" ' +
+        'stroke-linejoin="round" stroke-linecap="round"/></svg>' +
+        '<div class="chart-labels"><span>最低 ¥' + tm.min.toFixed(2) + '</span>' +
+        '<span>最高 ¥' + tm.max.toFixed(2) + '</span></div>';
     }
-    const days = Object.entries(byDay).slice(-14);
-    const max = Math.max(...days.map(d => d[1]), 0.01);
-    const nowD = new Date();
-    const todayKey = (nowD.getMonth()+1) + '/' + nowD.getDate();
-    $('history-chart').innerHTML = days.length
-      ? '<div class="hint">近 ' + days.length + ' 天用量（每日消耗，元）</div>' +
-        '<div class="chart">' + days.map(([k, v]) =>
-          `<div class="bar${k === todayKey ? ' today' : ''}" title="${k} ${v.toFixed(2)} 元" style="height:${Math.max(4, Math.round(v / max * 100))}%"></div>`).join('') + '</div>' +
-        `<div class="chart-labels"><span>${days[0][0]}</span><span>${days[days.length-1][0]}</span></div>`
-      : '';
+    if (tm.days.length) {
+      const max = Math.max(...tm.days.map(d => d.usage), 0.01);
+      const nowD = new Date();
+      const todayKey = (nowD.getMonth()+1) + '/' + nowD.getDate();
+      chart += '<div class="trend-stats">' +
+        '<div class="ts"><div class="k">近 ' + tm.days.length + ' 天用量</div>' +
+        '<div class="v">¥' + tm.totalUsage.toFixed(2) + '</div></div>' +
+        '<div class="ts"><div class="k">日均消耗</div>' +
+        '<div class="v">¥' + tm.avg.toFixed(2) + '</div></div></div>' +
+        '<div class="hint" style="margin-top:10px">每日消耗（元）</div>' +
+        '<div class="chart">' + tm.days.map(d =>
+          `<div class="bar${d.key === todayKey ? ' today' : ''}" title="${d.key} ${d.usage.toFixed(2)} 元" style="height:${Math.max(4, Math.round(d.usage / max * 100))}%"></div>`).join('') + '</div>' +
+        `<div class="chart-labels"><span>${tm.days[0].key}</span><span>${tm.days[tm.days.length-1].key}</span></div>`;
+    }
+    $('history-chart').innerHTML = chart;
     $('history').innerHTML = hist.slice(-7).reverse().map((h, i, arr) => {
       const prev = arr[i+1];
       let delta = '';
@@ -2305,17 +2443,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     let examHtml = '';
     if (ne && ne.row) {
       const r = ne.row;
-      examHtml = '<button class="card card-link" data-goto="course" data-jw-tab="exam">' +
-        '<div class="row"><span><b>考试</b></span><span class="exam-days">' +
-        (ne.days === 0 ? '就是今天' : '还有 ' + ne.days + ' 天') + '</span></div>' +
-        '<div class="meta">' + esc(r['课程'] || '考试') + ' · ' +
+      const em = examCountdownModel(ne);
+      examHtml = '<button class="exam-hero' + (em.urgent ? ' urgent' : '') +
+        '" data-goto="course" data-jw-tab="exam">' +
+        '<div class="eh-top"><div><div class="eh-label">' + em.label + '</div>' +
+        '<div class="eh-name">' + esc(r['课程'] || '考试') + '</div></div>' +
+        '<div class="eh-big">' + em.big +
+        (em.unit ? '<small> ' + em.unit + '</small>' : '') + '</div></div>' +
+        '<div class="eh-meta">' +
         (ne.date.getMonth()+1) + '月' + ne.date.getDate() + '日' +
         (r['场次'] ? ' ' + esc(r['场次']) : '') +
-        (r['考场'] ? ' · ' + esc(r['考场']) : '') +
+        (r['考场'] ? ' · 考场 ' + esc(r['考场']) : '') +
         (r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : '') +
-        (ne.sameDay > 1 ? '（当天共 ' + ne.sameDay + ' 场）' : '') +
+        (ne.sameDay > 1 ? ' · 当天共 ' + ne.sameDay + ' 场' : '') +
         '<br>共 ' + ne.total + ' 场 · 更新于 ' + fmtTime(ne.updatedAt) +
-        (ne.quality !== 'fresh' ? ' ' + uiBadge('缓存') : '') + '</div></button>';
+        (ne.quality !== 'fresh' ? '（缓存）' : '') + ' · 点看全部考试</div></button>';
     } else if (ne && ne.unknown) {
       examHtml = '<button class="card card-link" data-goto="course" data-jw-tab="exam">' +
         '<div class="row"><span><b>考试</b></span>' + uiBadge('日期无法识别', 'muted') + '</div>' +
@@ -2450,6 +2592,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         state: '已声明 · 无需授权', ok: true,
         hint: '开机/升级后自动重排课程考试提醒与后台同步；若 ColorOS 关了自启动，仍需在上一项放行',
         btn: '去设置', action: 'app_details' },
+      { key: 'dndpolicy', title: '勿扰权限',
+        state: p.dndPolicyGranted ? '已授权' : '未授权',
+        ok: !!p.dndPolicyGranted,
+        hint: p.dndPolicyGranted
+          ? '上课自动勿扰可开关系统勿扰（提醒页开启后生效）'
+          : '上课自动勿扰需要此授权，点右侧去系统页允许湘邮助手',
+        btn: '去设置', action: 'dnd_policy' },
       { key: 'network', title: '网络访问',
         state: '已声明 · 无需授权', ok: true,
         hint: '查课表/水电/操行分/乐校通与网络恢复自动同步用，安装时已授予；流量/联网控制在应用详情里调',
@@ -2546,6 +2695,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.16.0', d:'2026-12-28', items:['考试倒计时突出卡：下一场反色大字，临近描边强调','新成绩后台检测：约每 3 小时查一次，出分弹通知','课表导出图片：整周黑白网格图，存相册并分享','水电用量趋势：余额折线+每日消耗+日均统计','上课自动勿扰：上课开系统勿扰、下课恢复，设置可开关'] },
     { v:'0.15.1', d:'2026-12-28', items:['检查更新点按立即显示检查中状态，结果及时反馈'] },
     { v:'0.15.0', d:'2026-12-28', items:['应用内更新：启动自动检查新版，应用内下载带进度，校验后拉起系统安装器','设置→关于新增检查更新入口'] },
     { v:'0.14.3', d:'2026-12-28', items:['全局黑白配色，账号状态框只描边不填色','修复跟随系统不生效：原生系统深色状态直达页面'] },
@@ -2576,6 +2726,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-bg-sync').checked = settings.bgSync !== false;
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
+    $('set-class-dnd').checked = !!settings.classDnd;
     $('set-low-threshold').value = String(settings.lowThreshold);
     $('set-notify-course').checked = settings.notifyCourse !== false;
     $('set-course-lead').value = String(settings.courseLead || 15);
@@ -2587,7 +2738,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
       notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
       notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',
-      notifyCourse:'课程提醒', notifyExamSoon:'考试提醒',
+      notifyCourse:'课程提醒', notifyExamSoon:'考试提醒', classDnd:'上课自动勿扰',
       lowThreshold:'低余额阈值', courseLead:'提前提醒' };
     const NOTIFY_KEYS = ['notifyLow','notifyLogin','notifyAnomaly','notifyGrade',
       'notifyExam','notifyKb','notifyCourse','notifyExamSoon'];
@@ -2621,6 +2772,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       showToast(settings.sectionTimes ? '✓ 节次开始时间已保存' : '✓ 节次开始时间已清空');
     });
     on('set-dnd', 'dnd');
+    $('set-class-dnd').addEventListener('change', async e => {
+      settings.classDnd = e.target.checked; saveSettings(); pushClassDnd();
+      if (!settings.classDnd) { showToast('✓ 上课自动勿扰已关闭'); return; }
+      const p = await refreshPermState();
+      if (p && p.dndPolicyGranted) showToast('✓ 上课自动勿扰已开启');
+      else {
+        showToast('还需系统授权：去「勿扰权限」页允许湘邮助手');
+        try { Native.openDndPolicySettings(); } catch (err) {}
+      }
+    });
     on('set-notify-course', 'notifyCourse');
     on('set-notify-exam-soon', 'notifyExamSoon');
     $('set-notify-course').addEventListener('change', e => {
@@ -2661,6 +2822,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         else if (action === 'guide_settings') { Native.openNotifySettings(); showToast('在系统设置里开启通知后返回即可'); }
         else if (action === 'battery_settings') { Native.openBatterySettings(); showToast('在系统页里允许不受电池优化限制后返回'); }
         else if (action === 'app_details') { Native.openAppDetailsSettings(); showToast('耗电管理里允许自启动与后台活动'); }
+        else if (action === 'dnd_policy') { Native.openDndPolicySettings(); showToast('在系统页里允许湘邮助手使用勿扰权限'); }
       } catch (err) {}
     });
     refreshPermState();
@@ -2725,6 +2887,99 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     closeClearConfirm();
     if (kind === 'cache') doClearCache();
     else if (kind === 'history') doClearHistory();
+  }
+
+  // ---------- 课表导出图片（黑白网格，存相册+分享） ----------
+  function drawTimetableImage(week) {
+    const kb = jwCache('kb');
+    if (!kb || !kb.data.courses.length) return null;
+    const cells = exportGridModel(kb.data.courses, week,
+      c => courseInWeek(c, week));
+    const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    const monday = weekMonday(week);
+    const W = 1400, headH = 150, colW = (W - 110) / 7, rowH = 118;
+    const H = headH + rowH * 12 + 70;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#000000';
+    g.font = '800 52px sans-serif';
+    g.fillText('第 ' + week + ' 周课表', 40, 72);
+    g.font = '28px sans-serif'; g.fillStyle = '#555555';
+    const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
+    g.fillText((monday.getMonth()+1) + '月' + monday.getDate() + '日 – ' +
+      (sunday.getMonth()+1) + '月' + sunday.getDate() + '日 · 湘邮助手', 40, 118);
+    const dayNames = ['周一','周二','周三','周四','周五','周六','周日'];
+    g.textAlign = 'center';
+    for (let d = 0; d < 7; d++) {
+      const date = new Date(monday); date.setDate(date.getDate() + d);
+      const x = 110 + colW * d;
+      g.fillStyle = '#000000'; g.font = '800 30px sans-serif';
+      g.fillText(dayNames[d], x + colW / 2, headH - 34);
+      g.fillStyle = '#555555'; g.font = '24px sans-serif';
+      g.fillText((date.getMonth()+1) + '/' + date.getDate(), x + colW / 2, headH - 4);
+    }
+    g.strokeStyle = '#DDDDDD'; g.lineWidth = 2;
+    for (let r = 0; r <= 12; r++) {
+      g.beginPath(); g.moveTo(0, headH + rowH * r); g.lineTo(W, headH + rowH * r); g.stroke();
+    }
+    for (let d = 0; d <= 7; d++) {
+      g.beginPath(); g.moveTo(110 + colW * d, headH - 60);
+      g.lineTo(110 + colW * d, headH + rowH * 12); g.stroke();
+    }
+    g.fillStyle = '#555555';
+    for (let r = 0; r < 12; r++) {
+      g.font = '800 28px sans-serif'; g.fillStyle = '#000000';
+      g.fillText(String(r + 1), 55, headH + rowH * r + 48);
+      if (times[r]) { g.font = '20px sans-serif'; g.fillStyle = '#555555';
+        g.fillText(times[r], 55, headH + rowH * r + 78); }
+    }
+    const wrap = (text, x, y, maxW, lh, maxLines) => {
+      const chars = String(text).split('');
+      let line = '', lines = 0;
+      for (const ch of chars) {
+        if (g.measureText(line + ch).width > maxW && line) {
+          g.fillText(line, x, y + lines * lh); lines++; line = ch;
+          if (lines >= maxLines) return;
+        } else line += ch;
+      }
+      if (line && lines < maxLines) g.fillText(line, x, y + lines * lh);
+    };
+    cells.forEach(c => {
+      const x = 110 + colW * (c.day - 1) + 5;
+      const y = headH + rowH * (c.section - 1) + 5;
+      const h = rowH * (c.endSection - c.section + 1) - 10;
+      g.fillStyle = '#000000';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, colW - 10, h, 16); else g.rect(x, y, colW - 10, h);
+      g.fill();
+      g.fillStyle = '#FFFFFF'; g.font = '800 25px sans-serif';
+      wrap(c.name, x + (colW - 10) / 2, y + 38, colW - 26, 30,
+        Math.max(1, Math.floor((h - 60) / 30)));
+      const room = (c.detail || []).filter(Boolean).slice(-1)[0];
+      if (room && h > 90) { g.font = '21px sans-serif';
+        wrap(room, x + (colW - 10) / 2, y + h - 18, colW - 26, 24, 1); }
+    });
+    g.textAlign = 'left'; g.fillStyle = '#555555'; g.font = '24px sans-serif';
+    g.fillText('湘邮助手导出 · 更新于 ' + fmtTime(kb.updatedAt), 40, H - 26);
+    return cv.toDataURL('image/png').split(',')[1];
+  }
+  async function exportTimetable() {
+    const btn = $('jw-export-img');
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+      const week = (typeof kbWeek !== 'undefined' && kbWeek) ? kbWeek : currentWeek();
+      const b64 = drawTimetableImage(week);
+      if (!b64) { showToast('还没有课表数据，先刷新课表'); return; }
+      const res = await callNative('saveShareImage', b64,
+        'xiangyou-kb-week' + week + '.png');
+      showToast(res && res.saved ? '✓ 已存相册，分享面板已打开' : '✓ 分享面板已打开');
+    } catch (e) {
+      showToast('导出失败：' + (e.message || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '导出课表图'; }
+    }
   }
 
   // ---------- 教务（超星新系统）：课表 / 考试 / 成绩 ----------
@@ -3828,6 +4083,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       try { await refreshJw(false, ['kb']); }
       finally { setBtnLoading('home-refresh-kb', false); }
     });
+  $('jw-export-img').addEventListener('click', exportTimetable);
   $('jw-logout').addEventListener('click', async () => {
     if (jwRefreshBlocked) return;  // 防重复点退出
     // 先持久化退出意图再调原生：进程被杀/原生失败后重启，门控仍关闭

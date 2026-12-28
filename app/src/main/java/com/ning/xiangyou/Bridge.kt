@@ -203,6 +203,7 @@ class Bridge(
                 .put("batteryExempt", exempt)
                 .put("batteryStatus", PermissionLogic.batteryStatus(exempt))
                 .put("bootDeclared", true)
+                .put("dndPolicyGranted", ClassDnd.policyGranted(activity))
         )
     }
 
@@ -241,6 +242,80 @@ class Bridge(
                     )
                 )
             } catch (_: Exception) {}
+        }
+    }
+
+    /** 上课自动勿扰窗口（JS 算好，原生排闹钟开关系统勿扰）。 */
+    @JavascriptInterface
+    fun setClassDnd(json: String, enabled: Boolean) {
+        ClassDnd.setWindows(activity, json.take(65536), enabled)
+    }
+
+    /** 跳系统「勿扰权限」授权页。 */
+    @JavascriptInterface
+    fun openDndPolicySettings() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                )
+            } catch (_: Exception) {
+                try {
+                    activity.startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + activity.packageName)))
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * 课表导出图：JS canvas 生成 PNG base64，原生存相册（MediaStore，
+     * Android 10+ 无需存储权限）并拉起系统分享面板。文件名只认安全字符。
+     */
+    @JavascriptInterface
+    fun saveShareImage(cbId: String, base64Png: String, fileName: String) {
+        runAsync(cbId) {
+            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .ifBlank { "xiangyou-kb.png" }
+            val bytes = android.util.Base64.decode(base64Png, android.util.Base64.DEFAULT)
+            if (bytes.size > 8 * 1024 * 1024) throw Exception("图片太大")
+            var saved = false
+            var shareUri: Uri? = null
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                            android.os.Environment.DIRECTORY_PICTURES + "/湘邮助手")
+                    }
+                    val uri = activity.contentResolver.insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        activity.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        saved = true
+                        shareUri = uri
+                    }
+                } catch (_: Exception) { /* 存相册失败仍走分享 */ }
+            }
+            if (shareUri == null) {
+                val dir = java.io.File(activity.cacheDir, "share").apply { mkdirs() }
+                val f = java.io.File(dir, safeName)
+                f.writeBytes(bytes)
+                shareUri = Uri.parse("content://com.ning.xiangyou.updatefiles/" + safeName)
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent.createChooser(send, "分享课表图"))
+                } catch (_: Exception) {}
+            }
+            JSONObject().put("ok", true).put("saved", saved)
         }
     }
 
