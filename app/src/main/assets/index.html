@@ -1396,13 +1396,34 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (b) b.style.width = Math.max(0, Math.min(100, pct)) + '%';
     if (st) st.textContent = '下载中 ' + pct + '%';
   };
+  let updateCheckBusy = false, updateCheckSeq = 0;
   async function checkForUpdate(manual) {
+    if (updateCheckBusy) { if (manual) showToast('正在检查更新…'); return; }
+    updateCheckBusy = true;
+    const seq = ++updateCheckSeq;
+    const btn = $('btn-check-update'), sub = $('set-update-sub');
+    // 点按立即反馈：禁用+转圈+文案，不等网络回来
+    if (btn) { btn.disabled = true; btn.classList.add('loading'); btn.classList.add('btn-busy'); btn.setAttribute('aria-busy', 'true'); }
+    if (sub) sub.textContent = '检查中…';
+    if (manual) showToast('正在检查更新…');
     try {
-      const res = await callNative('checkUpdate');
-      const sub = $('set-update-sub');
+      const res = await Promise.race([
+        callNative('checkUpdate'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000)),
+      ]);
+      if (seq !== updateCheckSeq) return;
       if (res && res.hasUpdate) { if (sub) sub.textContent = '有新版本 ' + res.versionName; showUpdateModal(res); }
       else { if (sub) sub.textContent = '已是最新版本'; if (manual) showToast('已是最新版本'); }
-    } catch (e) { if (manual) showToast('检查更新失败，稍后再试'); }
+    } catch (e) {
+      if (seq !== updateCheckSeq) return;
+      if (sub) sub.textContent = '检查失败，点按重试';
+      if (manual) showToast('检查更新失败，稍后再试');
+    } finally {
+      if (seq === updateCheckSeq) {
+        updateCheckBusy = false;
+        if (btn) { btn.disabled = false; btn.classList.remove('loading'); btn.classList.remove('btn-busy'); btn.removeAttribute('aria-busy'); }
+      }
+    }
   }
   async function startUpdateDownload() {
     if (updateBusy) return; updateBusy = true;
@@ -2525,6 +2546,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.15.1', d:'2026-12-28', items:['检查更新点按立即显示检查中状态，结果及时反馈'] },
     { v:'0.15.0', d:'2026-12-28', items:['应用内更新：启动自动检查新版，应用内下载带进度，校验后拉起系统安装器','设置→关于新增检查更新入口'] },
     { v:'0.14.3', d:'2026-12-28', items:['全局黑白配色，账号状态框只描边不填色','修复跟随系统不生效：原生系统深色状态直达页面'] },
     { v:'0.14.2', d:'2026-12-28', items:['仪表盘账号状态框深色配色与雾蓝主题统一，暖色描边保留强调'] },
