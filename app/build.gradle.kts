@@ -21,8 +21,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 61
-        versionName = "0.19.0"
+        versionCode = 62
+        versionName = "0.19.1"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(

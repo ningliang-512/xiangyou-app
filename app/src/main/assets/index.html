@@ -186,6 +186,17 @@
     border-radius:14px; background:var(--input-bg); color:var(--ink); outline:none;
   }
   input:focus, select:focus { border-color:var(--primary); background:var(--surface); }
+  /* 密码小眼睛（0.19.1）：默认隐藏，点按显示/隐藏，黑白描边 */
+  .pass-wrap { position:relative; }
+  .pass-wrap input { padding-right:52px; }
+  .pass-eye { position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    width:40px; height:40px; border:0; border-radius:999px; background:none;
+    color:var(--muted); display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .pass-eye svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8;
+    stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+  .pass-eye.on { color:var(--ink); }
+  .pass-eye .eye-off-line { display:none; }
+  .pass-eye:not(.on) .eye-off-line { display:block; }
   /* 自定义下拉（0.18.3）：小巧黑白描边按钮 + 自绘黑白单选 Modal，
      不再用系统 select 方框与深灰系统弹窗；原生 select 只留作值载体 */
   select.picker-native { display:none !important; }
@@ -1829,6 +1840,36 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (e.target.id === 'picker-cancel' || e.target === mask) closePicker();
     });
   }
+
+  // 密码小眼睛（0.19.1）：全部密码框统一注入，默认隐藏
+  function passwordEyeSvg() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/>' +
+      '<circle cx="12" cy="12" r="3"/>' +
+      '<path class="eye-off-line" d="M4 4l16 16"/></svg>';
+  }
+  function initPasswordToggles() {
+    document.querySelectorAll('input[type="password"]').forEach(input => {
+      if (input.closest('.pass-wrap')) return;
+      const wrap = document.createElement('div'); wrap.className = 'pass-wrap';
+      input.insertAdjacentElement('beforebegin', wrap); wrap.appendChild(input);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'pass-eye';
+      btn.dataset.eyeFor = input.id || '';
+      btn.setAttribute('aria-label', '显示密码');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.innerHTML = passwordEyeSvg();
+      btn.addEventListener('click', () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.classList.toggle('on', show);
+        btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+        btn.setAttribute('aria-pressed', String(show));
+        input.focus();
+      });
+      wrap.appendChild(btn);
+    });
+  }
   function dismissPopupsOnOutsideClick(e) {
     const t = e && e.target;
     if (!t) return;
@@ -2139,6 +2180,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('announce-close')?.addEventListener('click', closeAnnounceModal);
   initCustomSelects();
+  initPasswordToggles();
   document.addEventListener('click', dismissPopupsOnOutsideClick);
   document.querySelector('nav button[data-page=settings]')?.addEventListener('click', () => { renderCalState(); renderSettingsStatus(); });
   $('btn-detail-back').addEventListener('click', () => {
@@ -3218,6 +3260,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.19.1', d:'2026-12-28', items:['密码输入框加小眼睛：点按显示/隐藏输入的密码，默认隐藏'] },
     { v:'0.19.0', d:'2026-12-28', items:['公告置顶与往期：使用说明置顶在公告页最上，以后公告在其下按最新在前排列','启动弹窗只弹最新公告，往期与置顶不混弹','修复操行分：正式包补齐接入凭证，不再报本地未配置','应用内更新加国内镜像兜底：主源下不动自动换镜像，校验不变'] },
     { v:'0.18.3', d:'2026-12-28', items:['设置下拉改小巧黑白描边按钮，选项改自绘黑白单选弹窗，不再用系统方框与深灰弹窗'] },
     { v:'0.18.2', d:'2026-12-28', items:['登录页加信任说明：密码只加密存本机、只发给学校系统','权限管理加通知保活清单与上次后台检查时间','桌面小组件预存 7 天课程，过零点/重启不再显示昨天的课','意见反馈页加作者 QQ，可一键复制'] },
