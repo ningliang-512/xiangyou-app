@@ -10,7 +10,8 @@ const eq = (n, a, b) => { if (a === b) pass++; else { fail++; console.log('FAIL'
 
 // 入口：查询页 3 + 设置账号行 3
 eq('origin按钮6个', (html.match(/data-origin="(jw|sd|ywtb)"/g) || []).length, 6);
-eq('查询页原系统按钮', (html.match(/class="origin-btn"/g) || []).length, 3);
+eq('内页原系统按钮', (html.match(/class="origin-btn"/g) || []).length, 3);
+eq('查询页无原系统按钮', html.slice(html.indexOf('id="page-campus"'), html.indexOf('id="page-course"')).includes('data-origin'), false);
 eq('设置原系统按钮', (html.match(/class="acct-origin-btn"/g) || []).length, 3);
 eq('JS只传枚举', html.includes("callNative('openOrigin', el.dataset.origin)"), true);
 eq('JS不传URL', /openOrigin'[^)]*https?:/.test(html), false);

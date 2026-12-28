@@ -462,26 +462,26 @@
     <div class="masthead"><div><h1>查询</h1>
       <p class="page-sub">课表 · 水电 · 考试成绩 · 操行分 · 乐校通</p></div></div>
     <div class="index-list">
-      <div class="index-row"><button class="index-main-btn" data-goto="water">
+      <button class="index-row" data-goto="water">
         <span class="index-main"><span class="index-name">水电</span>
         <span class="index-desc" id="campus-water-desc">宿舍电费 / 水费余额与历史</span></span>
         <span class="index-val" id="campus-water">—</span>
-        <span class="index-chev">›</span></button><button class="origin-btn" data-origin="sd">原系统</button></div>
+        <span class="index-chev">›</span></button>
       <button class="index-row" data-goto="course" data-jw-tab="exam">
         <span class="index-main"><span class="index-name">考试成绩</span>
         <span class="index-desc" id="campus-exam-desc">考试安排 · 成绩</span></span>
         <span class="index-val" id="campus-exam">—</span>
         <span class="index-chev">›</span></button>
-      <div class="index-row"><button class="index-main-btn" data-goto="conduct">
+      <button class="index-row" data-goto="conduct">
         <span class="index-main"><span class="index-name">操行分</span>
         <span class="index-desc" id="campus-conduct-desc">一网通办 · 德育操行分</span></span>
         <span class="index-val" id="campus-conduct">—</span>
-        <span class="index-chev">›</span></button><button class="origin-btn" data-origin="ywtb">原系统</button></div>
-      <div class="index-row"><button class="index-main-btn" data-goto="course" data-jw-tab="kb">
+        <span class="index-chev">›</span></button>
+      <button class="index-row" data-goto="course" data-jw-tab="kb">
         <span class="index-main"><span class="index-name">全部课表</span>
         <span class="index-desc" id="campus-kb-desc">本周 / 下一周课表</span></span>
         <span class="index-val" id="campus-kb">—</span>
-        <span class="index-chev">›</span></button><button class="origin-btn" data-origin="jw">原系统</button></div>
+        <span class="index-chev">›</span></button>
       <button class="index-row" data-goto="lxt">
         <span class="index-main"><span class="index-name">乐校通</span>
         <span class="index-desc" id="campus-lxt-desc">洗澡 / 饮水 / 洗衣个人余额</span></span>
@@ -498,6 +498,7 @@
         <h1>课表</h1>
         <p class="page-sub" id="jw-subtitle">教务数据</p>
       </div>
+      <button class="origin-btn" data-origin="jw">原系统</button>
     </div>
     <div id="jw-login">
       <div class="card">
@@ -546,6 +547,7 @@
         <h1>水电</h1>
         <p class="page-sub" id="water-subtitle">智慧水电</p>
       </div>
+      <button class="origin-btn" data-origin="sd">原系统</button>
     </div>
     <div id="water-login">
       <div class="card">
@@ -621,6 +623,7 @@
         <h1>操行分</h1>
         <p class="page-sub" id="conduct-subtitle">一网通办</p>
       </div>
+      <button class="origin-btn" data-origin="ywtb">原系统</button>
     </div>
     <div class="card" id="conduct-login">
       <h2>登录一网通办</h2>
@@ -2713,7 +2716,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'0.16.1', d:'2026-12-28', items:['一键跳转原系统：查询页与设置账号行加「原系统」按钮，内置打开一网通办/水电/新教务，独立浮层不影响 App 内登录与查询'] },
+    { v:'0.16.1', d:'2026-12-28', items:['一键跳转原系统：水电/操行分/课表内页与设置账号行加「原系统」按钮，内置打开一网通办/水电/新教务，独立浮层不影响 App 内登录与查询'] },
     { v:'0.16.0', d:'2026-12-28', items:['考试倒计时突出卡：下一场反色大字，临近描边强调','新成绩后台检测：约每 3 小时查一次，出分弹通知','课表导出图片：整周黑白网格图，存相册并分享','水电用量趋势：余额折线+每日消耗+日均统计','上课自动勿扰：上课开系统勿扰、下课恢复，设置可开关'] },
     { v:'0.15.1', d:'2026-12-28', items:['检查更新点按立即显示检查中状态，结果及时反馈'] },
     { v:'0.15.0', d:'2026-12-28', items:['应用内更新：启动自动检查新版，应用内下载带进度，校验后拉起系统安装器','设置→关于新增检查更新入口'] },
