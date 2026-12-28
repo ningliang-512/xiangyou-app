@@ -23,7 +23,7 @@ eq('安全返回更多',html.includes('id="page-safety">\n    <button class="bac
 eq('路由tab',html.includes("'set-about':'settings'"),true);
 eq('父级safety',html.includes("safety:'set-about'"),true);
 eq('父级changelog',html.includes("changelog:'set-about'"),true);
-eq('版本',gradle.includes('versionName = "0.21.0"')&&gradle.includes('versionCode = 71'),true);
+eq('版本',gradle.includes('versionName = "0.21.1"')&&gradle.includes('versionCode = 72'),true);
 eq('更新日志',html.includes("v:'0.20.2'")&&html.includes('关于分级'),true);
 eq('id唯一popup',(html.match(/id="set-announce-popup"/g)||[]).length,1);
 eq('id唯一diag',(html.match(/id="btn-diag"/g)||[]).length,1);

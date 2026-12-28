@@ -145,7 +145,18 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView, request: android.webkit.WebResourceRequest
-            ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
+            ): Boolean {
+                val url = request.url.toString()
+                if (url.startsWith("file:///android_asset/")) return false
+                // 公告等正文里的 https 链接交系统浏览器；其余 scheme 一律拦截
+                if (url.startsWith("https://")) {
+                    try {
+                        startActivity(android.content.Intent(
+                            android.content.Intent.ACTION_VIEW, request.url))
+                    } catch (e: Exception) { }
+                }
+                return true
+            }
 
             override fun onPageFinished(view: WebView, url: String) {
                 hideSplash()

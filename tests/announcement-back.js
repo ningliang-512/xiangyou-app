@@ -19,6 +19,7 @@ function eq(label, got, want) {
   if (g === w) pass++; else { fail++; console.log('FAIL', label, 'got', g, 'want', w); }
 }
 eval(extract('parseAnnouncement'));
+eval(extract('announceMdHtml'));
 eval(extract('announcementHtml'));
 eval(extract('navPush'));
 eval(extract('navBack'));
@@ -37,7 +38,7 @@ eq('公告数组', parseAnnouncement('[1,2]'), null);
 eq('公告全空字段', parseAnnouncement({ title: '  ', body: '' }), null);
 eq('公告非字符串字段', parseAnnouncement({ title: 1, body: { x: 1 } }), null);
 eq('公告content别名', parseAnnouncement({ content: '正文' }), { title: '', body: '正文', date: '' });
-eq('公告截长', parseAnnouncement({ title: 'x'.repeat(200), body: 'y'.repeat(3000) }).body.length, 2000);
+eq('公告截长', parseAnnouncement({ title: 'x'.repeat(200), body: 'y'.repeat(5000) }).body.length, 4000);
 eq('公告404正文', parseAnnouncement('404: Not Found'), null);
 
 // --- 公告渲染（转义，远程内容不进 DOM 原样） ---

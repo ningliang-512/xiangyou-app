@@ -22,6 +22,7 @@ function eq(label, got, want) {
 eval(extract('parseAnnouncement'));
 eval(extract('announceSigOf'));
 eval(extract('parseAnnouncements'));
+eval(extract('announceMdHtml'));
 eval(extract('announcementHtml'));
 eval(extract('announcementListHtml'));
 eval(extract('announceShouldPopup'));
@@ -72,13 +73,13 @@ eq('弹窗渲染无置顶徽标', announcementHtml(parseAnnouncement(newer), esc
 
 // 仓库 announcement.json：顶层=最新兼容旧版，pinned=使用说明，items 数组
 eq('json顶层兼容旧版=最新', parseAnnouncement(ann).title, ann.items[0].title);
-eq('json置顶使用说明', ann.pinned.title, '湘邮助手使用说明');
+eq('json置顶使用说明', ann.pinned.title, '📌 湘邮助手使用说明');
 eq('json items数组', Array.isArray(ann.items), true);
 eq('json解析最新=items首条', parseAnnouncements(ann).latest.title, ann.items[0].title);
 eq('json最新非置顶', parseAnnouncements(ann).latest.title !== ann.pinned.title, true);
 
 // 版本与日志
-eq('版本0.19.0', gradle.includes('versionName = "0.21.0"') && gradle.includes('versionCode = 71'), true);
+eq('版本0.19.0', gradle.includes('versionName = "0.21.1"') && gradle.includes('versionCode = 72'), true);
 eq('更新日志0.19.0', html.includes("v:'0.19.0'"), true);
 eq('弹窗只弹最新代码', html.includes('announcementHtml(latest, esc)'), true);
 

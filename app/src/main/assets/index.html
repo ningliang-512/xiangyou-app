@@ -90,7 +90,14 @@ try {
   .announce-pin { flex:none; font-size:11px; font-weight:800; border:1px solid var(--ink); border-radius:999px; padding:1px 8px; margin-right:8px; }
   .announce-title-wrap { display:flex; align-items:center; min-width:0; }
   .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
-    white-space:pre-wrap; word-break:break-word; }
+    word-break:break-word; }
+  .announce-body p { margin:6px 0; }
+  .announce-body h4 { margin:12px 0 4px; font-size:14px; font-weight:800; }
+  .announce-body ul, .announce-body ol { margin:6px 0; padding-left:20px; }
+  .announce-body li { margin:2px 0; }
+  .announce-body a { color:var(--ink); font-weight:700; text-decoration:underline;
+    text-underline-offset:2px; word-break:break-all; }
+  .announce-body hr { border:0; border-top:1px solid var(--line, rgba(128,128,128,.35)); margin:10px 0; }
   .announce-mask { position:fixed; inset:0; z-index:60; background:var(--mask);
     display:flex; align-items:center; justify-content:center; padding:24px;
     touch-action:none; overscroll-behavior:contain; }
@@ -105,6 +112,23 @@ try {
   .announce-x { position:absolute; top:10px; right:12px; width:36px; height:36px;
     border:0; border-radius:999px; background:var(--tint); color:var(--muted);
     font-size:20px; line-height:1; font-weight:700; }
+  /* 公告底部抽屉（0.21.1）：弹性半屏入场，上拉全屏，下拉关闭 */
+  .announce-mask.sheet-mask { align-items:flex-end; justify-content:center; padding:0; }
+  .announce-sheet { background:var(--surface); width:100%; max-width:640px;
+    height:62dvh; max-height:92dvh; border-radius:28px 28px 0 0;
+    display:flex; flex-direction:column; padding:8px 20px calc(16px + env(safe-area-inset-bottom));
+    box-shadow:0 -18px 48px rgba(0,0,0,.25);
+    transition:height .34s cubic-bezier(.32,.72,.24,1), transform .34s cubic-bezier(.32,.72,.24,1);
+    animation:sheet-in .42s cubic-bezier(.32,.72,.24,1); will-change:transform,height; }
+  .announce-sheet.expanded { height:92dvh; }
+  .announce-sheet.dragging { transition:none; }
+  @keyframes sheet-in { from { transform:translateY(105%); } to { transform:translateY(0); } }
+  .sheet-handle { flex:none; padding:6px 0 12px; cursor:grab; touch-action:none; }
+  .sheet-handle::before { content:''; display:block; width:44px; height:5px; margin:0 auto;
+    border-radius:999px; background:var(--muted); opacity:.55; }
+  .sheet-scroll { flex:1; overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  .announce-sheet .announce-card { background:transparent; margin:0; padding:2px 2px 14px; }
+  .announce-sheet .btn { flex:none; width:100%; margin-top:12px; }
   .confirm-title { margin:0 0 8px; font-size:18px; font-weight:800; }
   .confirm-body { margin:0 0 16px; color:var(--muted); font-size:13px; line-height:1.65; }
   .confirm-actions { display:flex; gap:10px; }
@@ -1050,9 +1074,10 @@ try {
 </main>
 
 <!-- 公告弹窗：每次打开 App 弹出，关闭后当次不再弹 -->
-<div class="announce-mask" id="announce-mask" style="display:none">
-  <div class="announce-modal" role="dialog" aria-label="公告">
-    <div id="announce-modal-body"></div>
+<div class="announce-mask sheet-mask" id="announce-mask" style="display:none">
+  <div class="announce-sheet" id="announce-sheet" role="dialog" aria-label="公告">
+    <div class="sheet-handle" id="announce-handle" aria-label="上拉展开，下拉关闭"></div>
+    <div class="sheet-scroll" id="announce-modal-body"></div>
     <button class="btn btn-primary" id="announce-close">知道了</button>
   </div>
 </div>
@@ -1875,7 +1900,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (obj.enabled === false) return null;
     const text = v => (typeof v === 'string' ? v.trim() : '');
     const title = text(obj.title).slice(0, 100);
-    const body = (text(obj.body) || text(obj.content)).slice(0, 2000);
+    const body = (text(obj.body) || text(obj.content)).slice(0, 4000);
     const date = text(obj.date).slice(0, 32);
     if (!title && !body) return null;
     return { title: title, body: body, date: date };
@@ -1907,6 +1932,42 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!pinned && !items.length) return null;
     return { pinned: pinned, items: items, latest: latest };
   }
+
+  // 公告正文轻量 Markdown（0.21.1）：先整段转义防 XSS，再只放行粗体/标题/列表/分隔线/https 链接，
+  // 星号井号不再裸露；javascript:/data: 等链接不生成 a 标签。
+  function announceMdHtml(body, escFn) {
+    const inline = t => escFn(t)
+      .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
+        (m, label, url) => '<a href="' + url + '">' + label + '</a>')
+      .replace(/(^|[^"'>=])(https:\/\/[^\s<]+)/g, (m, pre, url) => {
+        const clean = url.replace(/[，。；、）】]+$/, '');
+        return pre + '<a href="' + clean + '">' + clean + '</a>' + url.slice(clean.length);
+      })
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    const lines = String(body || '').replace(/\r\n?/g, '\n').split('\n');
+    let out = '', list = '', para = [];
+    const flushPara = () => { if (para.length) { out += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
+    const flushList = () => { if (list) { out += '</' + list + '>'; list = ''; } };
+    for (const raw of lines) {
+      const line = raw.trim();
+      const head = line.match(/^#{1,4}\s+(.+)$/);
+      const ul = line.match(/^[-*]\s+(.+)$/);
+      const ol = line.match(/^\d+[.、)]\s*(.+)$/);
+      if (!line) { flushPara(); flushList(); continue; }
+      if (/^(-{3,}|\*{3,})$/.test(line)) { flushPara(); flushList(); out += '<hr>'; continue; }
+      if (head) { flushPara(); flushList(); out += '<h4>' + inline(head[1]) + '</h4>'; continue; }
+      if (ul || ol) {
+        flushPara();
+        const kind = ul ? 'ul' : 'ol';
+        if (list !== kind) { flushList(); out += '<' + kind + '>'; list = kind; }
+        out += '<li>' + inline((ul || ol)[1]) + '</li>';
+        continue;
+      }
+      flushList(); para.push(line);
+    }
+    flushPara(); flushList();
+    return out;
+  }
   function announcementHtml(a, escFn, showPin) {
     if (!a) return '';
     const head = (a.title || a.date || showPin)
@@ -1918,7 +1979,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         (a.date ? '<span class="announce-date">' + escFn(a.date) + '</span>' : '') +
         '</div>'
       : '';
-    const body = a.body ? '<div class="announce-body">' + escFn(a.body) + '</div>' : '';
+    const body = a.body ? '<div class="announce-body">' + announceMdHtml(a.body, escFn) + '</div>' : '';
     return '<div class="announce-card">' + head + body + '</div>';
   }
   function announcementListHtml(data, escFn) {
@@ -1933,14 +1994,49 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   let dismissedAnnounceSig = '';
   function announceSig(a) { return announceSigOf(a); }
   function openAnnounceModal() {
-    const mask = $('announce-mask');
+    const mask = $('announce-mask'), sheet = $('announce-sheet');
+    if (sheet) { sheet.classList.remove('expanded', 'dragging'); sheet.style.transform = ''; }
+    const body = $('announce-modal-body'); if (body) body.scrollTop = 0;
     if (mask) mask.style.display = 'flex';
     if (document.body && document.body.classList) document.body.classList.add('announce-locked');
   }
   function closeAnnounceModal() {
-    const mask = $('announce-mask');
+    const mask = $('announce-mask'), sheet = $('announce-sheet');
+    if (sheet) { sheet.classList.remove('expanded', 'dragging'); sheet.style.transform = ''; }
     if (mask) mask.style.display = 'none';
     if (document.body && document.body.classList) document.body.classList.remove('announce-locked');
+  }
+  // 抽屉拖拽：把手上拉展开全屏，下拉收起/关闭，跟手位移
+  function initAnnounceSheetDrag() {
+    const sheet = $('announce-sheet'), handle = $('announce-handle'), mask = $('announce-mask');
+    if (!sheet || !handle || handle.dataset.dragInit) return;
+    handle.dataset.dragInit = '1';
+    let startY = 0, dy = 0, active = false;
+    handle.addEventListener('touchstart', e => {
+      active = true; dy = 0; startY = e.touches[0].clientY;
+      sheet.classList.add('dragging');
+    }, { passive: true });
+    handle.addEventListener('touchmove', e => {
+      if (!active) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy > 0) sheet.style.transform = 'translateY(' + dy + 'px)';
+      else if (!sheet.classList.contains('expanded'))
+        sheet.style.transform = 'translateY(' + Math.max(dy, -24) + 'px)';
+    }, { passive: true });
+    const end = () => {
+      if (!active) return; active = false;
+      sheet.classList.remove('dragging'); sheet.style.transform = '';
+      if (dy < -56) sheet.classList.add('expanded');
+      else if (dy > 96) {
+        if (sheet.classList.contains('expanded')) sheet.classList.remove('expanded');
+        else closeAnnounceModal();
+      }
+      dy = 0;
+    };
+    handle.addEventListener('touchend', end);
+    handle.addEventListener('touchcancel', end);
+    handle.addEventListener('click', () => sheet.classList.toggle('expanded'));
+    if (mask) mask.addEventListener('click', e => { if (e.target === mask) closeAnnounceModal(); });
   }
   // 弹窗统一收起（ning 2026-12-28）：点遮罩/空白/非弹窗区域关闭，
   // 点内容区不误关。覆盖公告弹窗、U/恢复面板、权限说明展开、周选择、toast；
@@ -2407,6 +2503,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     store.set('notify_inbox', list); renderInbox(); renderInboxBadge(); toast('已全部标为已读');
   });
   $('announce-close')?.addEventListener('click', closeAnnounceModal);
+  initAnnounceSheetDrag();
   initCustomSelects();
   initPasswordToggles();
   document.addEventListener('click', dismissPopupsOnOutsideClick);
@@ -3547,6 +3644,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.1', d:'2026-12-29', items:['公告正文排版：粗体、标题、列表正常显示，链接可点开，不再露出星号井号','公告改底部抽屉：弹性半屏出现，上拉展开全屏，下拉关闭'] },
     { v:'0.21.0', d:'2026-12-29', items:['提醒中心：仪表盘/设置新增入口，新成绩/调课/低余额/登录失效进站内收件箱，未读角标、全部已读、点条目跳对应页；通知没开或免打扰也不丢提醒','布局分级：设置外观收进子页，外层只留账号/功能/关于核心项'] },
     { v:'0.20.7', d:'2026-12-28', items:['开屏丝滑入场：图标淡入微缩放，加载完淡出衔接主页，不再割裂跳变','返回上一级恢复滚动停留处，不再跳回顶部','字体可选：系统/黑体/宋体/楷书/仿宋/圆体（设置→功能→外观）','修复操行分冷启动缓存被误删不显示','下拉刷新幅度加大并加阻尼，不再轻碰就刷'] },
     { v:'0.20.6', d:'2026-12-28', items:['乐校通重定向手动校验域名，令牌不随跳转外流','更新检查流式限长，授权安装权限后复用已下载包免重下'] },
