@@ -32,7 +32,7 @@
   html[data-theme="dark"] {
     --bg:#101827; --bg-end:#0B1220; --surface:#1B263D; --ink:#E8EEF9; --muted:#A8B6D0;
     --primary:#8FB0E8; --tint:#26375C; --card-1:#26375C; --card-2:#2E2C52; --card-3:#1F3D47;
-    --error-bg:#4A2A1A; --error:#FFB38A; --stale-bg:#4A3D14; --stale:#FFD97A; --line:#2E3D5E; --switch-off:#3A465E;
+    --error-bg:#352A52; --error:#FFB38A; --stale-bg:#2C3350; --stale:#FFD97A; --line:#2E3D5E; --switch-off:#3A465E;
     --ok:#8FB0E8; --warn:#FFD97A; --danger:#FFB38A;
     --primary-fill:#3B62B8; --on-primary:#FFFFFF; --input-bg:#141E31;
     --tabbar-bg:rgba(27,38,61,.94); --bar:#4A6396; --dot-off:#46536E;
@@ -148,6 +148,8 @@
     padding:8px 8px 8px 14px; margin-top:8px; min-height:60px; }
   .acct-row.ok { background:var(--tint); }
   .acct-row.bad { background:var(--error-bg); }
+  html[data-theme="dark"] .acct-row.bad { box-shadow:inset 0 0 0 1px rgba(255,179,138,.45); }
+  html[data-theme="dark"] .acct-row.unknown { box-shadow:inset 0 0 0 1px rgba(255,217,122,.35); }
   .acct-row.unknown { background:var(--stale-bg); }
   .acct-main { flex:1; min-width:0; }
   .acct-name { font-size:14px; font-weight:800; }
@@ -2453,6 +2455,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.14.2', d:'2026-12-28', items:['仪表盘账号状态框深色配色与雾蓝主题统一，暖色描边保留强调'] },
     { v:'0.14.1', d:'2026-12-28', items:['深色模式配色统一：输入框/底栏/按钮/开关/弹窗/柱图全部走雾蓝深色色板'] },
     { v:'0.14.0', d:'2026-12-28', items:['节次时间预填默认作息，课程提醒开箱可用','公告拉取加备用源，主源不通自动切换','教务/水电会话后台检测，掉线提醒重登且不重复轰炸','权限名四字统一，弹窗点空白收起','公告 Modal 锁定后方滑动，只能点知道了关闭','清理凭证弹窗只在登录页显示','权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页','所有弹窗点空白处可收起，点内容不误关','设置开关改灰/蓝开关样式，单击切换','清理数据缓存/余额历史先弹确认，选清理才执行','下拉刷新、课表左右滑切周、骨架屏、课程卡点开详情','桌面小组件：今日课程+水电余额','深色模式跟随系统，设置里可切换','退出并清理旧凭证按钮修复，不再死循环'] },
     { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
