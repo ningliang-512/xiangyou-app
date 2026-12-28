@@ -248,6 +248,21 @@
     display:flex; align-items:center; justify-content:center; color:var(--primary); }
   .tl-icon svg { width:20px; height:20px; }
   button.tl-card { border:0; font:inherit; color:inherit; cursor:pointer; min-height:44px; }
+  /* UX五项：倒计时 chip / 备忘标记 / 搜索 / 上次同步（黑白：反色填充+描边） */
+  .tl-count { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px;
+    font-weight:800; background:var(--primary-fill); color:var(--on-primary);
+    vertical-align:2px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .tl-memo { color:var(--ink); font-size:12px; font-weight:700; margin-top:3px; line-height:1.6;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .course-card { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
+  .sync-line { margin:2px 2px 0; color:var(--muted); font-size:12px;
+    font-variant-numeric:tabular-nums; }
+  .search-card h2 { font-size:19px; }
+  button.course { width:100%; border:0; text-align:left; font:inherit; color:inherit; }
+  textarea { width:100%; min-height:88px; padding:12px 14px; font-size:16px; line-height:1.6;
+    border:1px solid var(--line); border-radius:14px; background:var(--input-bg);
+    color:var(--ink); outline:none; resize:vertical; font-family:inherit; }
+  textarea:focus { border-color:var(--primary); background:var(--surface); }
   .course { display:flex; gap:12px; align-items:center; background:var(--surface); border-radius:22px;
     padding:16px 18px; margin:10px 0; cursor:pointer; min-height:44px;
     box-shadow:0 4px 14px rgba(0,0,0,.06); }
@@ -445,13 +460,14 @@
       <p class="page-sub" id="home-subtitle"></p></div>
       <button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button>
     </div>
+    <div class="sync-line" id="home-last-sync"></div>
     <div id="home-status"></div>
     <div class="now-line" id="home-now"></div>
     <div id="reminders"></div>
     <div class="sec-title">
       <div><h2 id="home-course-title">今天的课</h2>
       <div class="sec-meta" id="home-course-meta"></div></div>
-      <button class="capsule" id="home-refresh-kb">刷新</button>
+      <button class="capsule" id="home-refresh-kb">刷新全部</button>
     </div>
     <div class="timeline" id="home-next-course"></div>
     <div id="home-cards"></div>
@@ -461,6 +477,13 @@
   <section class="page" id="page-campus">
     <div class="masthead"><div><h1>查询</h1>
       <p class="page-sub">课表 · 水电 · 考试成绩 · 操行分 · 乐校通</p></div></div>
+    <div class="card search-card">
+      <h2>搜课程 / 教室</h2>
+      <p>按课程名、教室、老师搜全部课表，点结果看详情，长按加备忘。</p>
+      <label for="course-search">搜索</label>
+      <input type="text" id="course-search" placeholder="如：计算机网络 / 407 / 张老师" autocomplete="off">
+      <div id="course-search-results"></div>
+    </div>
     <div class="index-list">
       <button class="index-row" data-goto="water">
         <span class="index-main"><span class="index-name">水电</span>
@@ -723,6 +746,12 @@
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">公告</span>
         <span class="acct-mgmt-sub" id="set-announce-sub">查看最新公告</span></span>
         <span class="acct-mgmt-chev">›</span></button>
+      <div class="row"><span>公告弹窗<div class="hint">打开 App 时公告怎么弹</div></span>
+        <select id="set-announce-popup" style="width:auto;min-height:44px">
+          <option value="always">每次打开</option>
+          <option value="new">仅新公告</option>
+          <option value="off">关闭弹窗</option>
+        </select></div>
       <button class="acct-mgmt-row" id="btn-check-update">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
         <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
@@ -853,6 +882,19 @@
   </div>
 </div>
 
+<!-- 课程备忘弹窗：长按课程卡打开，本地保存 -->
+<div class="announce-mask" id="memo-mask" style="display:none">
+  <div class="announce-modal" role="dialog" aria-modal="true" aria-label="课程备忘">
+    <h2 class="confirm-title" id="memo-title">课程备忘</h2>
+    <p class="confirm-body">作业、带书、带器材…只存本机，清空保存即删除。</p>
+    <textarea id="memo-text" rows="4" maxlength="500" placeholder="如：带实验报告，周五交"></textarea>
+    <div class="confirm-actions" style="margin-top:14px">
+      <button class="btn btn-secondary" id="memo-cancel">取消</button>
+      <button class="btn btn-primary" id="memo-save">保存备忘</button>
+    </div>
+  </div>
+</div>
+
 <!-- 恢复面板固定在导航上方；按钮显隐逻辑不变 -->
 <div class="recovery" id="jw-recover-panel" style="display:none">
   <p class="meta" id="jw-recover-msg"></p>
@@ -929,7 +971,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
     notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
-    classDnd: false
+    classDnd: false, announcePopup: 'always'
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -940,6 +982,102 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return true;
   }
   if (prefillSectionTimes(settings)) saveSettings();
+
+  // ---------- UX五项纯函数（单测 tests/ux-five.js 覆盖） ----------
+  // 1) 一键刷新全部：只刷已登录/可刷的数据源；操行分需密码已填（原生无免密刷新入口）
+  function refreshAllPlan(s) {
+    const plan = [];
+    if (s && s.jw) plan.push('jw');
+    if (s && s.water) plan.push('water');
+    if (s && s.conduct) plan.push('conduct');
+    if (s && s.lxt) plan.push('lxt');
+    return plan;
+  }
+  function latestSyncAt(times) {
+    let best = 0;
+    (Array.isArray(times) ? times : []).forEach(t => {
+      const n = Number(t);
+      if (isFinite(n) && n > best) best = n;
+    });
+    return best;
+  }
+  function syncAgeLabel(at, now) {
+    if (!at) return '尚未同步';
+    const diff = Math.max(0, (now || Date.now()) - at);
+    if (diff < 60000) return '刚刚同步';
+    if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前同步';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前同步';
+    return Math.floor(diff / 86400000) + '天前同步';
+  }
+  // 2) 今日课程倒计时：靠节次开始时间；进行中只报状态不编剩余（下一节开始含课间）
+  function courseTimeState(x, sectionTimes, nowMin) {
+    const times = String(sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    const minOf = sec => {
+      const t = times[sec - 1];
+      if (!t) return null;
+      const parts = t.split(':').map(Number);
+      return parts.length === 2 && isFinite(parts[0]) && isFinite(parts[1])
+        ? parts[0] * 60 + parts[1] : null;
+    };
+    const start = x ? minOf(x.section) : null;
+    if (start === null) return { kind: 'unknown', mins: 0, label: '' };
+    if (nowMin < start) {
+      const mins = start - nowMin;
+      const label = mins < 60 ? '还有' + mins + '分钟'
+        : '还有' + Math.floor(mins / 60) + '小时' + (mins % 60 ? (mins % 60) + '分钟' : '');
+      return { kind: 'soon', mins, label };
+    }
+    const boundary = minOf((x.endSection || x.section) + 1);
+    const end = boundary !== null ? boundary
+      : start + 45 * ((x.endSection || x.section) - x.section + 1);
+    if (nowMin < end) return { kind: 'now', mins: 0, label: '进行中' };
+    return { kind: 'past', mins: 0, label: '已结束' };
+  }
+  // 3) 搜索课程/教室/老师：全课表匹配，同天连上合并，按星期节次排序
+  function searchCourses(courses, query, limit) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q || !Array.isArray(courses)) return [];
+    const hit = courses.filter(x => x && (
+      String(x.name || '').toLowerCase().includes(q) ||
+      (x.detail || []).join(' ').toLowerCase().includes(q) ||
+      String(x.campus || '').toLowerCase().includes(q)));
+    hit.sort((a, b) => (a.day - b.day) || (a.section - b.section));
+    const out = [];
+    hit.forEach(x => {
+      const last = out[out.length - 1];
+      if (last && last.day === x.day && last.name === x.name &&
+          (last.detail || []).join('|') === (x.detail || []).join('|') &&
+          x.section === last.endSection + 1) last.endSection = x.section;
+      else out.push({ ...x, endSection: x.endSection || x.section });
+    });
+    return out.slice(0, limit || 50);
+  }
+  // 4) 课程备忘：按 课程名|星期|起始节|详情 定位，本地 store 存，空文本即删除
+  function courseMemoKey(x) {
+    if (!x) return '';
+    return [x.name || '', x.day || '', x.section || '',
+      (x.detail || []).join('|')].join('|');
+  }
+  function memoTextOf(memos, x) {
+    const m = memos && x ? memos[courseMemoKey(x)] : null;
+    return m && typeof m.text === 'string' ? m.text : '';
+  }
+  function setMemoIn(memos, x, text, at) {
+    const out = Object.assign({}, memos || {});
+    const key = courseMemoKey(x);
+    const t = String(text || '').trim().slice(0, 500);
+    if (!key) return out;
+    if (t) out[key] = { text: t, at: at || 0 };
+    else delete out[key];
+    return out;
+  }
+  // 5) 公告弹窗频率：always=每次打开（默认现行为）/ new=仅新公告 / off=关闭弹窗
+  function announceShouldPopup(mode, sig, seenSig, dismissedSig) {
+    if (!sig || mode === 'off') return false;
+    if (sig === dismissedSig) return false;  // 本次打开已弹过同一条
+    if (mode === 'new') return sig !== seenSig;
+    return true;
+  }
 
   // ---------- UX：深色/下拉/滑切/骨架/小组件投影（纯函数，单测覆盖） ----------
   function darkModeOn(mode, systemDark) {
@@ -1488,11 +1626,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (empty) empty.style.display = a ? 'none' : 'block';
     const sub = $('set-announce-sub');
     if (sub) sub.textContent = a ? ((a.title || '最新公告') + (a.date ? ' · ' + a.date : '')) : '暂时没有公告';
-    if (a && announceSig(a) !== dismissedAnnounceSig) {
+    const sig = announceSig(a);
+    if (a && announceShouldPopup(settings.announcePopup, sig,
+        store.get('announce_seen_sig', ''), dismissedAnnounceSig)) {
       const body = $('announce-modal-body');
       const mask = $('announce-mask');
       if (body && mask) { body.innerHTML = announcementHtml(a, esc); openAnnounceModal(); }
-      dismissedAnnounceSig = announceSig(a);
+      dismissedAnnounceSig = sig;
+      try { store.set('announce_seen_sig', sig); } catch (e) {}
     }
   }
   async function loadAnnouncement() {
@@ -1713,11 +1854,28 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function showCourseDetail(x) {
     if (!x) return;
     const rows = courseDetailRows(x);
+    const memo = memoTextOf(store.get('course_memos', {}), x);
     $('detail-body').innerHTML =
       `<div class="card"><div class="detail-name">${esc(x.name)}</div>` +
       rows.map(r => `<div class="kv"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('') +
-      `</div><h3 class="group">原始记录</h3>
+      `</div><h3 class="group">备忘</h3>
+       <div class="card">
+         <textarea id="detail-memo" rows="3" maxlength="500"
+           placeholder="作业 / 带书 / 带器材，长按课程卡也能改">${esc(memo)}</textarea>
+         <div class="actions"><button class="btn btn-primary" id="detail-memo-save">保存备忘</button></div>
+         <p class="hint">只存本机，清空保存即删除；保存后课程卡上会显示备忘标记。</p>
+       </div><h3 class="group">原始记录</h3>
        <div class="card"><pre class="raw">${esc(x.rawText || x.name)}</pre></div>`;
+    const saveBtn = $('detail-memo-save');
+    if (saveBtn && saveBtn.addEventListener) saveBtn.addEventListener('click', () => {
+      const ta = $('detail-memo');
+      store.set('course_memos',
+        setMemoIn(store.get('course_memos', {}), x, ta ? ta.value : '', Date.now()));
+      showToast(ta && ta.value.trim() ? '✓ 备忘已保存' : '✓ 备忘已删除');
+      renderHome();
+      if (typeof jwTab !== 'undefined' && jwTab === 'kb') renderKb();
+      if (typeof renderCourseSearch === 'function') renderCourseSearch();
+    });
     showPage('detail');
   }
 
@@ -1749,22 +1907,35 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     });
     return { current, next, timed: true };
   }
-  function tlCourseHtml(x, state, idx, colorIdx) {
+  function tlCourseHtml(x, state, idx, colorIdx, opts) {
     const ci = (colorIdx === undefined || colorIdx === null ? (idx || 0) : colorIdx) % 3 + 1;
     const cls = ' c' + ci + (state === 'now' ? ' now' : state === 'past' ? ' past' : '');
     const range = x.section + (x.endSection > x.section ? '–' + x.endSection : '');
     const clock = sectionTime(x.section);
     const left = '<div class="tl-time"><b>' + range + '</b><span>节</span>' +
       (clock ? '<span class="tl-clock">' + esc(clock) + '</span>' : '') + '</div>';
+    const memo = (typeof store !== 'undefined' && typeof memoTextOf === 'function')
+      ? memoTextOf(store.get('course_memos', {}), x) : '';
+    let countLabel = '';
+    if (opts && opts.countdown && typeof courseTimeState === 'function') {
+      const d = new Date();
+      countLabel = courseTimeState(x, settings.sectionTimes,
+        d.getHours() * 60 + d.getMinutes()).label;
+      if (countLabel === '进行中' && state === 'now') countLabel = '';  // 与进行中徽标去重
+    }
     const inner = '<div class="tl-main"><div class="tl-name">' + esc(x.name) +
       (state === 'now' ? ' <span class="badge ok">进行中</span>' : '') +
+      (countLabel ? ' <span class="tl-count">' + esc(countLabel) + '</span>' : '') +
+      (memo ? ' <span class="badge ok">备忘</span>' : '') +
       (x.weeks ? '' : ' <span class="warn">周次未识别</span>') + '</div>' +
       (x.detail && x.detail.length
-        ? '<div class="tl-detail">' + x.detail.map(esc).join(' · ') + '</div>' : '') + '</div>' +
+        ? '<div class="tl-detail">' + x.detail.map(esc).join(' · ') + '</div>' : '') +
+      (memo ? '<div class="tl-memo">备忘：' + esc(memo) + '</div>' : '') + '</div>' +
       '<div class="tl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>';
+    const src = opts && opts.src ? ' data-memo-src="' + opts.src + '"' : '';
     const card = idx === undefined || idx === null
       ? '<div class="tl-card' + cls + '">' + inner + '</div>'
-      : '<button class="tl-card course-card' + cls + '" data-idx="' + idx + '">' + inner + '</button>';
+      : '<button class="tl-card course-card' + cls + '" data-idx="' + idx + '"' + src + '>' + inner + '</button>';
     return '<div class="tl-row">' + left + card + '</div>';
   }
 
@@ -2401,7 +2572,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         $('home-next-course').innerHTML = list.map((x, i) =>
           tlCourseHtml(x, i === st.current ? 'now'
             : (st.timed && st.next >= 0 && i < st.next) || (st.timed && st.next < 0 && st.current < 0) ? 'past' : '',
-            i, i)
+            i, i, { src: 'home', countdown: true })
         ).join('');
       }
     } else {
@@ -2562,6 +2733,18 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       '全部课表 · 更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : ''));
     else setRow('campus-kb', 'campus-kb-desc', '—', '未登录教务 · 点此登录');
 
+    // 上次同步：各数据源最近一次成功更新时间（没有就明说尚未同步）
+    const syncEl = $('home-last-sync');
+    if (syncEl) {
+      const examC = jwCache('exam'), gradesC = jwCache('grades');
+      const latest = latestSyncAt([
+        kb && kb.updatedAt, examC && examC.updatedAt, gradesC && gradesC.updatedAt,
+        cache && cache.updatedAt, conductCache && conductCache.updatedAt,
+        lxtCache && lxtCache.updatedAt]);
+      syncEl.textContent = latest
+        ? '上次同步 ' + fmtTime(latest) + ' · ' + syncAgeLabel(latest, Date.now())
+        : '尚未同步，点「刷新全部」同步教务与水电';
+    }
     const jst = store.get('status_jw', null);
     if (jst && !jst.ok && /登录|验证码/.test(jst.msg))
       reminders.push({ bad:true, t:'教务登录失效', d: jst.msg });
@@ -2716,6 +2899,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.17.0', d:'2026-12-28', items:['仪表盘一键刷新全部：教务/水电/操行分/乐校通一次刷完，顶部显示上次同步时间','今日课程倒计时：卡上标进行中 / 还有多少分钟上课','查询页搜课程/教室/老师，点结果看详情','长按课程卡加备忘（作业/带书），卡上显示标记，详情里也能编辑','公告弹窗频率可设置：每次打开 / 仅新公告 / 关闭弹窗'] },
     { v:'0.16.1', d:'2026-12-28', items:['一键跳转原系统：水电/操行分/课表内页与设置账号行加「原系统」按钮，内置打开一网通办/水电/新教务，独立浮层不影响 App 内登录与查询'] },
     { v:'0.16.0', d:'2026-12-28', items:['考试倒计时突出卡：下一场反色大字，临近描边强调','新成绩后台检测：约每 3 小时查一次，出分弹通知','课表导出图片：整周黑白网格图，存相册并分享','水电用量趋势：余额折线+每日消耗+日均统计','上课自动勿扰：上课开系统勿扰、下课恢复，设置可开关'] },
     { v:'0.15.1', d:'2026-12-28', items:['检查更新点按立即显示检查中状态，结果及时反馈'] },
@@ -2754,6 +2938,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-course-lead').value = String(settings.courseLead || 15);
     $('set-notify-exam-soon').checked = settings.notifyExamSoon !== false;
     const dm = $('set-dark-mode'); if (dm) dm.value = settings.darkMode || 'system';
+    const ap = $('set-announce-popup'); if (ap) ap.value = settings.announcePopup || 'always';
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
@@ -2779,6 +2964,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (dmEl) dmEl.addEventListener('change', e => {
       settings.darkMode = e.target.value; saveSettings(); applyTheme();
       showToast('✓ 深色模式：' + e.target.selectedOptions[0].textContent);
+    });
+    const apEl = $('set-announce-popup');
+    if (apEl) apEl.addEventListener('change', e => {
+      settings.announcePopup = e.target.value; saveSettings();
+      const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+      showToast('✓ 公告弹窗：' + (opt ? opt.textContent : e.target.value));
     });
     on('set-notify-low', 'notifyLow');
     on('set-notify-login', 'notifyLogin');
@@ -3744,7 +3935,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const st = isTodayView ? courseNowState(merged) : { current: -1, next: -1, timed: false };
       const dayBody = `<div class="day-title">第 ${kbWeek} 周 · ${names[kbDay]} <span class="day-date">${fmtD(selDate)}</span></div>` +
         (merged.length ? '<div class="timeline">' + merged.map((x, i) =>
-          tlCourseHtml(x, i === st.current ? 'now' : '', i)
+          tlCourseHtml(x, i === st.current ? 'now' : '', i, undefined,
+            { src: 'kb', countdown: isTodayView })
         ).join('') + '</div>' : '<div class="state"><div class="state-t">这天没课</div>' +
           '<div class="state-d">换一天看看，或点「下一周」看下周安排。</div></div>') +
         '<div id="week-picker"></div>';
@@ -4098,13 +4290,150 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('jw-refresh').addEventListener('click', () => refreshJw(false));
   $('jw-refresh-kb').addEventListener('click', () => refreshJw(false, ['kb']));
+  // ---------- UX五项：刷新全部 / 搜索 / 备忘长按 ----------
+  let refreshAllBusy = false;
+  async function refreshAll() {
+    if (refreshAllBusy) return;
+    const passEl = $('ywtb-pass');
+    const plan = refreshAllPlan({
+      jw: !!(jwCache('kb') || jwOwner),
+      water: !!sdSess.owner,
+      conduct: !!(passEl && passEl.value),
+      lxt: !!lxtLoggedInKnown });
+    if (!plan.length) { showToast('还没有已登录的数据源，先去查询页登录'); return; }
+    refreshAllBusy = true;
+    setBtnLoading('home-refresh-kb', true, '刷新中…');
+    showToast('正在刷新全部…');
+    const jobs = [];
+    if (plan.includes('jw')) jobs.push(refreshJw(false));
+    if (plan.includes('water')) jobs.push(refreshWater(false));
+    if (plan.includes('conduct')) jobs.push(refreshConduct());
+    if (plan.includes('lxt')) jobs.push(lxtRefresh());
+    try { await Promise.allSettled(jobs); }
+    finally {
+      refreshAllBusy = false;
+      setBtnLoading('home-refresh-kb', false);
+      renderHome();
+      const jst = store.get('status_jw', null), wst = waterStatus();
+      const failed = (plan.includes('jw') && jst && !jst.ok) ||
+        (plan.includes('water') && wst && !wst.ok);
+      showToast(failed ? '刷新完成，部分失败，看账号状态' : '✓ 已刷新全部');
+    }
+  }
   const homeRefreshBtn = $('home-refresh-kb');
   if (homeRefreshBtn && homeRefreshBtn.addEventListener)
-    homeRefreshBtn.addEventListener('click', async () => {
-      setBtnLoading('home-refresh-kb', true, '刷新中…');
-      try { await refreshJw(false, ['kb']); }
-      finally { setBtnLoading('home-refresh-kb', false); }
+    homeRefreshBtn.addEventListener('click', refreshAll);
+
+  function renderCourseSearch() {
+    const input = $('course-search'), box = $('course-search-results');
+    if (!input || !box) return;
+    const q = String(input.value || '').trim();
+    if (!q) { box.innerHTML = ''; window._searchMerged = []; return; }
+    const kb = jwCache('kb');
+    if (!kb || !kb.data.courses.length) {
+      box.innerHTML = '<p class="hint" style="margin-top:10px">尚未同步课表，登录教务后可搜索。</p>';
+      window._searchMerged = []; return;
+    }
+    const results = searchCourses(kb.data.courses, q);
+    window._searchMerged = results;
+    if (!results.length) {
+      box.innerHTML = '<p class="hint" style="margin-top:10px">没找到「' + esc(q) +
+        '」，换个课程名、教室或老师试试。</p>';
+      return;
+    }
+    const names = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+    const memos = store.get('course_memos', {});
+    box.innerHTML = '<p class="hint" style="margin:10px 0 2px">找到 ' + results.length +
+      ' 条 · 长按可加备忘</p>' + results.map((x, i) => {
+        const memo = memoTextOf(memos, x);
+        return '<button class="course course-card" data-idx="' + i + '" data-memo-src="search">' +
+          '<span style="flex:1;min-width:0"><span class="name">' + esc(x.name) +
+          (memo ? ' <span class="badge ok">备忘</span>' : '') + '</span>' +
+          '<span class="detail" style="display:block">' + (names[x.day] || '') + ' 第' + x.section +
+          (x.endSection > x.section ? '-' + x.endSection : '') + '节' +
+          (x.detail && x.detail.length ? ' · ' + x.detail.map(esc).join(' · ') : '') + '</span>' +
+          (memo ? '<span class="tl-memo" style="display:block">备忘：' + esc(memo) + '</span>' : '') +
+          '</span><span class="index-chev">›</span></button>';
+      }).join('');
+    box.querySelectorAll('.course-card').forEach(card =>
+      card.addEventListener('click', () => showCourseDetail(window._searchMerged[+card.dataset.idx])));
+  }
+  const courseSearchInput = $('course-search');
+  if (courseSearchInput && courseSearchInput.addEventListener)
+    courseSearchInput.addEventListener('input', renderCourseSearch);
+
+  let memoTarget = null, longPressTimer = null, longPressFiredAt = 0;
+  let longPressStart = null;
+  function openMemoEditor(x) {
+    if (!x) return;
+    memoTarget = x;
+    const title = $('memo-title');
+    if (title) title.textContent = x.name + ' · 备忘';
+    const ta = $('memo-text');
+    if (ta) ta.value = memoTextOf(store.get('course_memos', {}), x);
+    const mask = $('memo-mask');
+    if (mask) mask.style.display = 'flex';
+    if (document.body && document.body.classList) document.body.classList.add('announce-locked');
+    if (ta && ta.focus) setTimeout(() => { try { ta.focus(); } catch (e) {} }, 60);
+  }
+  function closeMemoEditor() {
+    const mask = $('memo-mask');
+    if (mask) mask.style.display = 'none';
+    if (document.body && document.body.classList) document.body.classList.remove('announce-locked');
+    memoTarget = null;
+  }
+  const memoSaveBtn = $('memo-save'), memoCancelBtn = $('memo-cancel');
+  if (memoCancelBtn && memoCancelBtn.addEventListener)
+    memoCancelBtn.addEventListener('click', closeMemoEditor);
+  if (memoSaveBtn && memoSaveBtn.addEventListener)
+    memoSaveBtn.addEventListener('click', () => {
+      if (!memoTarget) { closeMemoEditor(); return; }
+      const ta = $('memo-text');
+      const text = ta ? ta.value : '';
+      store.set('course_memos',
+        setMemoIn(store.get('course_memos', {}), memoTarget, text, Date.now()));
+      closeMemoEditor();
+      showToast(text.trim() ? '✓ 备忘已保存' : '✓ 备忘已删除');
+      renderHome();
+      if (typeof jwTab !== 'undefined' && jwTab === 'kb') renderKb();
+      renderCourseSearch();
     });
+  // 长按课程卡（仪表盘/课表/搜索结果）打开备忘；长按后的 click 吞掉不进详情
+  document.addEventListener('pointerdown', e => {
+    const t = e && e.target;
+    const card = t && t.closest ? t.closest('[data-memo-src]') : null;
+    if (!card || !card.dataset) return;
+    const list = card.dataset.memoSrc === 'home' ? window._homeMerged
+      : card.dataset.memoSrc === 'kb' ? window._kbMerged : window._searchMerged;
+    const x = list && list[+card.dataset.idx];
+    if (!x) return;
+    longPressStart = { x: e.clientX || 0, y: e.clientY || 0 };
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      longPressFiredAt = Date.now();
+      try { if (navigator.vibrate) navigator.vibrate(30); } catch (err) {}
+      openMemoEditor(x);
+    }, 550);
+  });
+  const cancelLongPress = () => { clearTimeout(longPressTimer); longPressTimer = null; };
+  document.addEventListener('pointermove', e => {
+    if (!longPressStart || !longPressTimer) return;
+    if (Math.abs((e.clientX || 0) - longPressStart.x) > 10 ||
+        Math.abs((e.clientY || 0) - longPressStart.y) > 10) cancelLongPress();
+  });
+  document.addEventListener('pointerup', cancelLongPress);
+  document.addEventListener('pointercancel', cancelLongPress);
+  document.addEventListener('click', e => {
+    const t = e && e.target;
+    if (Date.now() - longPressFiredAt < 700 &&
+        t && t.closest && t.closest('[data-memo-src]')) {
+      e.preventDefault(); e.stopPropagation();
+    }
+  }, true);
+  document.addEventListener('contextmenu', e => {
+    const t = e && e.target;
+    if (t && t.closest && t.closest('[data-memo-src]')) e.preventDefault();
+  });
   $('jw-export-img').addEventListener('click', exportTimetable);
   $('jw-logout').addEventListener('click', async () => {
     if (jwRefreshBlocked) return;  // 防重复点退出
@@ -4734,6 +5063,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       else { refreshJw(true, ['kb']); refreshWater(true); renderHome(); }
     }, { passive: true });
   })();
+  // 仪表盘倒计时/上次同步每分钟走字（只在仪表盘可见时重绘，不打扰其他页输入）
+  if (typeof setInterval === 'function') setInterval(() => {
+    if (!document.hidden && currentPage === 'home') renderHome();
+  }, 60000);
   window.__onSystemTheme = dark => { nativeSystemDark = !!dark; applyTheme(); };
   applyTheme();
   try {
