@@ -89,6 +89,17 @@ try {
   .announce-date { flex:none; color:var(--muted); font-size:12px; }
   .announce-pin { flex:none; font-size:11px; font-weight:800; border:1px solid var(--ink); border-radius:999px; padding:1px 8px; margin-right:8px; }
   .announce-title-wrap { display:flex; align-items:center; min-width:0; }
+  .announce-search { width:100%; box-sizing:border-box; margin-top:12px; padding:12px 16px;
+    border:1px solid var(--line); border-radius:999px; background:var(--surface);
+    color:var(--ink); font-size:14px; outline:none; }
+  .announce-month { margin:18px 2px 4px; color:var(--muted); font-size:12px; font-weight:800; }
+  .announce-row { display:flex; align-items:baseline; gap:8px; width:100%; box-sizing:border-box;
+    text-align:left; border:0; border-bottom:1px solid var(--line); background:transparent;
+    color:var(--ink); padding:13px 2px; font-size:14px; }
+  .announce-row-title { flex:1; min-width:0; font-weight:700; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
+  .announce-row-date { flex:none; color:var(--muted); font-size:11px; }
+  .announce-row-chev { flex:none; color:var(--muted); }
   .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
     word-break:break-word; }
   .announce-body p { margin:6px 0; }
@@ -1021,7 +1032,8 @@ try {
   <section class="page subpage" id="page-announce">
     <button class="back-btn" data-goto="settings">‹ 设置</button>
     <div class="page-head"><div><h1>公告</h1>
-      <p class="page-sub">置顶公告在最上，其余最新在前</p></div></div>
+      <p class="page-sub">置顶与最新展开，其余按月折叠，点标题看全文</p></div></div>
+    <input class="announce-search" id="announce-search" type="search" placeholder="搜索公告标题或内容">
     <div id="announcement"></div>
     <div class="card" id="announce-empty"><p>暂时没有公告。</p></div>
   </section>
@@ -1982,11 +1994,28 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const body = a.body ? '<div class="announce-body">' + announceMdHtml(a.body, escFn) + '</div>' : '';
     return '<div class="announce-card">' + head + body + '</div>';
   }
-  function announcementListHtml(data, escFn) {
+  function announceMonthOf(a) {
+    const m = String((a && a.date) || '').match(/^(\d{4})[-\/](\d{1,2})/);
+    return m ? m[1] + '年' + (+m[2]) + '月' : '其他';
+  }
+  function announcementListHtml(data, escFn, query) {
     if (!data) return '';
+    const q = String(query || '').trim().toLowerCase();
+    const hit = a => !q || ((a.title || '') + ' ' + (a.body || '') + ' ' + (a.date || '')).toLowerCase().includes(q);
     let out = '';
-    if (data.pinned) out += announcementHtml(data.pinned, escFn, true);
-    out += (data.items || []).map(a => announcementHtml(a, escFn, false)).join('');
+    if (data.pinned && hit(data.pinned)) out += announcementHtml(data.pinned, escFn, true);
+    const items = (data.items || []).map((a, i) => [a, i]).filter(([a]) => hit(a));
+    if (items.length) out += announcementHtml(items[0][0], escFn, false);
+    let month = '';
+    for (const [a, i] of items.slice(1)) {
+      const mo = announceMonthOf(a);
+      if (mo !== month) { month = mo; out += '<div class="announce-month">' + escFn(mo) + '</div>'; }
+      out += '<button class="announce-row" data-ann-idx="' + i + '">' +
+        '<span class="announce-row-title">' + escFn(a.title || '公告') + '</span>' +
+        (a.date ? '<span class="announce-row-date">' + escFn(a.date) + '</span>' : '') +
+        '<span class="announce-row-chev">›</span></button>';
+    }
+    if (q && !out) out = '<div class="card"><p>没有找到相关公告。</p></div>';
     return out;
   }
   // 启动拉一次：渲染公告页列表（置顶+往期），弹窗只弹最新一条
@@ -2193,9 +2222,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       toast.classList.remove('show');
     }
   }
+  let announceData = null;
+  function renderAnnouncementList() {
+    const el = $('announcement'); if (!el) return;
+    const inp = $('announce-search');
+    el.innerHTML = announcementListHtml(announceData, esc, inp ? inp.value : '');
+    el.querySelectorAll('[data-ann-idx]').forEach(btn => btn.addEventListener('click', () => {
+      const a = announceData && (announceData.items || [])[+btn.dataset.annIdx];
+      if (!a) return;
+      const body = $('announce-modal-body');
+      if (body) { body.innerHTML = announcementHtml(a, esc); openAnnounceModal(); }
+    }));
+  }
   function showAnnouncement(data) {
-    const el = $('announcement');
-    if (el) el.innerHTML = announcementListHtml(data, esc);
+    announceData = data;
+    renderAnnouncementList();
     const empty = $('announce-empty');
     if (empty) empty.style.display = data ? 'none' : 'block';
     const latest = data ? data.latest : null;
@@ -2504,6 +2545,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('announce-close')?.addEventListener('click', closeAnnounceModal);
   initAnnounceSheetDrag();
+    const annSearch = $('announce-search'); if (annSearch) annSearch.addEventListener('input', renderAnnouncementList);
   initCustomSelects();
   initPasswordToggles();
   document.addEventListener('click', dismissPopupsOnOutsideClick);
@@ -3644,6 +3686,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.2', d:'2026-12-29', items:['公告页整合：置顶与最新展开，其余按月折叠成标题行，标题旁带日期小字，点开抽屉看全文，可搜索'] },
     { v:'0.21.1', d:'2026-12-29', items:['公告正文排版：粗体、标题、列表正常显示，链接可点开，不再露出星号井号','公告改底部抽屉：弹性半屏出现，上拉展开全屏，下拉关闭'] },
     { v:'0.21.0', d:'2026-12-29', items:['提醒中心：仪表盘/设置新增入口，新成绩/调课/低余额/登录失效进站内收件箱，未读角标、全部已读、点条目跳对应页；通知没开或免打扰也不丢提醒','布局分级：设置外观收进子页，外层只留账号/功能/关于核心项'] },
     { v:'0.20.7', d:'2026-12-28', items:['开屏丝滑入场：图标淡入微缩放，加载完淡出衔接主页，不再割裂跳变','返回上一级恢复滚动停留处，不再跳回顶部','字体可选：系统/黑体/宋体/楷书/仿宋/圆体（设置→功能→外观）','修复操行分冷启动缓存被误删不显示','下拉刷新幅度加大并加阻尼，不再轻碰就刷'] },

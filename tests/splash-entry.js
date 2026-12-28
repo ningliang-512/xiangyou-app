@@ -14,6 +14,6 @@ eq('超时兜底',main.includes('postDelayed({ hideSplash() }, 2500)'),true);
 eq('关动画直达',main.includes('ANIMATOR_DURATION_SCALE'),true);
 eq('淡出后移除',main.includes('removeView(splash)'),true);
 eq('防重复隐藏',main.includes('if (splashHidden) return'),true);
-eq('版本',gradle.includes('versionName = "0.21.1"')&&gradle.includes('versionCode = 72'),true);
+eq('版本',gradle.includes('versionName = "0.21.2"')&&gradle.includes('versionCode = 73'),true);
 eq('更新日志',html.includes("v:'0.21.0'")&&html.includes('开屏丝滑入场'),true);
 console.log(`splash-entry ${pass} pass ${fail} fail`); process.exit(fail?1:0);

@@ -24,7 +24,7 @@ eval(extract('announceSigOf'));
 eval(extract('parseAnnouncements'));
 eval(extract('announceMdHtml'));
 eval(extract('announcementHtml'));
-eval(extract('announcementListHtml'));
+eval(extract('announceMonthOf')); eval(extract('announcementListHtml'));
 eval(extract('announceShouldPopup'));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pin = { title:'湘邮助手使用说明', body:'说明正文', date:'2026-12-28', enabled:true };
@@ -79,7 +79,7 @@ eq('json解析最新=items首条', parseAnnouncements(ann).latest.title, ann.ite
 eq('json最新非置顶', parseAnnouncements(ann).latest.title !== ann.pinned.title, true);
 
 // 版本与日志
-eq('版本0.19.0', gradle.includes('versionName = "0.21.1"') && gradle.includes('versionCode = 72'), true);
+eq('版本0.19.0', gradle.includes('versionName = "0.21.2"') && gradle.includes('versionCode = 73'), true);
 eq('更新日志0.19.0', html.includes("v:'0.19.0'"), true);
 eq('弹窗只弹最新代码', html.includes('announcementHtml(latest, esc)'), true);
 
