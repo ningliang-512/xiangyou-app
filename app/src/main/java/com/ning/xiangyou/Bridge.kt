@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -27,7 +28,8 @@ class Bridge(
     private val lextong: LextongClient,
     private val jwWebLogin: () -> JwWebLogin,
     private val reply: (String, JSONObject) -> Unit,
-    private val runAsync: (String, () -> JSONObject) -> Unit
+    private val runAsync: (String, () -> JSONObject) -> Unit,
+    private val evalJs: (String) -> Unit = {}
 ) {
 
 
@@ -96,6 +98,7 @@ class Bridge(
                         activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                         PackageManager.PERMISSION_GRANTED
                 )
+                .put("systemDark", (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
                 .put("version", version ?: "?")
         )
     }
@@ -107,6 +110,53 @@ class Bridge(
     @JavascriptInterface
     fun fetchAnnouncement(cbId: String) {
         runAsync(cbId) { JSONObject().put("body", AnnouncementClient.fetch()) }
+    }
+
+    private fun currentVersionCode(): Int = try {
+        @Suppress("DEPRECATION")
+        activity.packageManager.getPackageInfo(activity.packageName, 0).versionCode
+    } catch (_: Exception) { -1 }
+
+    /** 检查更新：拉 version.json 比对 versionCode，JS 决定弹不弹。 */
+    @JavascriptInterface
+    fun checkUpdate(cbId: String) {
+        runAsync(cbId) {
+            val info = UpdateClient.fetchInfo()
+            JSONObject().put("ok", true)
+                .put("hasUpdate", info.versionCode > currentVersionCode())
+                .put("versionName", info.versionName).put("versionCode", info.versionCode)
+                .put("notes", info.notes)
+                .put("canInstall", activity.packageManager.canRequestPackageInstalls())
+        }
+    }
+
+    /** 下载+校验+拉起系统安装器；进度经 __onUpdateProgress(pct) 推给 JS。 */
+    @JavascriptInterface
+    fun downloadUpdate(cbId: String) {
+        runAsync(cbId) {
+            val info = UpdateClient.fetchInfo()
+            if (info.versionCode <= currentVersionCode())
+                return@runAsync JSONObject().put("ok", true).put("hasUpdate", false)
+            val file = UpdateClient.download(info, java.io.File(activity.cacheDir, "updates")) { pct ->
+                activity.runOnUiThread { evalJs("window.__onUpdateProgress&&__onUpdateProgress($pct)") }
+            }
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                activity.runOnUiThread {
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.packageName)))
+                }
+                return@runAsync JSONObject().put("ok", true).put("needInstallPerm", true)
+            }
+            val uri = Uri.parse("content://com.ning.xiangyou.updatefiles/" + file.name)
+            activity.grantUriPermission("com.android.packageinstaller", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            activity.runOnUiThread {
+                activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+            JSONObject().put("ok", true).put("installing", true)
+        }
     }
 
     @JavascriptInterface

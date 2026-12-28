@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -106,7 +107,7 @@ class MainActivity : Activity() {
                 view: WebView, request: android.webkit.WebResourceRequest
             ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
         }
-        webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }), "Native")
+        webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
         setContentView(FrameLayout(this).apply { addView(webView) })
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         // F7: 读状态->注册观察->再读比较版本防漏
@@ -136,8 +137,21 @@ class MainActivity : Activity() {
     }
 
     /** A6：WebView visibilitychange 在切应用回前台时不保证触发，原生 resume 补一刀（JS 侧节流）。 */
+    private fun pushSystemTheme() {
+        if (!::webView.isInitialized || destroyed) return
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        webView.evaluateJavascript("window.__onSystemTheme && window.__onSystemTheme($dark)", null)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        pushSystemTheme()
+    }
+
     override fun onResume() {
         super.onResume()
+        pushSystemTheme()
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
                 "window.__foregroundResume && window.__foregroundResume()", null

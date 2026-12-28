@@ -25,7 +25,7 @@ function extract(name) {
 // --- 开关样式：关灰开蓝、圆钮滑动、统一全部 checkbox ---
 ok('checkbox 去原生外观', /input\[type=checkbox\] \{ appearance:none/.test(html));
 ok('关=灰色轨道', /input\[type=checkbox\] \{[^}]*background:var\(--switch-off\)/.test(html));
-ok('灰色变量已定义', html.includes('--switch-off:#D6DBE4'));
+ok('灰色变量已定义', html.includes('--switch-off:#CCCCCC'));
 ok('开=蓝色轨道', /input\[type=checkbox\]:checked \{ background:var\(--primary-fill\); \}/.test(html));
 ok('圆钮存在', /input\[type=checkbox\]::after \{[^}]*border-radius:50%/.test(html));
 ok('开时圆钮右移', /input\[type=checkbox\]:checked::after \{ transform:translateX\(20px\); \}/.test(html));
