@@ -50,37 +50,59 @@ class LextongClient {
     private data class Resp(val code: Int, val body: String, val setCookies: List<String>)
 
     private fun request(method: String, url: String, signPayload: String, jsonBody: String?): Resp {
-        // 发出带 token 的请求前最后复核目标，只允许乐校通官方域名
-        require(allowedBizHost(url, requireOrigin = false) != null) { "乐校通请求域名不在白名单" }
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod = method
-        conn.connectTimeout = 12000
-        conn.readTimeout = 12000
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("X-Sid", "2021011300001")
-        conn.setRequestProperty("X-Sign", md5("1FF75E512" + signPayload))
-        conn.setRequestProperty("X-B3-TraceId", randHex())
-        conn.setRequestProperty("X-B3-SpanId", randHex())
-        conn.setRequestProperty("X-Product-Ver", "3.8.0#?1.13.0")
-        conn.setRequestProperty("X-Mobile-Info", "android#?OPPO Find X9 Pro#?Android 16")
-        conn.setRequestProperty("X-clientType", "4")
-        conn.setRequestProperty("X-Ghost", ghost())
-        token?.let {
-            conn.setRequestProperty("x-token", it)
-            conn.setRequestProperty("Cookie", "tokenInfo=$it")
+        var curMethod = method
+        var curUrl = url
+        var curBody = jsonBody
+        var hops = 0
+        val allCookies = mutableListOf<String>()
+        while (true) {
+            // 每跳发出带 token 的请求前复核目标，只允许乐校通官方域名；禁用自动重定向防令牌随跳转流出
+            require(allowedBizHost(curUrl, requireOrigin = false) != null) { "乐校通请求域名不在白名单" }
+            val conn = URL(curUrl).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.requestMethod = curMethod
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("X-Sid", "2021011300001")
+            conn.setRequestProperty("X-Sign", md5("1FF75E512" + signPayload))
+            conn.setRequestProperty("X-B3-TraceId", randHex())
+            conn.setRequestProperty("X-B3-SpanId", randHex())
+            conn.setRequestProperty("X-Product-Ver", "3.8.0#?1.13.0")
+            conn.setRequestProperty("X-Mobile-Info", "android#?OPPO Find X9 Pro#?Android 16")
+            conn.setRequestProperty("X-clientType", "4")
+            conn.setRequestProperty("X-Ghost", ghost())
+            token?.let {
+                conn.setRequestProperty("x-token", it)
+                conn.setRequestProperty("Cookie", "tokenInfo=$it")
+            }
+            if (curBody != null) {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(curBody.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            allCookies += conn.headerFields.entries
+                .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
+                .flatMap { it.value }
+            if (code in 301..308) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw SourceException("乐校通重定向无 Location")
+                if (++hops > 5) throw SourceException("乐校通重定向过多")
+                val next = try { URL(URL(curUrl), loc).toString() } catch (_: Exception) {
+                    throw SourceException("乐校通重定向地址无效")
+                }
+                require(allowedBizHost(next, requireOrigin = false) != null) { "乐校通重定向域名不在白名单" }
+                if (code == 303 || ((code == 301 || code == 302) && curMethod == "POST")) {
+                    curMethod = "GET"; curBody = null
+                }
+                curUrl = next; continue
+            }
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            conn.disconnect()
+            return Resp(code, body, allCookies)
         }
-        if (jsonBody != null) {
-            conn.doOutput = true
-            conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
-        }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-        val cookies = conn.headerFields.entries
-            .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
-            .flatMap { it.value }
-        conn.disconnect()
-        return Resp(code, body, cookies)
     }
 
     private fun parse(resp: Resp, stage: String): JSONObject {

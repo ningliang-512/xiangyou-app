@@ -33,7 +33,7 @@ eq('进度推JS', bridge.includes('__onUpdateProgress'), true);
 eq('设置检查更新入口', html.includes('id="btn-check-update"'), true);
 eq('更新Modal', html.includes('id="update-mask"') && html.includes('id="update-progress"'), true);
 eq('启动检查', html.includes('checkForUpdate(false)'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.20.5"') && gradle.includes('versionCode = 68'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.20.6"') && gradle.includes('versionCode = 69'), true);
 eq('更新日志0.15.1', html.includes("v:'0.15.1'"), true);
 eq('检查即时反馈', html.includes("sub.textContent = '检查中…'") && html.includes("showToast('正在检查更新…')") && html.includes('updateCheckBusy'), true);
 eq('检查按钮禁用转圈', html.includes("btn.disabled = true; btn.classList.add('loading')") && html.includes("btn.setAttribute('aria-busy', 'true')"), true);
@@ -47,8 +47,8 @@ eq('候选顺序主源>声明镜像>内置前缀', upd.includes('(listOf(apkUrl)
 eq('apkMirrors解析过滤非法', upd.includes('optJSONArray("apkMirrors")') && upd.includes('if (isAllowedApk(m)'), true);
 eq('逐候选重试全失败才抛', upd.includes('for (candidate in info.downloadCandidates())') &&
   upd.includes('throw last ?: SourceException("apk download failed")'), true);
-eq('每候选同一sha校验', (upd.match(/sha != info\.sha256/g) || []).length === 1 &&
-  upd.indexOf('private fun tryDownload') < upd.indexOf('sha != info.sha256'), true);
+eq('每候选同一sha校验', (upd.match(/sha != info\.sha256/g) || []).length >= 1 &&
+  upd.indexOf('private fun tryDownload') < upd.lastIndexOf('sha != info.sha256'), true);
 eq('version-v2.json带镜像', Array.isArray(vjson.apkMirrors) && vjson.apkMirrors.length === 2 &&
   vjson.apkMirrors[0] === 'https://gh-proxy.com/' + vjson.apkUrl &&
   vjson.apkMirrors[1] === 'https://ghfile.geekertao.top/' + vjson.apkUrl, true);

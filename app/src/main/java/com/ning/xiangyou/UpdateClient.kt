@@ -94,9 +94,18 @@ object UpdateClient {
             conn.setRequestProperty("Accept", "application/json")
             conn.setRequestProperty("User-Agent", "XiangyouAssistant")
             if (conn.responseCode != 200) throw SourceException("version http ${conn.responseCode}")
-            val bytes = conn.inputStream.readBytes()
-            if (bytes.size > MAX_JSON) throw SourceException("version.json too large")
-            return String(bytes, Charsets.UTF_8)
+            if (conn.contentLengthLong > MAX_JSON) throw SourceException("version.json too large")
+            // 流式限长：最多读 MAX_JSON+1 字节，超限立即断开，不全量进内存
+            val out = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8192)
+                while (true) {
+                    val r = input.read(buf); if (r < 0) break
+                    if (out.size() + r > MAX_JSON) throw SourceException("version.json too large")
+                    out.write(buf, 0, r)
+                }
+            }
+            return String(out.toByteArray(), Charsets.UTF_8)
         } finally { conn.disconnect() }
     }
 
@@ -104,9 +113,24 @@ object UpdateClient {
      * 下载并校验；progress 回调 0..100。主源失败（连不上/HTTP 错/校验不过）依次换镜像重试，
      * 每个候选都过同一 SHA-256 校验，校验不过删文件换下一个，绝不交安装器。全失败才抛错。
      */
+    /** 已下载且 SHA-256 校验通过的缓存包；授权安装权限后可直接复用，免重新下载。 */
+    fun verifiedCache(info: Info, destDir: File): File? {
+        val dest = File(destDir, "xiangyou-${info.versionCode}.apk")
+        if (!dest.isFile || dest.length() == 0L || dest.length() > MAX_APK) return null
+        val md = MessageDigest.getInstance("SHA-256")
+        dest.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) { val r = input.read(buf); if (r < 0) break; md.update(buf, 0, r) }
+        }
+        val sha = md.digest().joinToString("") { "%02x".format(it) }
+        if (sha != info.sha256) { dest.delete(); return null }
+        return dest
+    }
+
     fun download(info: Info, destDir: File, progress: (Int) -> Unit): File {
         require(isAllowedApk(info.apkUrl)) { "apkUrl 域名不在白名单" }
         destDir.mkdirs()
+        verifiedCache(info, destDir)?.let { progress(100); return it }
         var last: Exception? = null
         for (candidate in info.downloadCandidates()) {
             try {
