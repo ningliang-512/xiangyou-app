@@ -508,6 +508,14 @@ try {
   .hygiene-sub{color:var(--muted);font-size:13px;margin:2px 0 10px}
   .hygiene-row{display:flex;justify-content:space-between;padding:9px 2px;border-top:1px solid var(--line);font-size:14px}
   .hygiene-row b{font-weight:700}
+  .inbox-badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--ink);color:var(--bg);font-size:11px;line-height:18px;text-align:center;vertical-align:2px}
+  .inbox-item{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 2px;color:var(--ink);cursor:pointer}
+  .inbox-item:last-child{border-bottom:0}
+  .inbox-item .ib-head{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+  .inbox-item .ib-body{color:var(--muted);font-size:13px;line-height:1.5;margin-top:3px}
+  .inbox-item .ib-meta{color:var(--muted);font-size:11px;white-space:nowrap;font-weight:400}
+  .inbox-item.read{opacity:.55}
+  .inbox-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);margin-right:6px;vertical-align:1px}
 </style>
 </head>
 <body>
@@ -518,7 +526,7 @@ try {
     <div class="masthead">
       <div><h1 id="home-title">仪表盘</h1>
       <p class="page-sub" id="home-subtitle"></p></div>
-      <button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button>
+      <span style="display:flex;gap:8px"><button class="capsule" data-goto="inbox">提醒 <span class="inbox-badge" id="inbox-badge" style="display:none">0</span></button><button class="capsule" data-goto="course" data-jw-tab="kb">本周课表</button></span>
     </div>
     <div class="sync-line" id="home-last-sync"></div>
     <div id="home-status"></div>
@@ -788,6 +796,10 @@ try {
     </div>
     <h3 class="group">功能</h3>
     <div class="card">
+      <button class="acct-mgmt-row" data-goto="inbox">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒中心 <span class="inbox-badge" id="inbox-badge-set" style="display:none">0</span></span>
+        <span class="acct-mgmt-sub">新成绩 / 调课 / 低余额 / 登录失效历史</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="set-remind">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒</span>
         <span class="acct-mgmt-sub">课程 / 考试 / 调课 / 低余额 / 免打扰</span></span>
@@ -800,8 +812,37 @@ try {
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">权限管理</span>
         <span class="acct-mgmt-sub" id="set-perm-sub">通知 / 电池优化 / 自启动</span></span>
         <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="set-appearance">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">外观</span>
+        <span class="acct-mgmt-sub">深色 / 启动页 / 字体 / 周末 / 震动</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
     </div>
-    <h3 class="group">外观</h3>
+    <h3 class="group">关于</h3>
+    <div class="card set-card">
+      <button class="acct-mgmt-row" data-goto="announce">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">公告</span>
+        <span class="acct-mgmt-sub" id="set-announce-sub">查看最新公告</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" id="btn-check-update">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
+        <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="feedback">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">意见反馈</span>
+        <span class="acct-mgmt-sub">发邮件给开发者 serendipity07q@qq.com</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="set-about">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">更多</span>
+        <span class="acct-mgmt-sub">公告弹窗 / 数据去哪了 / 更新日志 / 诊断信息</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+    </div>
+  </section>
+
+  <!-- 外观（设置子页；次要项收进来，设置外层只留核心） -->
+  <section class="page subpage" id="page-set-appearance">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>外观</h1>
+      <p class="page-sub">深色模式、启动页、字体与反馈</p></div></div>
     <div class="card">
       <div class="row"><span>深色模式<div class="hint">跟随系统或手动指定</div></span>
         <select id="set-dark-mode" class="picker-native" data-picker-title="深色模式">
@@ -835,25 +876,15 @@ try {
       <div class="row"><div>震动反馈<div class="hint">点按底栏/开关与长按课程时轻震</div></div>
         <input type="checkbox" id="set-vibrate"></div>
     </div>
-    <h3 class="group">关于</h3>
-    <div class="card set-card">
-      <button class="acct-mgmt-row" data-goto="announce">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">公告</span>
-        <span class="acct-mgmt-sub" id="set-announce-sub">查看最新公告</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-      <button class="acct-mgmt-row" id="btn-check-update">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
-        <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-      <button class="acct-mgmt-row" data-goto="feedback">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">意见反馈</span>
-        <span class="acct-mgmt-sub">发邮件给开发者 serendipity07q@qq.com</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-      <button class="acct-mgmt-row" data-goto="set-about">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">更多</span>
-        <span class="acct-mgmt-sub">公告弹窗 / 数据去哪了 / 更新日志 / 诊断信息</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-    </div>
+  </section>
+
+  <!-- 提醒中心（站内收件箱；通知没开/免打扰也不丢） -->
+  <section class="page subpage" id="page-inbox">
+    <button class="back-btn" data-goto="home">‹ 仪表盘</button>
+    <div class="page-head"><div><h1>提醒中心</h1>
+      <p class="page-sub">新成绩 · 调课 · 低余额 · 登录失效，点一条跳对应页</p></div>
+      <button class="capsule" id="inbox-read-all">全部已读</button></div>
+    <div class="card" id="inbox-list"></div>
   </section>
 
   <!-- 关于·更多（设置子页；核心三项留外层，其余收这里） -->
@@ -1427,14 +1458,59 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!Array.isArray(queue) || !queue.length) return 0;
     const fresh = queue.filter(x => x && Date.now() - (x.at || 0) < 3 * 86400000);
     store.set('notify_pending', []);
-    fresh.forEach(x => { try { Native.notify(x.id, x.title, x.body); } catch (e) {} });
+    fresh.forEach(x => { recordInbox(x.kind || '', x.title, x.body);
+      try { Native.notify(x.id, x.title, x.body); } catch (e) {} });
     return fresh.length;
+  }
+  // 站内提醒中心：每条提醒先落收件箱再弹系统通知，权限未开/免打扰不丢记录
+  const INBOX_KIND = { low:['水电','water'], anomaly:['水电','water'], login:['水电','water'],
+    jwlogin:['教务','course'], grade:['成绩','course'], 'exam-change':['考试','course'],
+    'kb-change':['课表','course'] };
+  function inboxKindOf(kind) { return INBOX_KIND[String(kind||'').split(':')[0]] || ['系统','home']; }
+  function mergeInbox(list, item, now) {
+    const cutoff = (now || Date.now()) - 30 * 86400000;
+    const out = (Array.isArray(list) ? list : []).filter(x => x && x.at > cutoff &&
+      !(x.title === item.title && x.body === item.body && Math.abs(x.at - item.at) < 60000));
+    out.unshift(item);
+    return out.slice(0, 100);
+  }
+  function recordInbox(kind, title, body) {
+    try {
+      const k = inboxKindOf(kind);
+      store.set('notify_inbox', mergeInbox(store.get('notify_inbox', []),
+        { kind: k[0], goto: k[1], title: title, body: body, at: Date.now(), read: false }));
+      renderInboxBadge();
+    } catch (e) {}
+  }
+  function inboxUnread(list) { return (Array.isArray(list) ? list : []).filter(x => x && !x.read).length; }
+  function renderInboxBadge() {
+    const n = inboxUnread(store.get('notify_inbox', []));
+    ['inbox-badge','inbox-badge-set'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = n > 99 ? '99+' : String(n); el.style.display = n ? '' : 'none'; }
+    });
+  }
+  function renderInbox() {
+    const el = $('inbox-list'); if (!el) return;
+    const list = store.get('notify_inbox', []);
+    if (!list.length) { el.innerHTML = '<p class="hint" style="padding:8px 2px">暂无提醒。新成绩、调课、低余额、登录失效会出现在这里。</p>'; return; }
+    el.innerHTML = list.map((x, i) => {
+      const d = new Date(x.at);
+      const when = (d.getMonth()+1) + '月' + d.getDate() + '日 ' +
+        String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      return '<button class="inbox-item' + (x.read ? ' read' : '') + '" data-inbox="' + i + '">' +
+        '<span class="ib-head"><span>' + (x.read ? '' : '<span class="inbox-dot"></span>') +
+        esc(x.kind || '系统') + ' · ' + esc(x.title || '') + '</span>' +
+        '<span class="ib-meta">' + when + '</span></span>' +
+        '<span class="ib-body">' + esc(x.body || '') + '</span></button>';
+    }).join('');
   }
   function notifyOnce(kind, id, title, body) {
     const today = new Date().toDateString();
     const sent = store.get('notify_sent', {});
     if (sent[kind] === today) return;
     sent[kind] = today; store.set('notify_sent', sent);
+    recordInbox(kind, title, body);
     if (inDnd()) queuePendingNotify(id, title, body);
     else { try { Native.notify(id, title, body); } catch(e) {} }
   }
@@ -1444,6 +1520,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const done = store.get('notify_events', []);
     if (done.includes(eventId)) return;
     done.push(eventId); store.set('notify_events', done.slice(-200));
+    recordInbox(String(eventId).split(':')[0], title, body);
     if (inDnd()) queuePendingNotify(id, title, body);
     else { try { Native.notify(id, title, body); } catch(e) {} }
   }
@@ -2199,9 +2276,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings', 'set-about':'settings' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings', 'set-about':'settings', inbox:'home', 'set-appearance':'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'set-about', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'set-about', feedback:'settings', 'set-about':'settings' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'set-about', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'set-about', feedback:'settings', 'set-about':'settings', inbox:'home', 'set-appearance':'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -2304,6 +2381,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const el = t && t.closest ? t.closest('[data-goto]') : null;
     if (!el || !el.dataset || !el.dataset.goto) return;
     showPage(el.dataset.goto);
+    if (el.dataset.goto === 'inbox' && typeof renderInbox === 'function') renderInbox();
     if (el.dataset.goto === 'set-perm' && typeof refreshPermState === 'function') refreshPermState();
     if (el.dataset.jwTab && typeof JW_RENDER !== 'undefined' && JW_RENDER[el.dataset.jwTab]) {
       jwTab = el.dataset.jwTab;
@@ -2312,6 +2390,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       moveSegThumb($('jw-seg'));
       JW_RENDER[jwTab]();
     }
+  });
+  document.addEventListener('click', e => {
+    const t = e && e.target;
+    const el = t && t.closest ? t.closest('[data-inbox]') : null;
+    if (!el) return;
+    const list = store.get('notify_inbox', []);
+    const item = list[Number(el.dataset.inbox)];
+    if (!item) return;
+    item.read = true; store.set('notify_inbox', list);
+    renderInboxBadge(); showPage(item.goto || 'home');
+  });
+  $('inbox-read-all')?.addEventListener('click', () => {
+    const list = store.get('notify_inbox', []);
+    list.forEach(x => { x.read = true; });
+    store.set('notify_inbox', list); renderInbox(); renderInboxBadge(); toast('已全部标为已读');
   });
   $('announce-close')?.addEventListener('click', closeAnnounceModal);
   initCustomSelects();
@@ -3454,7 +3547,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'0.20.7', d:'2026-12-28', items:['开屏丝滑入场：图标淡入微缩放，加载完淡出衔接主页，不再割裂跳变','返回上一级恢复滚动停留处，不再跳回顶部','字体可选：系统/黑体/宋体/楷书/仿宋/圆体（设置→外观）','修复操行分冷启动缓存被误删不显示','下拉刷新幅度加大并加阻尼，不再轻碰就刷'] },
+    { v:'0.21.0', d:'2026-12-29', items:['提醒中心：仪表盘/设置新增入口，新成绩/调课/低余额/登录失效进站内收件箱，未读角标、全部已读、点条目跳对应页；通知没开或免打扰也不丢提醒','布局分级：设置外观收进子页，外层只留账号/功能/关于核心项'] },
+    { v:'0.20.7', d:'2026-12-28', items:['开屏丝滑入场：图标淡入微缩放，加载完淡出衔接主页，不再割裂跳变','返回上一级恢复滚动停留处，不再跳回顶部','字体可选：系统/黑体/宋体/楷书/仿宋/圆体（设置→功能→外观）','修复操行分冷启动缓存被误删不显示','下拉刷新幅度加大并加阻尼，不再轻碰就刷'] },
     { v:'0.20.6', d:'2026-12-28', items:['乐校通重定向手动校验域名，令牌不随跳转外流','更新检查流式限长，授权安装权限后复用已下载包免重下'] },
     { v:'0.20.5', d:'2026-12-28', items:['卫生检查页简略：顶部最新分数与平均/优秀次数，列表一行一条，默认最近 8 条可展开全部'] },
     { v:'0.20.4', d:'2026-12-28', items:['安全修复：乐校通业务域名只接受官方域名，登录响应不能把会话票据带到其他主机','应用内更新支持相对重定向地址，合法镜像下载更稳'] },
@@ -5801,7 +5895,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);
     pushBgSync(); pushWidget();
     if (typeof pushReminders === 'function') pushReminders();
-    if (typeof flushPendingNotify === 'function') flushPendingNotify();  // A10：冷启动补发免打扰期间入队的待通知
+    if (typeof flushPendingNotify === 'function') flushPendingNotify();
+    if (typeof renderInboxBadge === 'function') renderInboxBadge();  // A10：冷启动补发免打扰期间入队的待通知
   }
   bootApp();
 </script>
