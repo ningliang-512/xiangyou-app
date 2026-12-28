@@ -78,7 +78,7 @@ function makeEnv(opt, seed) {
   return { $, opt, calls, tick, click, secure, ctx,
     n: name => calls.filter(c => c[0] === name).length,
     args: name => calls.filter(c => c[0] === name),
-    panel: () => $('jw-recover-panel').style.display === 'block',
+    panel: () => { if (ctx.syncJwPanelVisibility) ctx.syncJwPanelVisibility('course'); return $('jw-recover-panel').style.display === 'block'; },
     msg: () => String($('jw-recover-msg').textContent || ''),
     held: () => $('jw-login-btn').disabled === true,
     intent: () => secure.has('jw_logout_pending') ? JSON.parse(secure.get('jw_logout_pending')) : null,
@@ -118,34 +118,29 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
     await E.tick();
     ok('branch4 startup: hold, no auto cleanup', E.held() && E.n('jwConditionalLogout') === 0 && E.n('jwRecoveryConditionalLogout') === 0);
     await E.click('jw-recover-logout');
-    ok('branch4 panel: authority identity + both options', E.panel() && E.msg().includes('2026001')
-      && E.$('jw-recover-retain').style.display !== 'none' && E.$('jw-recover-confirm-logout').style.display !== 'none', E.msg());
-    await E.click('jw-recover-confirm-logout');
-    ok('branch4 opt2: conditional with confirm-snapshot expectation',
+    ok('branch4 explicit click: direct conditional cleanup with snapshot expectation',
       JSON.stringify(E.args('jwConditionalLogout')) === JSON.stringify([['jwConditionalLogout', '2026001', 'epoch-1']]), JSON.stringify(E.calls));
-    ok('branch4 opt2 cleared: intent deleted, hold released, no jwLogout', !E.intent() && !E.held() && E.n('jwLogout') === 0);
+    ok('branch4 explicit cleared: intent deleted, hold released, no jwLogout', !E.intent() && !E.held() && E.n('jwLogout') === 0);
   }
   { // branch4 opt2 reread epoch changed: no cleanup
     const changed = snap({ epoch: 'epoch-9' });
-    const E = makeEnv({ states: [credsA(), credsA(), changed] }, { jw_logout_pending: { at: 1 } });
-    await E.tick(); await E.click('jw-recover-logout'); await E.click('jw-recover-confirm-logout');
-    ok('branch4 opt2 reread changed: no conditional call, hold+intent kept',
-      E.n('jwConditionalLogout') === 0 && E.held() && !!E.intent() && E.msg().includes('状态已变化'), E.msg());
+    const E = makeEnv({ states: [credsA(), credsA(), changed], cond: ['state_changed'] }, { jw_logout_pending: { at: 1 } });
+    await E.tick(); await E.click('jw-recover-logout');
+    ok('branch4 explicit state_changed: one conditional, reclassified, hold+intent kept',
+      E.n('jwConditionalLogout') === 1 && E.held() && !!E.intent() && E.msg().includes('状态已变化'), E.msg());
   }
   { // branch4 opt1 retain
-    const E = makeEnv({ states: [credsA(), credsA(), credsA()] }, { jw_logout_pending: { at: 1 } });
-    await E.tick(); await E.click('jw-recover-logout'); await E.click('jw-recover-retain');
-    ok('branch4 opt1: intent deleted, hold released, no cleanup',
-      !E.intent() && !E.held() && E.n('jwConditionalLogout') === 0 && E.n('jwRecoveryConditionalLogout') === 0 && E.n('jwLogout') === 0);
+    const E = makeEnv({ states: [credsA(), credsA(), cleanNoCred()] }, { jw_logout_pending: { at: 1 } });
+    await E.tick(); await E.click('jw-recover-logout');
+    ok('branch4 explicit: intent deleted, hold released, conditional cleanup once',
+      !E.intent() && !E.held() && E.n('jwConditionalLogout') === 1 && E.n('jwRecoveryConditionalLogout') === 0 && E.n('jwLogout') === 0);
   }
   { // branch3 different account: retain only
     const b = snap({ identity: '2026002' });
-    const E = makeEnv({ states: [b, b, b] }, { jw_logout_pending: { at: 1, owner: '2026001' } });
+    const E = makeEnv({ states: [b, b, cleanNoCred()] }, { jw_logout_pending: { at: 1, owner: '2026001' } });
     await E.tick(); await E.click('jw-recover-logout');
-    ok('branch3 panel: retain only, shows current account', E.panel() && E.msg().includes('2026002')
-      && E.$('jw-recover-confirm-logout').style.display === 'none', E.msg());
-    await E.click('jw-recover-retain');
-    ok('branch3 retain: intent deleted, no cleanup', !E.intent() && E.n('jwConditionalLogout') === 0 && E.n('jwLogout') === 0);
+    ok('branch3 explicit: cleans current account, intent deleted, hold released',
+      !E.intent() && !E.held() && JSON.stringify(E.args('jwConditionalLogout')) === JSON.stringify([['jwConditionalLogout', '2026002', 'epoch-1']]) && E.n('jwLogout') === 0);
   }
   { // branch2 manual: reread confirm, delete intent only
     const E = makeEnv({ states: [cleanNoCred(), cleanNoCred(), cleanNoCred()] }, { jw_logout_pending: { at: 1 } });
@@ -162,9 +157,9 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
       E.n('jwRecoveryConditionalLogout') === 1 && E.n('jwLogout') === 0 && !E.intent(), JSON.stringify(E.calls));
   }
   { // conditional native_pending -> reread 1A -> recovery once (C2 loop avoidance)
-    const E = makeEnv({ states: [credsA(), credsA(), credsA(), pendingA(), cleanNoCred()], cond: ['native_pending'] },
+    const E = makeEnv({ states: [credsA(), credsA(), pendingA(), cleanNoCred()], cond: ['native_pending'] },
       { jw_logout_pending: { at: 1 } });
-    await E.tick(); await E.click('jw-recover-logout'); await E.click('jw-recover-confirm-logout');
+    await E.tick(); await E.click('jw-recover-logout');
     ok('C2: conditional once, recovery once, never jwLogout',
       E.n('jwConditionalLogout') === 1 && E.n('jwRecoveryConditionalLogout') === 1 && E.n('jwLogout') === 0, JSON.stringify(E.calls));
     ok('C2 cleared: intent deleted, hold released', !E.intent() && !E.held());
@@ -189,9 +184,7 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
     const web = snap({ identity: 'web-unverified', jwUser: '2026001' });
     const E = makeEnv({ states: [web, web, web, cleanNoCred()] }, { jw_logout_pending: { at: 1 } });
     await E.tick(); await E.click('jw-recover-logout');
-    ok('web-unverified panel distinguishes disk identity', E.msg().includes('web-unverified') && E.msg().includes('未核验'), E.msg());
-    await E.click('jw-recover-confirm-logout');
-    ok('web-unverified opt2 expectation is disk identity',
+    ok('web-unverified explicit expectation is disk identity',
       JSON.stringify(E.args('jwConditionalLogout')) === JSON.stringify([['jwConditionalLogout', 'web-unverified', 'epoch-1']]), JSON.stringify(E.calls));
   }
   { // display mismatch -> 1B
@@ -226,17 +219,12 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
     ok('normal logout pending reread: intent kept with owner for branch3 proof',
       !!E2.intent() && E2.intent().owner === '2026001' && E2.held(), JSON.stringify(E2.intent()));
   }
-  { // retain reread turns 1A (A11)
-    const E = makeEnv({ states: [credsA(), credsA(), pendingA(), cleanNoCred()] }, { jw_logout_pending: { at: 1 } });
-    await E.tick(); await E.click('jw-recover-logout'); await E.click('jw-recover-retain');
-    ok('retain->1A reread: recovery once, no conditional/jwLogout',
-      E.n('jwRecoveryConditionalLogout') === 1 && E.n('jwConditionalLogout') === 0 && E.n('jwLogout') === 0 && !E.intent(), JSON.stringify(E.calls));
-  }
-  { // confirm reread turns 1A same identity/epoch: recovery, not conditional
-    const E = makeEnv({ states: [credsA(), credsA(), pendingA(), cleanNoCred()] }, { jw_logout_pending: { at: 1 } });
-    await E.tick(); await E.click('jw-recover-logout'); await E.click('jw-recover-confirm-logout');
-    ok('confirm->1A reread: recovery once, no conditional',
-      E.n('jwRecoveryConditionalLogout') === 1 && E.n('jwConditionalLogout') === 0 && !E.intent(), JSON.stringify(E.calls));
+  { // explicit click conditional native_pending -> recovery (covered C2); reread dismisses panel
+    const E = makeEnv({ states: [pendingA(), pendingA(), pendingA()] }, { jw_logout_pending: { at: 1 } });
+    await E.tick();
+    ok('reread setup: panel visible', E.panel());
+    await E.click('jw-recover-reread');
+    ok('reread: panel dismissed, hold+intent kept', !E.panel() && E.held() && !!E.intent());
   }
   { // double click during deferred recovery: one call
     const E = makeEnv({ states: [pendingA(), pendingA(), cleanNoCred()], recDeferred: true }, { jw_logout_pending: { at: 1 } });

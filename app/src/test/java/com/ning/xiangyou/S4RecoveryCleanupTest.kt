@@ -54,10 +54,13 @@ class S4RecoveryCleanupTest {
         assertEquals("state_unknown", decide(i = notFound, e = error, ei = null, en = true))
     }
 
-    @Test fun r4UnconfirmedRefuses() {
-        assertEquals("persistence_unconfirmed", decide(u = true))
-        // U 优先于身份已变：同进程一律拒绝，不清理
-        assertEquals("persistence_unconfirmed", decide(u = true, i = found("user-b")))
+    @Test fun r4UnconfirmedExplicitCleanupAllowed() {
+        // ning 2026-12-28：显式点击清理时 U 不再一律拒绝，
+        // 身份+代际号双匹配即可走新清理事务重新确定磁盘状态；
+        // 身份已变仍拒绝。启动自动恢复由 JS 门控，不在此判定。
+        assertNull(decide(u = true))
+        assertNull(decide(u = true, p = false, origin = JwPendingOrigin.NONE))
+        assertEquals("state_changed", decide(u = true, i = found("user-b")))
     }
 
     @Test fun r5NoLongerPending() {

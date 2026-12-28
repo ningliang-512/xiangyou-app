@@ -11,7 +11,7 @@
     --ink:#1F2A44; --muted:#55607A; --primary:#2F55A4; --tint:#E3ECFA;
     --card-1:#D9E6F9; --card-2:#E7E4F6; --card-3:#D8EDF2;
     --error-bg:#FFE6D8; --error:#A33D0C; --stale-bg:#FFF0C9; --stale:#7A5200;
-    --line:#D9E3F3; --ok:#2F55A4; --warn:#7A5200; --danger:#A33D0C;
+    --line:#D9E3F3; --switch-off:#D6DBE4; --ok:#2F55A4; --warn:#7A5200; --danger:#A33D0C;
     --seg-i:0; --seg-n:2; --page-from:12px; --tab-i:0;
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -24,6 +24,22 @@
   button:active { transform:scale(.98); }
   button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
   main { padding:10px 18px 124px; max-width:560px; margin:0 auto; }
+  html[data-theme="dark"] {
+    --bg:#101827; --bg-end:#0B1220; --surface:#1A2438; --ink:#E8EEF9; --muted:#9AA8C2;
+    --primary:#8FB0E8; --tint:#243354; --card-1:#243354; --card-2:#2C2A4A; --card-3:#1E3A42;
+    --error-bg:#4A2A1A; --error:#FFB38A; --stale-bg:#4A3D14; --stale:#FFD97A; --line:#2C3A57; --switch-off:#3A465E;
+    --ok:#8FB0E8; --warn:#FFD97A; --danger:#FFB38A;
+  }
+  .skel { border-radius:28px; padding:18px; margin:12px 0; background:var(--surface); }
+  .skel-line { height:14px; border-radius:7px; margin:10px 0;
+    background:linear-gradient(90deg,var(--tint) 25%,var(--line) 50%,var(--tint) 75%);
+    background-size:200% 100%; animation:skel-shimmer 1.2s infinite; }
+  @keyframes skel-shimmer { from{background-position:200% 0} to{background-position:-200% 0} }
+  #pull-indicator { position:fixed; top:8px; left:50%; transform:translate(-50%,-60px);
+    z-index:55; background:var(--surface); color:var(--primary); font-size:12px; font-weight:700;
+    padding:8px 16px; border-radius:999px; box-shadow:0 4px 14px rgba(47,85,164,.18);
+    transition:transform .2s; pointer-events:none; }
+  #pull-indicator.show { transform:translate(-50%,0); }
   .page { display:none; }
   .page.active { display:block; animation:page-in 180ms ease-out; }
   .page.active.subpage { animation:subpage-in 220ms ease-out; }
@@ -59,6 +75,10 @@
   .announce-x { position:absolute; top:10px; right:12px; width:36px; height:36px;
     border:0; border-radius:999px; background:var(--tint); color:var(--muted);
     font-size:20px; line-height:1; font-weight:700; }
+  .confirm-title { margin:0 0 8px; font-size:18px; font-weight:800; }
+  .confirm-body { margin:0 0 16px; color:var(--muted); font-size:13px; line-height:1.65; }
+  .confirm-actions { display:flex; gap:10px; }
+  .confirm-actions .btn { flex:1; }
   .capsule { flex:none; min-height:44px; padding:10px 18px; border:0; border-radius:999px;
     background:var(--surface); color:var(--primary); font-size:14px; font-weight:700;
     box-shadow:0 4px 14px rgba(47,85,164,.12); }
@@ -151,7 +171,16 @@
     border-radius:14px; background:#F4F8FE; outline:none;
   }
   input:focus, select:focus { border-color:var(--primary); background:var(--surface); }
-  input[type=checkbox] { width:24px; height:24px; flex:none; accent-color:var(--primary); }
+  /* 开关（ning 2026-12-28）：关=灰、开=蓝，单击切换；全部 checkbox 统一 */
+  input[type=checkbox] { appearance:none; -webkit-appearance:none; width:52px; height:32px;
+    flex:none; margin:0; border:0; border-radius:999px; background:var(--switch-off);
+    position:relative; cursor:pointer; transition:background-color .2s; }
+  input[type=checkbox]::after { content:''; position:absolute; top:3px; left:3px;
+    width:26px; height:26px; border-radius:50%; background:#FFFFFF;
+    box-shadow:0 2px 6px rgba(31,42,68,.25); transition:transform .2s; }
+  input[type=checkbox]:checked { background:var(--primary); }
+  input[type=checkbox]:checked::after { transform:translateX(20px); }
+  input[type=checkbox]:disabled { opacity:.5; cursor:default; }
   .check-row { display:flex; align-items:center; justify-content:space-between; gap:12px;
     min-height:44px; margin:8px 0; font-size:14px; color:var(--ink); }
   .error { display:none; margin:12px 0; padding:12px 14px; border-radius:14px;
@@ -369,6 +398,7 @@
 </style>
 </head>
 <body>
+<div id="pull-indicator">下拉刷新</div>
 <main>
   <!-- 仪表盘：星期/日期/周次 + 账号状态卡（不显示乐校通）+ 今天的课 -->
   <section class="page active" id="page-home">
@@ -636,6 +666,15 @@
         <span class="acct-mgmt-sub" id="set-perm-sub">通知 / 电池优化 / 自启动</span></span>
         <span class="acct-mgmt-chev">›</span></button>
     </div>
+    <h3 class="group">外观</h3>
+    <div class="card">
+      <div class="row"><span>深色模式<div class="hint">跟随系统或手动指定</div></span>
+        <select id="set-dark-mode">
+          <option value="system">跟随系统</option>
+          <option value="light">浅色</option>
+          <option value="dark">深色</option>
+        </select></div>
+    </div>
     <h3 class="group">关于</h3>
     <div class="card set-card">
       <button class="acct-mgmt-row" data-goto="announce">
@@ -739,6 +778,18 @@
   </div>
 </div>
 
+<!-- 清理确认 Modal：选「清理」才执行，「不清理」/点外面/返回键取消 -->
+<div class="announce-mask" id="confirm-mask" style="display:none">
+  <div class="announce-modal" role="dialog" aria-modal="true" aria-label="确认清理">
+    <h2 class="confirm-title" id="confirm-title"></h2>
+    <p class="confirm-body" id="confirm-body"></p>
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" id="confirm-cancel">不清理</button>
+      <button class="btn btn-danger" id="confirm-ok">清理</button>
+    </div>
+  </div>
+</div>
+
 <!-- 恢复面板固定在导航上方；按钮显隐逻辑不变 -->
 <div class="recovery" id="jw-recover-panel" style="display:none">
   <p class="meta" id="jw-recover-msg"></p>
@@ -814,9 +865,73 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     autoRefresh: true, lowThreshold: 10,
     notifyLow: true, notifyLogin: true, notifyAnomaly: true, dnd: true,
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
-    notifyCourse: true, courseLead: 15, notifyExamSoon: true
+    notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system'
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
+  // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
+  const DEFAULT_SECTION_TIMES = '08:30,09:25,10:25,11:20,14:00,14:55,15:50,16:45,18:30,19:25,20:20,21:15';
+  function prefillSectionTimes(s) {
+    if (s.sectionTimes || s.sectionTimesTouched) return false;
+    s.sectionTimes = DEFAULT_SECTION_TIMES;
+    return true;
+  }
+  if (prefillSectionTimes(settings)) saveSettings();
+
+  // ---------- UX：深色/下拉/滑切/骨架/小组件投影（纯函数，单测覆盖） ----------
+  function darkModeOn(mode, systemDark) {
+    return mode === 'dark' || (mode !== 'light' && !!systemDark);
+  }
+  function applyTheme() {
+    let sys = false;
+    try { sys = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) {}
+    if (document.documentElement && document.documentElement.dataset)
+      document.documentElement.dataset.theme = darkModeOn(settings.darkMode, sys) ? 'dark' : 'light';
+  }
+  function pullRefreshDecision(dy, scrollY, busy) {
+    return !busy && scrollY <= 0 && dy >= 70;
+  }
+  function swipeWeekDelta(dx, dy) {
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+    return dx < 0 ? 1 : -1; // 左滑下周，右滑上周
+  }
+  function skeletonHtml(rows) {
+    const n = Math.max(1, Math.min(6, rows || 3));
+    let out = '';
+    for (let i = 0; i < n; i++)
+      out += '<div class="skel" aria-hidden="true"><div class="skel-line" style="width:55%"></div>' +
+        '<div class="skel-line" style="width:85%"></div><div class="skel-line" style="width:40%"></div></div>';
+    return out;
+  }
+  function showSkeleton(elId, rows) {
+    const el = $(elId); if (el) el.innerHTML = skeletonHtml(rows);
+  }
+  function widgetProjection(courses, waterTotal, dateLabel) {
+    const list = Array.isArray(courses) ? courses : [];
+    const body = list.length
+      ? list.slice(0, 4).map(x => '第' + x.section + (x.endSection > x.section ? '-' + x.endSection : '') +
+          '节 ' + x.name + ((x.detail && x.detail[1]) ? ' · ' + x.detail[1] : '')).join('\n') +
+        (list.length > 4 ? '\n…共 ' + list.length + ' 门' : '')
+      : '今天没课';
+    const footer = (waterTotal === null || waterTotal === undefined || isNaN(waterTotal))
+      ? '水电未登录' : '水电余额 ¥' + Number(waterTotal).toFixed(2);
+    return { title: '今日课程' + (dateLabel ? ' · ' + dateLabel : ''), body, footer };
+  }
+  function pushWidgetData() {
+    try {
+      const kb = (typeof jwCache === 'function') ? jwCache('kb') : null;
+      if (!kb) return;
+      const today = (new Date().getDay() + 6) % 7 + 1;
+      const list = mergeSections(kb.data.courses
+        .filter(x => x.day === today && courseInWeek(x, currentWeek()))
+        .sort((a, b) => a.section - b.section));
+      const rawWater = store.get('cache_water', null);
+      const water = (!sdDisplayBlocked && cacheVisible(rawWater, sdSess.owner)) ? rawWater : null;
+      const now = new Date();
+      const proj = widgetProjection(list, water ? totalOf(water.rooms) : null,
+        (now.getMonth() + 1) + '月' + now.getDate() + '日');
+      Native.setWidgetData(JSON.stringify(proj));
+    } catch (e) {}
+  }
 
   // ---------- Native bridge ----------
   let seq = 0; const pending = {};
@@ -1162,6 +1277,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (mask && mask.style && mask.style.display && mask.style.display !== 'none') {
       return; // 公告 Modal（ning 2026-12-28）：只能点「知道了」关闭，点外面不关
     }
+    const confirmMask = $('confirm-mask');
+    if (confirmMask && confirmMask.style && confirmMask.style.display
+        && confirmMask.style.display !== 'none') {
+      // 清理确认 Modal：点外面=不清理；300ms 护栏防打开它的那次点击冒泡误关
+      if (!clickInside(t, '.announce-modal')
+          && Date.now() - (+(confirmMask.dataset && confirmMask.dataset.openedAt) || 0) > 300)
+        closeClearConfirm();
+      return;
+    }
     const panel = $('jw-recover-panel');
     if (panel && panel.style && panel.style.display && panel.style.display !== 'none'
         && !clickInside(t, '#jw-recover-panel')) {
@@ -1272,6 +1396,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (mask && mask.style && mask.style.display && mask.style.display !== 'none') {
         return true; // 公告 Modal：返回键不关，只能点「知道了」
       }
+      const confirmMask = $('confirm-mask');
+      if (confirmMask && confirmMask.style && confirmMask.style.display
+          && confirmMask.style.display !== 'none') {
+        closeClearConfirm(); // 返回键=不清理
+        return true;
+      }
       const panel = $('jw-recover-panel');
       if (panel && panel.style && panel.style.display && panel.style.display !== 'none')
         return true;
@@ -1314,18 +1444,22 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!window.__handleBack()) showPage('course');
   });
   // 课程详情二级页：完整字段 + 实际开课周 + 原始记录可追溯
-  function showCourseDetail(x) {
-    if (!x) return;
+  function courseDetailRows(x) {
     const names = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
-    const rows = [
-      ['校区', x.campus || '—'],
-      ['星期', names[x.day]],
+    const d = (x && x.detail) || [];
+    return [
+      ['校区', (x && x.campus) || '—'],
+      ['星期', names[x && x.day] || '—'],
       ['节次', '第' + x.section + (x.endSection > x.section ? '-' + x.endSection : '') + '节'],
-      ['教师/周次', x.detail[0] || '—'],
-      ['教室', x.detail[1] || '—'],
+      ['教师/周次', d[0] || '—'],
+      ['教室', d[1] || '—'],
       ['开课周', x.weeks ? x.weeks.map(w => '第' + w + '周').join('、') : '未识别（保留原始记录核对）'],
       ['原始位置', x.sourcePosition || '—']
     ];
+  }
+  function showCourseDetail(x) {
+    if (!x) return;
+    const rows = courseDetailRows(x);
     $('detail-body').innerHTML =
       `<div class="card"><div class="detail-name">${esc(x.name)}</div>` +
       rows.map(r => `<div class="kv"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('') +
@@ -1764,6 +1898,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (refreshing) return;
     if (silent && Date.now() - lastRefreshAt < 60000) return;
     refreshing = true; lastRefreshAt = Date.now();
+    if (!store.get('cache_water', null) && typeof showSkeleton === 'function') showSkeleton('rooms', 2);
     if (!silent) setBtnLoading('sd-refresh', true, '刷新余额中…');
     const cap = { owner: sdSess.owner, epoch: sdSess.epoch, seq: ++reqSeq.sd, blockEpoch: sdBlockEpoch, kind: 'refresh' };
     sdRefreshSeq = cap.seq;
@@ -1971,6 +2106,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const list = mergeSections(kb.data.courses
         .filter(x => x.day === today && courseInWeek(x, currentWeek()))
         .sort((a,b) => a.section - b.section));
+      window._homeMerged = list;
       const st = courseNowState(list);
       if (!list.length) {
         nowLine += ' · 今天没课';
@@ -1999,7 +2135,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         $('home-next-course').innerHTML = list.map((x, i) =>
           tlCourseHtml(x, i === st.current ? 'now'
             : (st.timed && st.next >= 0 && i < st.next) || (st.timed && st.next < 0 && st.current < 0) ? 'past' : '',
-            undefined, i)
+            i, i)
         ).join('');
       }
     } else {
@@ -2084,6 +2220,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
     // 乐校通只在查询/设置出现，仪表盘不显示其状态（雾蓝设计定稿）
     const lxtCache = lxtLoggedInKnown ? store.get('cache_lxt_balance', null) : null;
+    document.querySelectorAll('#home-next-course .course-card').forEach(card =>
+      card.addEventListener('click', () => showCourseDetail(window._homeMerged[+card.dataset.idx])));
+    if (typeof pushWidgetData === 'function') pushWidgetData();
     $('home-cards').innerHTML = waterLow
       ? waterHtml + examHtml
       : examHtml + waterHtml;
@@ -2300,7 +2439,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
-    { v:'未发布', d:'2026-12-28', items:['权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页','所有弹窗点空白处可收起，点内容不误关'] },
+    { v:'0.14.0', d:'2026-12-28', items:['节次时间预填默认作息，课程提醒开箱可用','公告拉取加备用源，主源不通自动切换','教务/水电会话后台检测，掉线提醒重登且不重复轰炸','权限名四字统一，弹窗点空白收起','公告 Modal 锁定后方滑动，只能点知道了关闭','清理凭证弹窗只在登录页显示','权限管理：通知/电池优化/自启动状态与一键跳转，开提醒自动弹授权','原生通知：课程/考试/调课/低余额提醒，阈值可自由填写','设置审计：清缓存清全部数据、后台通知受开关控制','公告：打开 App 弹窗，设置里也可查看','返回键逐级返回，不再直接回桌面','设置再分级：提醒/同步与缓存点开配置，改动有明确反馈','乐校通独立成页，查询页移到全部课表下面','新增本更新日志页','所有弹窗点空白处可收起，点内容不误关','设置开关改灰/蓝开关样式，单击切换','清理数据缓存/余额历史先弹确认，选清理才执行','下拉刷新、课表左右滑切周、骨架屏、课程卡点开详情','桌面小组件：今日课程+水电余额','深色模式跟随系统，设置里可切换','退出并清理旧凭证按钮修复，不再死循环'] },
     { v:'雾蓝 UI', d:'2026-12-28', items:['分级三底栏：仪表盘 / 查询 / 设置','仪表盘账号状态卡（不含乐校通）','查询页实时值列表'] },
     { v:'0.13.3', d:'2026-12-27', items:['前台刷新、水电错误分类','免打扰待通知补发','各数据源退出清理','校历分段校验、水电口径去重'] },
     { v:'风险7 收尾', d:'2026-12-27', items:['旧数据 epoch 迁移','账号清理未确认恢复面板','条件退出与凭证清理加固'] },
@@ -2329,6 +2468,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-notify-course').checked = settings.notifyCourse !== false;
     $('set-course-lead').value = String(settings.courseLead || 15);
     $('set-notify-exam-soon').checked = settings.notifyExamSoon !== false;
+    const dm = $('set-dark-mode'); if (dm) dm.value = settings.darkMode || 'system';
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
@@ -2350,6 +2490,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (cacheVisible(cache, sdSess.owner)) renderWater(cache.rooms, true);
     });
     on('set-auto-refresh', 'autoRefresh');
+    const dmEl = $('set-dark-mode');
+    if (dmEl) dmEl.addEventListener('change', e => {
+      settings.darkMode = e.target.value; saveSettings(); applyTheme();
+      showToast('✓ 深色模式：' + e.target.selectedOptions[0].textContent);
+    });
     on('set-notify-low', 'notifyLow');
     on('set-notify-login', 'notifyLogin');
     on('set-notify-anomaly', 'notifyAnomaly');
@@ -2359,6 +2504,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); if (settings.bgSync) ensureNotifyPermission(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
+      settings.sectionTimesTouched = true;
       saveSettings(); renderHome(); if (typeof pushReminders === 'function') pushReminders();
       showToast(settings.sectionTimes ? '✓ 节次开始时间已保存' : '✓ 节次开始时间已清空');
     });
@@ -2413,18 +2559,60 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       try { Native.notify(2999, '湘邮助手测试通知', '通知通道可用，课程/考试/调课/低余额提醒会这样弹出'); } catch(e) {}
       showToast('✓ 测试通知已发送');
     });
-    $('btn-clear-cache').addEventListener('click', () => {
-      ['cache_water','status_water','cache_jw_kb','cache_jw_exam','cache_jw_grades',
-       'cache_calendar','cache_academic','cache_conduct','cache_hygiene',
-       'cache_lxt_balance','cache_lxt_probe','status_jw']
-        .forEach(k => store.del(k));
-      renderHome(); pushReminders();
-      $('btn-clear-cache').textContent = '已清除'; showToast('✓ 数据缓存已清除');
-    });
-    $('btn-clear-history').addEventListener('click', () => {
-      store.del('history_water'); renderHistory();
-      $('btn-clear-history').textContent = '已清除'; showToast('✓ 余额历史已清除');
-    });
+    $('btn-clear-cache').addEventListener('click', () => openClearConfirm('cache'));
+    $('btn-clear-history').addEventListener('click', () => openClearConfirm('history'));
+    $('confirm-ok').addEventListener('click', confirmClear);
+    $('confirm-cancel').addEventListener('click', closeClearConfirm);
+  }
+
+  // ---------- 清理确认 Modal（ning 2026-12-28）：先确认，选清理才执行 ----------
+  let pendingClearAction = null;
+  function clearConfirmText(kind) {
+    return kind === 'history'
+      ? { title: '清除余额历史？',
+          body: '将删除本机保存的水电余额历史记录，删除后不可恢复。当前余额不受影响，下次刷新会重新记录。' }
+      : { title: '清除数据缓存？',
+          body: '将删除本机缓存的课表、考试、成绩、水电等数据，下次打开需重新同步。登录状态不受影响，不用重新登录。' };
+  }
+  function openClearConfirm(kind) {
+    pendingClearAction = kind;
+    const t = clearConfirmText(kind);
+    const title = $('confirm-title'), body = $('confirm-body'), mask = $('confirm-mask');
+    if (title) title.textContent = t.title;
+    if (body) body.textContent = t.body;
+    if (mask) {
+      mask.style.display = 'flex';
+      if (mask.dataset) mask.dataset.openedAt = String(Date.now());
+    }
+    if (document.body && document.body.classList) document.body.classList.add('announce-locked');
+  }
+  function closeClearConfirm() {
+    pendingClearAction = null;
+    const mask = $('confirm-mask');
+    if (mask) mask.style.display = 'none';
+    const announce = $('announce-mask');
+    const announceOpen = announce && announce.style && announce.style.display
+      && announce.style.display !== 'none';
+    if (!announceOpen && document.body && document.body.classList)
+      document.body.classList.remove('announce-locked');
+  }
+  function doClearCache() {
+    ['cache_water','status_water','cache_jw_kb','cache_jw_exam','cache_jw_grades',
+     'cache_calendar','cache_academic','cache_conduct','cache_hygiene',
+     'cache_lxt_balance','cache_lxt_probe','status_jw']
+      .forEach(k => store.del(k));
+    renderHome(); pushReminders();
+    $('btn-clear-cache').textContent = '已清除'; showToast('✓ 数据缓存已清除');
+  }
+  function doClearHistory() {
+    store.del('history_water'); renderHistory();
+    $('btn-clear-history').textContent = '已清除'; showToast('✓ 余额历史已清除');
+  }
+  function confirmClear() {
+    const kind = pendingClearAction;
+    closeClearConfirm();
+    if (kind === 'cache') doClearCache();
+    else if (kind === 'history') doClearHistory();
   }
 
   // ---------- 教务（超星新系统）：课表 / 考试 / 成绩 ----------
@@ -3337,7 +3525,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const ownerAtStart = jwOwner;  // N3：捕获发起账号，返回时归属已变则整批丢弃
     const stale = k => jwRequestStale(mySeq[k], jwSeqByKind[k], ownerAtStart, jwOwner);
     const errors = []; const kindErrors = {}; kinds.forEach(k => { kindErrors[k] = []; });
-    kinds.forEach(k => { jwSyncing[k] = mySeq[k]; });  // 标记带序号，旧请求不误清新请求的同步标记
+    kinds.forEach(k => { jwSyncing[k] = mySeq[k]; });
+    if (!silent && !jwCache(jwTab) && typeof showSkeleton === 'function') showSkeleton('jw-body', 3);  // 标记带序号，旧请求不误清新请求的同步标记
     if (!silent) {
       renderSyncPanel();
       kinds.forEach(k => setBtnLoading('jw-sync-' + k, true, '同步中…'));
@@ -3597,7 +3786,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     jwPanelWanted = true;
     // 只在登录页（课表页）显示；启动分类在仪表盘触发时不弹出，
     // 进课表页由 syncJwPanelVisibility 再现（ning 2026-12-28）
-    panel.style.display = (typeof currentPage !== 'undefined' && currentPage === 'course') ? 'block' : 'none';
+    panel.style.display = (typeof currentPage === 'undefined' || currentPage === 'course') ? 'block' : 'none';
   }
   // 风险7 S7（rev8 5.8）：U=true 持久化未确认面板。说明未删凭证/登录
   // 不可用，只提供重新读取与经确认的重新启动；不调用任何清理、不降级
@@ -3751,7 +3940,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } catch (e) { code = (e && e.message) || 'failed'; }
     await handleJwCleanupResult(code);
   }
-  async function recoverJwLogout() {
+  async function recoverJwLogout(explicit) {
+    // explicit=true：用户亲手点「退出并清理旧凭证」，即明确选择退出，
+    // 分支3/4 直接条件清理当前账号，不再只弹面板让用户找第二个按钮
+    // （ning 2026-12-28：按钮没用）。启动自动恢复 explicit=false，
+    // 未确认(U)时不自动删凭证，只展示面板等用户点。
     // 独立恢复入口：不受 jwRefreshBlocked 阻挡；一次点击最多一次清理调用。
     if (jwRecoverCleaning) return;
     jwRecoverCleaning = true;
@@ -3769,7 +3962,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       rememberJwNativeState(st);
       const intent = store.get('jw_logout_pending', null);
       const cls = classifyJwRecovery(intent, st);
-      if (cls.branch === '1A') { await runJwRecoveryCleanup(cls); return; }
+      if (cls.branch === '1A') {
+        if (cls.unconfirmed && !explicit) { presentJwRecovery(cls, st, ''); return; }
+        await runJwRecoveryCleanup(cls); return;
+      }
+      if (explicit && (cls.branch === '3' || cls.branch === '4')) {
+        await runJwConditionalCleanup(cls); return;
+      }
       if (cls.branch === '2') {
         // A4：复读确认后只删除 JS 意图；复读转 1A 按 A11 以复读快照继续恢复条件清理。
         let st2 = null;
@@ -3844,6 +4043,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         return;
       }
       presentJwRecovery(classifyJwRecovery(store.get('jw_logout_pending', null), st), st, '已重新读取');
+      // ning 2026-12-28：点重新读取后弹窗消失。只收视觉，门控/意图/
+      // 已绑定选择保留；未解决时登录页「退出并清理旧凭证」入口仍在。
+      hideJwRecoverPanel();
     } finally { settleJwRecoverUi(); }
   }
   async function restartJwRecovery() {
@@ -3869,7 +4071,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       showJwUnconfirmedPanel('重新启动失败（' + ((e && e.message) || '未知错误') + '）');
     } finally { jwRecoverCleaning = false; }
   }
-  $('jw-recover-logout').addEventListener('click', () => recoverJwLogout());
+  $('jw-recover-logout').addEventListener('click', () => recoverJwLogout(true));
   $('jw-recover-retain').addEventListener('click', () => retainJwRecovery());
   $('jw-recover-confirm-logout').addEventListener('click', () => confirmJwRecoveryLogout());
   $('jw-recover-reread').addEventListener('click', () => rereadJwRecovery());
@@ -4103,6 +4305,50 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     });
     if (!ywtbLogoutState.pending) $('conduct-result').style.display = 'none';
   });
+
+  // ---------- 手势：下拉刷新 + 课表左右滑切周 ----------
+  (function bindGestures() {
+    let startX = 0, startY = 0, pulling = false;
+    document.addEventListener('touchstart', e => {
+      const t = e.touches && e.touches[0]; if (!t) return;
+      startX = t.clientX; startY = t.clientY; pulling = window.scrollY <= 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      const t = e.touches && e.touches[0]; if (!t || !pulling) return;
+      const dy = t.clientY - startY;
+      const ind = $('pull-indicator');
+      if (ind && dy > 24 && window.scrollY <= 0) {
+        ind.textContent = dy >= 70 ? '松开刷新' : '下拉刷新';
+        ind.classList.add('show');
+      }
+    }, { passive: true });
+    document.addEventListener('touchend', e => {
+      const t = e.changedTouches && e.changedTouches[0];
+      const ind = $('pull-indicator'); if (ind) ind.classList.remove('show');
+      if (!t) return;
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      // 课表页左右滑切周（只在课表分区）
+      if (currentPage === 'course' && jwTab === 'kb') {
+        const delta = swipeWeekDelta(dx, dy);
+        if (delta && kbWeek !== null) {
+          kbWeek = Math.max(1, Math.min(totalWeeks(), kbWeek + delta));
+          renderKb(); return;
+        }
+      }
+      if (!pullRefreshDecision(dy, window.scrollY, false)) return;
+      if (ind) { ind.textContent = '刷新中…'; ind.classList.add('show');
+        setTimeout(() => ind.classList.remove('show'), 1200); }
+      if (currentPage === 'water') refreshWater(false);
+      else if (currentPage === 'course') refreshJw(false);
+      else if (currentPage === 'conduct' && typeof refreshConduct === 'function') refreshConduct();
+      else { refreshJw(true, ['kb']); refreshWater(true); renderHome(); }
+    }, { passive: true });
+  })();
+  applyTheme();
+  try {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+  } catch (e) {}
 
   // ---------- 启动 ----------
   async function bootApp() {

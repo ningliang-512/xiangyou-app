@@ -54,8 +54,11 @@ fun jwConditionalLogoutDecision(
  * 本函数覆盖 R2–R12 与 R15：
  * - R2 M=true → state_unknown（优先于 R4，计划 P-13/N52）
  * - R3 I 或 E 读取异常 → state_unknown（E 缺失不属此行，见 R8/R11）
- * - R4 U=true → persistence_unconfirmed（同一进程一律拒绝）
- * - R5 P=false（且 U=false）→ no_longer_pending，交 JS 重新分类
+ * - R4 U=true 不再一律拒绝（ning 2026-12-28：退出清理按钮没用）：
+ *   用户显式点击清理时，身份+代际号双匹配即可走新清理事务，
+ *   commitClear 单 commit 删凭证+pending，成功后删独立未确认记录，
+ *   磁盘状态由此重新确定；启动自动恢复由 JS 侧门控不自动删。
+ * - R5 P=false 且 U=false → no_longer_pending，交 JS 重新分类
  * - R6 EN 且复核时有凭证 → state_changed
  * - R6a 非 EN 且复核时无凭证 → state_changed
  * - R7 非 EN 且 I≠EI → state_changed
@@ -86,8 +89,7 @@ fun jwRecoveryCleanupDecision(
     if (identity.status == CryptoStore.ReadStatus.ERROR ||
         epoch.status == CryptoStore.ReadStatus.ERROR
     ) return "state_unknown" // R3
-    if (persistenceUnconfirmed) return "persistence_unconfirmed" // R4
-    if (!pendingPresent) return "no_longer_pending" // R5
+    if (!pendingPresent && !persistenceUnconfirmed) return "no_longer_pending" // R5
     val hasCredentials = identity.status == CryptoStore.ReadStatus.FOUND
     if (expectedNoCredentials && hasCredentials) return "state_changed" // R6
     if (!expectedNoCredentials && !hasCredentials) return "state_changed" // R6a
@@ -98,7 +100,8 @@ fun jwRecoveryCleanupDecision(
         if (epoch.status != CryptoStore.ReadStatus.FOUND) return "state_unknown" // R8（E 缺失）
         if (epoch.value != expectedEpoch) return "state_changed" // R8
     }
-    if (origin == JwPendingOrigin.NONE || originTxMismatch) {
+    // 来源 NONE 只与 P=true 矛盾；U-only（P=false）无 pending 来源属正常。
+    if ((pendingPresent && origin == JwPendingOrigin.NONE) || originTxMismatch) {
         return "state_unknown" // R9
     }
     if (!expectedNoCredentials) return null // R10 匹配

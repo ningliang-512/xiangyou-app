@@ -85,7 +85,7 @@ const annKt = fs.readFileSync(path.join(root,
   'app/src/main/java/com/ning/xiangyou/AnnouncementClient.kt'), 'utf8');
 eq('公告URL写死', annKt.includes(
   'https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/announcement.json'), true);
-eq('公告仅HTTPS白名单域名', annKt.includes('url.host == ALLOWED_HOST'), true);
+eq('公告仅HTTPS白名单域名', annKt.includes('u.host in ALLOWED_HOSTS'), true);
 const bridgeKt = fs.readFileSync(path.join(root,
   'app/src/main/java/com/ning/xiangyou/Bridge.kt'), 'utf8');
 eq('桥方法无URL参数', /fun fetchAnnouncement\(cbId: String\)/.test(bridgeKt), true);

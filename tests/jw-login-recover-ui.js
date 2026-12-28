@@ -251,8 +251,8 @@ const pointsAtButton = t => t.includes('退出并清理旧凭证') && !t.include
 
   {
     const E = makeEnv({ boot: unconfirmedState, stateQueue: [unconfirmedState, cleanState], logout: 'ok' }); await E.tick();
-    ok('r4 persistenceUnconfirmed true: auto recovery conditional attempted, no jwLogout',
-      E.calls.filter(c => c.startsWith('jwRecoveryConditionalLogout')).length === 1 && E.logoutCalls() === 0,
+    ok('r4 persistenceUnconfirmed true: no auto cleanup (explicit click only), no jwLogout',
+      E.calls.filter(c => c.startsWith('jwRecoveryConditionalLogout')).length === 0 && E.logoutCalls() === 0,
       'calls=' + E.calls.join(','));
   }
 

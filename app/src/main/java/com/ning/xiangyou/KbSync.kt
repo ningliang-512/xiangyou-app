@@ -157,6 +157,7 @@ object KbSync {
         if (res.optInt("code") != 200) return
         val html = res.optString("html")
         if (html.isBlank()) return
+        clearSessionNotify("jw", store)
         val fp = fingerprint(html)
         val cj = client.cookieJson()
         // 网络返回后重新校验，独立入队写回（cookies + 指纹多记录读改写串行）
@@ -181,10 +182,76 @@ object KbSync {
         }
     }
 
+    /** 掉线通知防重复：同一数据源 12 小时内只弹一次，恢复成功清标记。 */
+    private const val SESSION_NOTIFY_COOLDOWN_MS = 12L * 60 * 60 * 1000
+
+    private fun notifySessionExpired(context: Context, source: String, id: Int, title: String, body: String) {
+        val store = CryptoStore(context)
+        if (!settingOn(store, "notifyLogin")) return
+        val key = "session_notify_at_" + source
+        val last = store.get(key)?.toLongOrNull() ?: 0L
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - last < SESSION_NOTIFY_COOLDOWN_MS) return
+        store.put(key, nowMs.toString())
+        notify(context, id, title, body)
+    }
+
+    private fun clearSessionNotify(source: String, store: CryptoStore) {
+        store.clear("session_notify_at_" + source)
+    }
+
+    /**
+     * 水电后台会话检测（与教务同一周期）：已保存会话先试取数，
+     * 失效则用加密保存的账号自动重登一次（仅记住密码时才有保存值，
+     * 不存明文、不新存凭证）；仍失败且属登录类错误才通知重登，
+     * 网络类错误静默等下个周期。快照客户端隔离，发布走 gen+owner 校验。
+     */
+    fun runSdOnce(context: Context) {
+        val store = CryptoStore(context)
+        if (store.get(KEY_ENABLED) == "0") return
+        if (store.hasPending() || CryptoStore.persistenceUnconfirmed) return
+        val user = store.get("shuidian_user")
+        val pass = store.get("shuidian_pass")
+        if (user.isNullOrBlank() || pass.isNullOrBlank()) return
+        CryptoStore.sdInitFromDisk(user)
+        val st0 = CryptoStore.sdState()
+        if (st0.owner != user) return
+        val snap = ShuidianClient()
+        snap.restore(store.get("shuidian_openid"), user, store.get("shuidian_cookies"))
+        try {
+            snap.fetchRooms()
+            val oid = snap.openId; val cj = snap.cookieJson()
+            CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
+                store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+            }
+            clearSessionNotify("sd", store)
+            return
+        } catch (_: Exception) {
+            // 会话可能已失效，落到自动重登
+        }
+        try {
+            val fresh = ShuidianClient()
+            fresh.login(user, pass)
+            fresh.fetchRooms()
+            val oid = fresh.openId; val cj = fresh.cookieJson()
+            val published = CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
+                store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+            }
+            if (published) clearSessionNotify("sd", store)
+        } catch (e: Exception) {
+            val m = e.message.orEmpty()
+            if (Regex("登录|会话|账号|密码|openid|未绑定").containsMatchIn(m)) {
+                notifySessionExpired(context, "sd", 2002, "智慧水电登录失效",
+                    "自动重登失败，打开 App 重新登录后恢复")
+            }
+        }
+    }
+
     private fun notifyIfCurrent(context: Context, st0: AuthState, id: Int, title: String, body: String) {
-        if (!settingOn(CryptoStore(context), "notifyLogin")) return
         val now = CryptoStore.jwState()
-        if (now.gen == st0.gen && now.owner == st0.owner) notify(context, id, title, body)
+        if (now.gen == st0.gen && now.owner == st0.owner) {
+            notifySessionExpired(context, "jw", id, title, body)
+        }
     }
 }
 
@@ -193,7 +260,8 @@ class KbSyncReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                KbSync.runOnce(context.applicationContext)
+                try { KbSync.runOnce(context.applicationContext) } catch (_: Exception) {}
+                KbSync.runSdOnce(context.applicationContext)
             } catch (e: Exception) {
                 // 网络失败等静默等下个周期，不打扰
             } finally {

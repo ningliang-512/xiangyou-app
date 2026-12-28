@@ -45,6 +45,7 @@ class TodayWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_title, pi)
             views.setOnClickPendingIntent(R.id.widget_body, pi)
+            views.setOnClickPendingIntent(R.id.widget_footer, pi)
             manager.updateAppWidget(id, views)
         }
     }

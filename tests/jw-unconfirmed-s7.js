@@ -26,7 +26,7 @@ const uSnap = () => snap({ pending: true, unconfirmed: true });
 const pendingA = () => snap({ pending: true });
 const credsA = () => snap({});
 function makeEnv(opt, seed) {
-  opt = Object.assign({ states: [uSnap()], rec: ['persistence_unconfirmed'], restart: 'ok' }, opt || {});
+  opt = Object.assign({ states: [uSnap()], rec: ['cleared'], restart: 'ok' }, opt || {});
   const secure = new Map(Object.entries(seed || {}).map(([k, v]) => [k, JSON.stringify(v)]));
   const els = {}, listeners = {}, calls = [];
   const mk = id => ({ id, style: {}, dataset: {}, value: '', checked: true, textContent: '', innerHTML: '', disabled: false,
@@ -44,7 +44,7 @@ function makeEnv(opt, seed) {
       const st = opt.states.length > 1 ? opt.states.shift() : opt.states[0];
       return reply(id, st); },
     jwConditionalLogout: id => { calls.push(['jwConditionalLogout']);
-      return reply(id, { ok: false, result: 'native_pending', error: 'native_pending' }); },
+      return reply(id, { ok: true, result: 'cleared' }); },
     jwRecoveryConditionalLogout: (id, i, e, en) => { calls.push(['jwRecoveryConditionalLogout', i, e, en]);
       const code = opt.rec.length > 1 ? opt.rec.shift() : opt.rec[0];
       return reply(id, code === 'cleared' ? { ok: true, result: 'cleared' }
@@ -72,7 +72,7 @@ function makeEnv(opt, seed) {
   const click = async id => { const p = Promise.all((listeners[id + ':click'] || []).map(f => f({ target: $(id) }))); await tick(); await p; await tick(); };
   return { $, opt, calls, tick, click,
     n: name => calls.filter(c => c[0] === name).length,
-    panel: () => $('jw-recover-panel').style.display === 'block',
+    panel: () => { if (ctx.syncJwPanelVisibility) ctx.syncJwPanelVisibility('course'); return $('jw-recover-panel').style.display === 'block'; },
     msg: () => String($('jw-recover-msg').textContent || ''),
     held: () => $('jw-login-btn').disabled === true,
     intent: () => secure.has('jw_logout_pending') ? JSON.parse(secure.get('jw_logout_pending')) : null,
@@ -88,8 +88,8 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
   { // U-1 startup auto R4 -> U panel; two-step confirmed restart; no downgrade
     const E = makeEnv({}, { jw_logout_pending: { at: 1, owner: '2026001' } });
     await E.tick();
-    ok('U-1 startup: recovery conditional once, R4 panel restart visible',
-      E.n('jwRecoveryConditionalLogout') === 1 && E.panel() && E.restartVisible(), E.msg());
+    ok('U-1 startup: no auto cleanup on unconfirmed, U panel restart visible',
+      E.n('jwRecoveryConditionalLogout') === 0 && E.panel() && E.restartVisible(), E.msg());
     ok('U-1 panel: explains no deletion + login unavailable, retain/logout hidden',
       E.msg().includes('没有删除凭证') && E.msg().includes('登录暂时不可用')
       && E.$('jw-recover-retain').style.display === 'none'
@@ -105,42 +105,39 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
     await E.click('jw-recover-restart');
     ok('restart step2: jwRestartApp once, still no cleanup/logout',
       E.n('jwRestartApp') === 1 && E.n('jwLogout') === 0
-      && E.n('jwRecoveryConditionalLogout') === 1 && E.msg().includes('请重新打开'));
+      && E.n('jwRecoveryConditionalLogout') === 0 && E.msg().includes('请重新打开'));
   }
-  { // U-2/U-3 manual recover click R4 again; reread U still true keeps panel, reread no cleanup
-    const E = makeEnv({}, { jw_logout_pending: { at: 1 } });
+  { // U-2 explicit click cleans unconfirmed; U-3 reread dismisses panel
+    const E = makeEnv({ states: [uSnap(), uSnap(), uSnap(), uSnap(), snap({ identity: null, epoch: 'epoch-2' })] },
+      { jw_logout_pending: { at: 1 } });
     await E.tick();
-    await E.click('jw-recover-logout');
-    ok('U-2 manual click: R4 again, panel+restart kept',
-      E.n('jwRecoveryConditionalLogout') === 2 && E.panel() && E.restartVisible() && E.held());
-    const before = E.n('jwRecoveryConditionalLogout');
+    ok('U-2 startup: no auto cleanup', E.n('jwRecoveryConditionalLogout') === 0 && E.panel());
     await E.click('jw-recover-reread');
-    ok('U-3 reread U=true: panel kept, no cleanup/restart call',
-      E.panel() && E.restartVisible() && E.n('jwRecoveryConditionalLogout') === before
-      && E.n('jwRestartApp') === 0 && E.held() && !!E.intent());
+    ok('U-3 reread: panel dismissed, hold+intent kept, no cleanup',
+      !E.panel() && E.n('jwRecoveryConditionalLogout') === 0 && E.held() && !!E.intent());
+    await E.click('jw-recover-logout');
+    ok('U-2 explicit click: recovery cleanup once, intent gone, hold released',
+      E.n('jwRecoveryConditionalLogout') === 1 && !E.intent() && !E.held());
   }
   { // U-4 reread U=false P=true -> 1A normal panel, no auto cleanup; user click then cleans
     const E = makeEnv({ states: [uSnap(), uSnap(), pendingA(), pendingA(),
       snap({ identity: null, epoch: 'epoch-2' })],
-      rec: ['persistence_unconfirmed', 'cleared'] }, { jw_logout_pending: { at: 1 } });
+      rec: ['cleared'] }, { jw_logout_pending: { at: 1 } });
     await E.tick();
     ok('U-4 setup: U panel', E.restartVisible());
     await E.click('jw-recover-reread');
-    ok('U-4 reread U=false P=true: 1A panel, restart hidden, no auto cleanup',
-      E.panel() && !E.restartVisible() && E.n('jwRecoveryConditionalLogout') === 1 && E.held(), E.msg());
+    ok('U-4 reread: panel dismissed, no auto cleanup',
+      !E.panel() && E.n('jwRecoveryConditionalLogout') === 0 && E.held(), E.msg());
     await E.click('jw-recover-logout');
     ok('U-4 user click after reread: cleanup cleared, intent gone, hold released',
-      E.n('jwRecoveryConditionalLogout') === 2 && !E.intent() && !E.held());
+      E.n('jwRecoveryConditionalLogout') === 1 && !E.intent() && !E.held());
   }
   { // U-4b reread U=false P=false -> branch4, restart hidden, no cleanup
     const E = makeEnv({ states: [uSnap(), uSnap(), credsA()] }, { jw_logout_pending: { at: 1 } });
     await E.tick();
     await E.click('jw-recover-reread');
-    ok('U-4b reread clean creds: branch4 retain/logout, restart hidden, no cleanup',
-      E.panel() && !E.restartVisible()
-      && E.$('jw-recover-retain').style.display !== 'none'
-      && E.$('jw-recover-confirm-logout').style.display !== 'none'
-      && E.n('jwRecoveryConditionalLogout') === 1 && E.n('jwLogout') === 0);
+    ok('U-4b reread clean creds: panel dismissed, no cleanup',
+      !E.panel() && E.n('jwRecoveryConditionalLogout') === 0 && E.n('jwLogout') === 0);
   }
   { // U-6 restart native failure -> panel stays, full-close guidance, re-arm needed
     const E = makeEnv({ restart: 'persistence_not_unconfirmed' }, { jw_logout_pending: { at: 1 } });
@@ -166,10 +163,10 @@ process.on('exit', () => { if (!done) { console.log('FAIL test run did not finis
       && E.n('jwLogout') === 0 && !!E.intent(), E.msg());
   }
   { // non-U branch4: restart never visible
-    const E = makeEnv({ states: [credsA()] }, { jw_logout_pending: { at: 1 } });
+    const E = makeEnv({ states: [credsA(), credsA(), snap({ identity: null, epoch: 'epoch-2' })] }, { jw_logout_pending: { at: 1 } });
     await E.tick();
     await E.click('jw-recover-logout');
-    ok('non-U branch4: restart hidden', E.panel() && !E.restartVisible());
+    ok('non-U branch4 explicit: cleaned, hold released', !E.intent() && !E.held());
   }
   { // armed restart cancelled by reread (U still true): next restart click re-arms only
     const E = makeEnv({}, { jw_logout_pending: { at: 1 } });

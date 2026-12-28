@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF"
+    android:background="#E8F0FB"
     android:orientation="vertical"
     android:padding="14dp">
     <TextView
@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="湘邮助手"
-        android:textColor="#111111"
+        android:textColor="#1F2A44"
         android:textSize="15sp"
         android:textStyle="bold" />
     <TextView
@@ -19,8 +19,8 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:lineSpacingMultiplier="1.35"
-        android:text="打开 App 同步课表后显示今日课程"
-        android:textColor="#333333"
+        android:text="打开 App 同步课表后显示今日课程与水电余额"
+        android:textColor="#55607A"
         android:textSize="13sp" />
     <TextView
         android:id="@+id/widget_footer"

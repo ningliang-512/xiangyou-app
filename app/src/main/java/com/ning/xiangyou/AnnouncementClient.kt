@@ -10,15 +10,36 @@ import java.net.URL
  * 请求不带账号、设备标识或任何用户数据；失败由 JS 静默忽略，不弹框。
  */
 object AnnouncementClient {
+    /** 主源 + 公开 CDN 镜像备用源，顺序尝试；全部写死原生层，JS 传不了 URL。 */
+    val SOURCES = listOf(
+        "https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/announcement.json",
+        "https://cdn.jsdelivr.net/gh/ningliang-512/xiangyou-app@main/announcement.json",
+        "https://cdn.statically.io/gh/ningliang-512/xiangyou-app/main/announcement.json"
+    )
     const val URL_TEXT =
         "https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/announcement.json"
-    private const val ALLOWED_HOST = "raw.githubusercontent.com"
+    private val ALLOWED_HOSTS = setOf(
+        "raw.githubusercontent.com", "cdn.jsdelivr.net", "cdn.statically.io"
+    )
     private const val MAX_BYTES = 64 * 1024
 
-    /** 返回公告 JSON 原文；非 200 / 超限 / 网络错误抛异常，调用方静默处理。 */
+    fun isAllowed(urlText: String): Boolean = try {
+        val u = URL(urlText)
+        u.protocol == "https" && u.host in ALLOWED_HOSTS && urlText in SOURCES
+    } catch (_: Exception) { false }
+
+    /** 返回公告 JSON 原文；主源失败切备用源，全失败抛最后一个异常，调用方静默处理。 */
     fun fetch(): String {
-        val url = URL(URL_TEXT)
-        require(url.protocol == "https" && url.host == ALLOWED_HOST) { "announcement url not allowed" }
+        var last: Exception? = null
+        for (src in SOURCES) {
+            try { return fetchOne(src) } catch (e: Exception) { last = e }
+        }
+        throw last ?: SourceException("announcement fetch failed")
+    }
+
+    private fun fetchOne(urlText: String): String {
+        val url = URL(urlText)
+        require(isAllowed(urlText)) { "announcement url not allowed" }
         val conn = url.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
