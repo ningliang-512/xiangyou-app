@@ -9,7 +9,7 @@ let pass = 0, fail = 0;
 const eq = (n, a, b) => { if (a === b) pass++; else { fail++; console.log('FAIL', n, a, b); } };
 
 // 入口：查询页 3 + 设置账号行 3
-eq('origin按钮6个', (html.match(/data-origin="(jw|sd|ywtb)"/g) || []).length, 6);
+eq('origin按钮7个', (html.match(/data-origin="(jw|sd|ywtb)"/g) || []).length, 7);
 eq('内页原系统按钮', (html.match(/class="origin-btn"/g) || []).length, 3);
 eq('查询页无原系统按钮', html.slice(html.indexOf('id="page-campus"'), html.indexOf('id="page-course"')).includes('data-origin'), false);
 eq('设置原系统按钮', (html.match(/class="acct-origin-btn"/g) || []).length, 3);
@@ -35,7 +35,7 @@ eq('网页登录中拦截', bridge.includes('jwWebLogin().isOpen'), true);
 eq('返回键先浮层', main.indexOf('originBrowser.handleBack()') < main.indexOf('jwWebLogin.isOpen'), true);
 eq('关文件访问', origin.includes('allowFileAccess = false'), true);
 
-eq('版本0.18.1', gradle.includes('"0.19.1"') && gradle.includes('versionCode = 62'), true);
+eq('版本0.18.1', gradle.includes('"0.20.0"') && gradle.includes('versionCode = 63'), true);
 eq('更新日志0.16.1', html.includes("v:'0.16.1'"), true);
 console.log(`origin-jump: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

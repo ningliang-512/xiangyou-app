@@ -577,6 +577,8 @@
         <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
         <div class="actions"><button class="btn btn-secondary ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
         <p class="hint">多次失败需要滑块验证时，用网页登录完成验证后继续。</p>
+        <div class="actions"><button class="btn btn-secondary ghost" id="jw-forgot-btn" data-origin="jw">忘记密码（去教务原系统找回）</button></div>
+        <p class="hint">点开教务原系统登录页，在页面里自助找回；改完密码回这里重新登录。</p>
         <div class="actions" id="jw-recover-wrap" style="display:none">
           <button class="btn btn-danger" id="jw-recover-logout">退出并清理旧凭证</button>
         </div>
@@ -623,6 +625,10 @@
         <div class="row"><span>记住登录（下次免输）</span>
           <input type="checkbox" id="sd-remember" checked></div>
         <div class="error" id="sd-error"></div>
+        <div id="sd-blocked-banner" style="display:none">
+          <p class="hint" id="sd-blocked-text"></p>
+          <button class="btn btn-secondary" id="sd-recover-btn" style="display:none">用已存账号恢复登录</button>
+        </div>
         <button class="btn btn-primary primary" id="sd-login-btn">登录并查余额</button>
         <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
       </div>
@@ -823,6 +829,11 @@
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">版本更新日志</span>
         <span class="acct-mgmt-sub">每个版本修改与新增的内容</span></span>
         <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" id="btn-diag" aria-expanded="false">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">诊断信息</span>
+        <span class="acct-mgmt-sub">登录状态存储检查，不显示账号密码</span></span>
+        <span class="acct-mgmt-chev" id="diag-chev">›</span></button>
+      <pre id="diag-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;padding:12px 0;margin:0"></pre>
       <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
     </div>
   </section>
@@ -1550,7 +1561,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       if (ywtbDisplayBlocked && yAct !== 'hide' && yAct !== 'pending') hideYwtbDisplay();
     }
     if (!stale.sd) {
-      if (st.sdAuthPending) {
+      // 账号回填（sync 路径此前不回填，阻断时表单全空）+ 阻断原因横幅
+      if (st.shuidianUser && !$('sd-user').value) $('sd-user').value = st.shuidianUser;
+      if (typeof sdBlockedUi === 'function') sdBlockedUi(st);
+      if (st.sdAuthPending && !sdNativeAuthConfirmed(st)) {
         sdNotePending(true);
         // 无当前登录时 pending 必须 fail-closed 并清会话。
         // 当前登录在途时，JS 看不到 pending txId，不能证明它是否由本次操作产生；
@@ -1615,7 +1629,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           renderHome();
         }
       }
-      if (!sdLogoutState.pending && !sdDisplayBlocked && !st.sdAuthPending && st.shuidianLoggedIn && sdNativeAuthConfirmed(st)) {
+      if (!sdLogoutState.pending && !sdDisplayBlocked && st.shuidianLoggedIn && sdNativeAuthConfirmed(st)) {
         const c = store.get('cache_water', null);
         if (cacheVisible(c, sdSess.owner)) renderWater(c.rooms, true);
       } else if (!sdLogoutState.pending) {
@@ -2063,7 +2077,40 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     else if (id === 'btn-feedback-copy') copyFeedbackEmail();
     else if (id === 'btn-feedback-qq') copyAuthorQQ();
     else if (id === 'update-later' && !updateBusy) closeUpdateModal();
+    else if (id === 'btn-diag' || (e.target.closest && e.target.closest('#btn-diag'))) showDiagInfo();
   });
+  // 诊断读出：默认折叠，点标题行展开/收起；纯文本渲染，不含任何凭证值
+  async function showDiagInfo() {
+    const pre = $('diag-text');
+    if (!pre) return;
+    const btn = $('btn-diag'), chev = $('diag-chev');
+    if (pre.style.display !== 'none' && pre.textContent) {
+      pre.style.display = 'none';
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (chev) chev.textContent = '›';
+      return;
+    }
+    pre.style.display = 'block';
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    if (chev) chev.textContent = '⌄';
+    pre.textContent = '读取中…';
+    try {
+      const res = await callNative('diagInfo');
+      let text = (res && res.text) || '无诊断数据';
+      const b = globalThis.__diagBoot;
+      text += '\nJS启动记录：' + (b
+        ? 'getState成功=' + b.getStateOk + ' 启动判stale=' + b.sdBootStale +
+          ' 启动已应用=' + b.sdStartupApplied + ' 有账号=' + b.sdHasUser +
+          ' sdLocal=' + b.sdLocal + ' sdSessionReady=' + b.sdSessionReady +
+          ' sdAuthPending=' + b.sdAuthPending +
+          ' sdPersistenceUnconfirmed=' + b.sdPersistenceUnconfirmed +
+          ' sdBlockedReason=' + b.sdBlockedReason
+        : '无（bootApp 未完成）');
+      pre.textContent = text;
+    } catch (err) {
+      pre.textContent = '诊断读取失败：' + ((err && err.message) || err || '未知错误');
+    }
+  }
 
   const PAGE_ORDER = ['home','campus','settings'];
   const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings' };
@@ -2551,10 +2598,36 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   // 只有原生明确返回两个布尔字段均为 false，才视为水电认证状态已确认。
   // 字段缺失、非布尔、pending 或 persistenceUnconfirmed 一律 fail-closed。
+  // 例外：pending 来源明确为登录中断且本机已存凭证完整时，盘上仍是上一
+  // 已确认状态，允许恢复展示（退出/未知来源不放行）。
   function sdNativeAuthConfirmed(st) {
-    return !!(st
-      && ('sdAuthPending' in st) && st.sdAuthPending === false
-      && ('sdPersistenceUnconfirmed' in st) && st.sdPersistenceUnconfirmed === false);
+    if (!st) return false;
+    if (('sdAuthPending' in st) && st.sdAuthPending === false
+      && ('sdPersistenceUnconfirmed' in st) && st.sdPersistenceUnconfirmed === false) return true;
+    return st.sdAuthPending === true
+      && st.sdPendingOrigin === 'login'
+      && st.sdHasStoredCredentials === true;
+  }
+  // 水电阻断明示：原因横幅 + 已存凭证一键恢复，不再静默装未登录。
+  const SD_BLOCKED_TEXT = {
+    pending_logout: '上次退出水电未完成，为防旧账号被误恢复已暂停自动登录。确认是你的账号可一键恢复，或手动登录。',
+    pending_unknown: '水电登录状态未确认完成，已暂停自动恢复。确认是你的账号可一键恢复，或手动登录。',
+    pending_login: '上次水电登录被中断，已存账号可一键恢复登录。',
+    unconfirmed: '水电登录状态保存未确认，已暂停自动恢复。确认是你的账号可一键恢复，或手动登录。',
+    decrypt_error: '本机已存的水电凭证解密失败，无法自动恢复，请手动重新登录。'
+  };
+  function sdBlockedUi(st) {
+    const banner = $('sd-blocked-banner'), text = $('sd-blocked-text'), btn = $('sd-recover-btn');
+    if (!banner || !text || !btn) return;
+    const reason = st && st.sdBlockedReason;
+    // 登录中断且已放行恢复展示时不弹横幅
+    const show = !!(reason && reason !== 'none' && SD_BLOCKED_TEXT[reason]
+      && !(reason === 'pending_login' && sdNativeAuthConfirmed(st)));
+    banner.style.display = show ? 'block' : 'none';
+    if (show) {
+      text.textContent = SD_BLOCKED_TEXT[reason];
+      btn.style.display = (st.sdHasStoredCredentials === true) ? 'block' : 'none';
+    }
   }
   function sdRefreshBlockedByLogin() {
     if (sdLoginOpActive()) return true;
@@ -2639,8 +2712,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       return false;
     }
     if (state.shuidianUser) $('sd-user').value = state.shuidianUser;
+    if (typeof sdBlockedUi === 'function') sdBlockedUi(state);
     const prevSdOwner = sdSess.owner || ((store.get('cache_water', null) || {}).owner || '');
-    if (state.sdAuthPending) {
+    if (state.sdAuthPending && !sdNativeAuthConfirmed(state)) {
       // pending：未经确认的旧 owner 不得当作有效 owner；此处不清会话，避免误伤启动窗口内的新登录（过期路径已在上方返回）
       sdNotePending(true);
       sdDisplayBlocked = true; sdBlockEpoch++;
@@ -2792,6 +2866,33 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       endSdLoginOp(opId);
     }
   });
+  // 一键恢复：用已存账号走原生恢复登录，成功后同步状态并刷新余额
+  $('sd-recover-btn').addEventListener('click', async function recoverShuidian() {
+    if (sdLogoutState.pending) { showError($('sd-error'), '正在退出，请稍后再登录'); return; }
+    const btn = $('sd-recover-btn');
+    btn.disabled = true; btn.classList.add('loading'); btn.textContent = '恢复登录中…';
+    showError($('sd-error'), '');
+    try {
+      const res = await callNative('shuidianRecoverLogin');
+      sdDisplayBlocked = false;
+      if (typeof sdBlockedUi === 'function') sdBlockedUi(null);
+      await syncLoginStates();
+      if (res && res.rooms && res.rooms.length) {
+        const st = await callNative('getState').catch(() => null);
+        if (st && st.shuidianUser) {
+          establishSd(st.shuidianUser, ++sdSess.nextEpoch);
+          renderWater(res.rooms, false);
+        }
+      } else {
+        await refreshWater(false);
+      }
+      renderHome();
+    } catch (e) {
+      showError($('sd-error'), '恢复登录失败：' + (e && e.message ? e.message : e) + '，可手动登录');
+    } finally {
+      btn.disabled = false; btn.classList.remove('loading'); btn.textContent = '用已存账号恢复登录';
+    }
+  });
   $('sd-refresh').addEventListener('click', () => refreshWater(false));
   $('sd-logout').addEventListener('click', async function logoutShuidian() {
     // 退出开始即同步 fail-closed：先清 DOM/缓存再调原生，失败也不恢复旧展示
@@ -2839,8 +2940,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   document.addEventListener('visibilitychange', () => { if (!document.hidden) onForeground(); });
   window.__foregroundResume = onForeground;
   // 网络恢复自动同步
+  // 启动快照应用前忽略网络回调：registerDefaultNetworkCallback 对当前网络
+  // 立即回调，若落在 bootApp 的 getState await 窗口，refreshWater 推进
+  // reqSeq.sd 会使 applySdStartup 判 stale 整段返回（账号不回填、owner
+  // 不建立、无横幅），凭证没丢却装作未登录（2026-12-28 真机大退丢失根因）。
+  let bootSdApplied = false;
   function onNetworkOnline() {
-    if (!settings.autoRefresh) return;
+    if (!bootSdApplied || !settings.autoRefresh) return;
     refreshWater(true);
     if (jwCache('kb') || store.get('status_jw', null)) refreshJw(true);
   }
@@ -3260,6 +3366,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.0', d:'2026-12-28', items:['改用正式签名，为开发者身份验证做准备','签名变更，旧版无法覆盖升级：请卸载旧版后重新安装并重新登录','教务登录加忘记密码：点开教务原系统登录页自助找回，改完回 App 重新登录','修复水电大退后掉登录：记住登录后杀进程重开不再变未登录'] },
     { v:'0.19.1', d:'2026-12-28', items:['密码输入框加小眼睛：点按显示/隐藏输入的密码，默认隐藏'] },
     { v:'0.19.0', d:'2026-12-28', items:['公告置顶与往期：使用说明置顶在公告页最上，以后公告在其下按最新在前排列','启动弹窗只弹最新公告，往期与置顶不混弹','修复操行分：正式包补齐接入凭证，不再报本地未配置','应用内更新加国内镜像兜底：主源下不动自动换镜像，校验不变'] },
     { v:'0.18.3', d:'2026-12-28', items:['设置下拉改小巧黑白描边按钮，选项改自绘黑白单选弹窗，不再用系统方框与深灰弹窗'] },
@@ -5494,7 +5601,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (jwNativeStateKnown) rememberJwNativeState(state);
     bindSettings(state);
     // 阶段4：先按启动快照确认水电归属（pending / 读失败 fail-closed），再渲染个人缓存
+    const sdBootStale = sdStartupStale(sdBootCap);
     const sdStartupApplied = applySdStartup(state, sdBootCap, jwNativeStateKnown);
+    bootSdApplied = true;
+    // 临时诊断记录（水电大退丢失取证）：只记布尔/原因，不记账号值
+    globalThis.__diagBoot = {
+      getStateOk: jwNativeStateKnown,
+      sdBootStale: sdBootStale,
+      sdStartupApplied: sdStartupApplied,
+      sdHasUser: !!(state && state.shuidianUser),
+      sdLocal: !!(state && state.sdLocal),
+      sdSessionReady: !!(state && state.sdSessionReady),
+      sdAuthPending: !!(state && state.sdAuthPending),
+      sdPersistenceUnconfirmed: !!(state && state.sdPersistenceUnconfirmed),
+      sdBlockedReason: (state && state.sdBlockedReason) || '(无字段)'
+    };
     if (state.ywtbUser) { ywtbSess.owner = state.ywtbUser; ywtbSess.epoch = ++ywtbSess.nextEpoch; }
     // 跨重启退出意图：JS 意图或原生标记任一存在，门控关闭并补完 JS 侧清理，
     // 不因 getState 返回旧用户/旧凭证而恢复归属或自动刷新；仅新登录成功解除

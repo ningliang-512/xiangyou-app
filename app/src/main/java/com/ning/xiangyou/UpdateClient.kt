@@ -7,15 +7,17 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 应用内更新：拉取仓库根 version.json（主源+CDN 备用源，同公告通道），
+ * 应用内更新：拉取仓库根 version-v2.json（主源+CDN 备用源，同公告通道）。
+ * 0.20.0 换正式签名：旧版读 version.json 冻结在 0.19.1，避免旧用户应用内更新下载后因签名不同装不上；
+ * 新版改读 version-v2.json，旧用户靠公告引导卸载重装；
  * 比对 versionCode；下载 APK 到 cacheDir 并校验 SHA-256 后交系统安装器。
  * 地址写死原生层，JS 不能传 URL；APK 下载域名白名单复核，请求不带标识。
  */
 object UpdateClient {
     val SOURCES = listOf(
-        "https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/version.json",
-        "https://cdn.jsdelivr.net/gh/ningliang-512/xiangyou-app@main/version.json",
-        "https://cdn.statically.io/gh/ningliang-512/xiangyou-app/main/version.json"
+        "https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/version-v2.json",
+        "https://cdn.jsdelivr.net/gh/ningliang-512/xiangyou-app@main/version-v2.json",
+        "https://cdn.statically.io/gh/ningliang-512/xiangyou-app/main/version-v2.json"
     )
     private val JSON_HOSTS = setOf("raw.githubusercontent.com", "cdn.jsdelivr.net", "cdn.statically.io")
     // GitHub Release 资产下载会 302 到 objects/release-assets 域名
@@ -34,7 +36,7 @@ object UpdateClient {
         val apkUrl: String, val sha256: String, val notes: String,
         val apkMirrors: List<String> = emptyList()
     ) {
-        /** 下载候选顺序：主源 → version.json 声明的镜像 → 内置镜像前缀拼主源。去重保序。 */
+        /** 下载候选顺序：主源 → version-v2.json 声明的镜像 → 内置镜像前缀拼主源。去重保序。 */
         fun downloadCandidates(): List<String> =
             (listOf(apkUrl) + apkMirrors + MIRROR_PREFIXES.map { it + apkUrl }).distinct()
     }

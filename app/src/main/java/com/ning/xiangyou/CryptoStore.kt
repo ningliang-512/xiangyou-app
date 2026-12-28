@@ -4,7 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import java.security.KeyStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -24,6 +28,7 @@ data class AuthState(val gen: Long, val owner: String?, val version: Long)
 
 class CryptoStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
 
     init {
@@ -142,7 +147,10 @@ class CryptoStore(context: Context) {
         private val pendingKey: String,
         private val legacyKey: String? = null,
         private val writesJwEpoch: Boolean = false,
-        private val jwSide: Boolean = true
+        private val jwSide: Boolean = true,
+        // 水电 pending 来源前缀（LOGIN:/LOGOUT:）：落盘值带前缀，冷启动据此
+        // 区分登录中断（可恢复已存凭证）与退出中断（不可恢复）；教务不带前缀。
+        private val pendingPrefix: String? = null
     ) : TxPersistence {
         private fun markSide(): Boolean =
             if (jwSide) UnconfirmedRecords.markJw() else UnconfirmedRecords.markSd()
@@ -177,17 +185,34 @@ class CryptoStore(context: Context) {
             }
         }
 
-        /** 调用点记录 clearSide 返回值（调用方仍丢弃它）。不改变 clearSide 的返回值。 */
+        /** 调用点记录 clearSide 返回值。不改变 clearSide 的返回值。 */
         private fun s2ClearSideObserved(entry: String): Boolean {
             val r = clearSide()
             S2Diag.record(side, entry, "clearSide", if (r) "TRUE" else "FALSE", "clearSideReturn=" + r)
             return r
         }
 
+        /**
+         * 提交成功后以独立记录清除结果驱动内存未确认标志：
+         * 清除成功才清标志；失败保持标志（getter 本就与文件取或，仍阻断）。
+         * 写回路径（writeAuthIfNoPending）没有 onTxCommitted 兜底，
+         * 漏清会让本进程标志恒真、大退重开被冷启动门控误拦（2026-12-28 真机）。
+         */
+        private fun settleMemoryAfterCommit(entry: String): Boolean {
+            val cleared = s2ClearSideObserved(entry)
+            if (cleared) {
+                if (jwSide) jwSession.clearPersistenceUnconfirmed()
+                else sdSession.clearPersistenceUnconfirmed()
+            } else {
+                markMemory(entry)
+            }
+            return cleared
+        }
+
         private fun s2CommitResult(ok: Boolean) = if (ok) "TRUE" else "FALSE"
         override fun readPendingTxId(): String? = try {
             when {
-                prefs.contains(pendingKey) -> prefs.getString(pendingKey, null) ?: ""
+                prefs.contains(pendingKey) -> stripPendingPrefix(prefs.getString(pendingKey, null) ?: "")
                 // 旧版布尔 pending 一次性 fail-closed 迁移：未知归属，任何事务不得提交，
                 // 退出事务清理时一并移除旧键后恢复正常
                 legacyKey != null && prefs.contains(legacyKey) -> ""
@@ -208,7 +233,7 @@ class CryptoStore(context: Context) {
                 S2Diag.recordSeq(before, side, "writePending", "commit_before", "START", "txId=" + txId)
                 S2VariantHooks.beforeCommit(side, "writePending")
                 s2CommitCalled = true
-                val r = prefs.edit().putString(pendingKey, txId).commit()
+                val r = prefs.edit().putString(pendingKey, (pendingPrefix ?: "") + txId).commit()
                 val after = S2Diag.allocSeq()
                 S2Diag.recordSeq(after, side, "writePending", "commit_after", s2CommitResult(r), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
                 r
@@ -248,7 +273,7 @@ class CryptoStore(context: Context) {
                     S2Diag.recordSeq(after, side, "commitLogin", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
                     if (committed) {
                         if (writesJwEpoch) epochMigrationFailed = false
-                        s2ClearSideObserved("commitLogin")
+                        settleMemoryAfterCommit("commitLogin")
                         TxCommitResult.COMMITTED
                     } else TxCommitResult.FAILED
                 } catch (e: Exception) {
@@ -284,7 +309,7 @@ class CryptoStore(context: Context) {
                     S2Diag.recordSeq(after, side, "commitClear", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after + " txId=" + txId)
                     if (committed) {
                         if (writesJwEpoch) epochMigrationFailed = false
-                        s2ClearSideObserved("commitClear")
+                        settleMemoryAfterCommit("commitClear")
                         TxCommitResult.COMMITTED
                     } else TxCommitResult.FAILED
                 } catch (e: Exception) {
@@ -316,7 +341,7 @@ class CryptoStore(context: Context) {
                     val after = S2Diag.allocSeq()
                     S2Diag.recordSeq(after, side, "writeAuthIfNoPending", "commit_after", s2CommitResult(committed), "beforeSeq=" + before + " afterSeq=" + after)
                     if (!committed) return false
-                    s2ClearSideObserved("writeAuthIfNoPending")
+                    settleMemoryAfterCommit("writeAuthIfNoPending")
                 } catch (e: Exception) {
                     S2Diag.record(side, "writeAuthIfNoPending", "catch", "EXCEPTION", "exception=" + e.javaClass.name + " entryReturn=false commitCalled=" + s2CommitCalled)
                     false
@@ -330,6 +355,12 @@ class CryptoStore(context: Context) {
         KEY_JW_TX_PENDING, KEY_JW_LOGOUT_PENDING, writesJwEpoch = true, jwSide = true
     )
     private val sdPersistence = PrefsTxPersistence(KEY_SD_TX_PENDING, jwSide = false)
+    private val sdLoginPersistence = PrefsTxPersistence(
+        KEY_SD_TX_PENDING, jwSide = false, pendingPrefix = SD_PENDING_LOGIN_PREFIX
+    )
+    private val sdLogoutPersistence = PrefsTxPersistence(
+        KEY_SD_TX_PENDING, jwSide = false, pendingPrefix = SD_PENDING_LOGOUT_PREFIX
+    )
 
     /**
      * 风险7 S4：教务 pending 来源记录包装器（计划 v2 第 4.1.2 节）。
@@ -382,6 +413,89 @@ class CryptoStore(context: Context) {
 
     fun hasSdPending(): Boolean =
         try { prefs.contains(KEY_SD_TX_PENDING) } catch (_: Exception) { true }
+
+    /** 水电 pending 来源：none/login/logout/unknown（旧格式无前缀或不可读）。 */
+    fun sdPendingOrigin(): String = try {
+        if (!prefs.contains(KEY_SD_TX_PENDING)) "none"
+        else pendingOriginOf(prefs.getString(KEY_SD_TX_PENDING, null))
+    } catch (_: Exception) {
+        "unknown"
+    }
+
+    /** 本机是否存有可用于一键恢复的水电账号+密码（解密可读）。 */
+    fun sdHasStoredCredentials(): Boolean {
+        val u = getResult("shuidian_user")
+        val p = getResult("shuidian_pass")
+        return u.status == ReadStatus.FOUND && !u.value.isNullOrBlank() &&
+            p.status == ReadStatus.FOUND && !p.value.isNullOrBlank()
+    }
+
+    /**
+     * 水电冷启动/展示阻断原因（none=不阻断）：
+     * pending_logout/pending_unknown=退出或未知事务中断，不可恢复旧会话；
+     * pending_login=登录中断，已存凭证完整时可恢复（前端据此放行）；
+     * unconfirmed=独立未确认记录残留；decrypt_error=已存凭证解密失败。
+     * 无凭证且无 pending/未确认是正常未登录，返回 none。
+     */
+    fun sdBlockedReason(): String {
+        val user = getResult("shuidian_user")
+        val pass = getResult("shuidian_pass")
+        val openid = getResult("shuidian_openid")
+        if (user.status == ReadStatus.ERROR || pass.status == ReadStatus.ERROR ||
+            openid.status == ReadStatus.ERROR
+        ) return "decrypt_error"
+        return when (sdPendingOrigin()) {
+            "logout" -> "pending_logout"
+            "unknown" -> "pending_unknown"
+            "login" -> "pending_login"
+            else -> if (sdPersistenceUnconfirmed) "unconfirmed" else "none"
+        }
+    }
+
+    // ---- 临时诊断读出（2026-12-28 水电大退丢失取证，正式发版前评估去留）----
+    // 只报键存在性/解密成败/文件状态，绝不返回任何凭证值。
+
+    fun diagKeyStatus(name: String): String = try {
+        if (!prefs.contains(name)) "不存在"
+        else {
+            val rawLen = prefs.getString(name, null)?.length ?: -1
+            when (getResult(name).status) {
+                ReadStatus.FOUND -> "存在·解密成功（密文${rawLen}字）"
+                ReadStatus.ERROR -> "存在·解密失败（密文${rawLen}字）"
+                ReadStatus.NOT_FOUND -> "不存在"
+            }
+        }
+    } catch (e: Exception) {
+        "读取异常 ${e.javaClass.simpleName}"
+    }
+
+    fun diagPrefsFile(): String {
+        fun fmt(f: File): String = if (!f.exists()) "不存在"
+        else "${f.length()}B，mtime " +
+            SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA).format(Date(f.lastModified()))
+        return try {
+            val dir = File(appContext.applicationInfo.dataDir, "shared_prefs")
+            "secure_store.xml ${fmt(File(dir, "secure_store.xml"))}\n" +
+                "secure_store.xml.bak ${fmt(File(dir, "secure_store.xml.bak"))}"
+        } catch (e: Exception) {
+            "读取异常 ${e.javaClass.simpleName}"
+        }
+    }
+
+    fun diagKeystore(): String = try {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!ks.containsAlias(ALIAS)) "别名不存在"
+        else {
+            val created = ks.getCreationDate(ALIAS)
+            if (created == null) "存在，创建时间取不到"
+            else "存在，创建于 " +
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(created)
+        }
+    } catch (e: Exception) {
+        "读取异常 ${e.javaClass.simpleName}"
+    }
+
+    fun diagUnconfirmedFiles(): String = UnconfirmedRecords.fileStates(UnconfirmedRecords.SD_NAME)
 
     fun jwRemember(): Boolean = get("jw_remember")?.let { it == "1" } ?: (get("jiaowu_pass") != null)
 
@@ -514,8 +628,8 @@ class CryptoStore(context: Context) {
     /** 接受教务登录事务（pending 落盘→gen 推进→FIFO 入队，准入串行）。来源记 LOGIN。 */
     fun jwAcceptTx(task: (AuthTx) -> Unit): AuthTx = jwSession.accept(jwLoginPersistence, task)
 
-    /** 接受水电登录事务。 */
-    fun sdAcceptTx(task: (AuthTx) -> Unit): AuthTx = sdSession.accept(sdPersistence, task)
+    /** 接受水电登录事务（pending 带 LOGIN 来源前缀）。 */
+    fun sdAcceptTx(task: (AuthTx) -> Unit): AuthTx = sdSession.accept(sdLoginPersistence, task)
 
     /**
      * 条件提交教务登录凭证：pending 不属于本事务返回 SUPERSEDED（不写不删）；
@@ -557,9 +671,9 @@ class CryptoStore(context: Context) {
     fun jwLogoutTx(cleanup: (AuthTx) -> TxCommitResult, onResult: (String) -> Unit): AuthTx =
         jwSession.logout(jwLogoutPersistence, cleanup, onResult)
 
-    /** 水电退出事务（与教务同一终态模型）。 */
+    /** 水电退出事务（与教务同一终态模型；pending 带 LOGOUT 来源前缀）。 */
     fun sdLogoutTx(cleanup: (AuthTx) -> TxCommitResult, onResult: (String) -> Unit): AuthTx =
-        sdSession.logout(sdPersistence, cleanup, onResult)
+        sdSession.logout(sdLogoutPersistence, cleanup, onResult)
 
     /**
      * 风险7 S3：条件退出准入（rev8 5.2 方案B / 5.4 C 表）。本步只准备
@@ -945,6 +1059,9 @@ class AuthSession(private val io: ExecutorService) {
 
     fun markPersistenceUnconfirmed() { persistenceUnconfirmed = true }
 
+    /** 持久化已确认（commit 成功且独立记录清除成功）后解除未确认门控。 */
+    fun clearPersistenceUnconfirmed() { persistenceUnconfirmed = false }
+
     fun state(): AuthState = synchronized(guard) { AuthState(gen, owner, stateVersion) }
 
     fun addObserver(o: (AuthState) -> Unit) = synchronized(guard) { observers.add(o) }
@@ -1189,3 +1306,22 @@ class AuthSession(private val io: ExecutorService) {
 /** 条件提交判定（生产 Prefs 实现与测试 fake 共用同一口径）：pending 必须正是本事务。 */
 fun txCommitAllowed(pendingTxId: String?, txId: String): Boolean =
     pendingTxId != null && pendingTxId.isNotEmpty() && pendingTxId == txId
+
+/** 水电 pending 落盘值来源前缀；无前缀（旧格式）视为未知来源。 */
+const val SD_PENDING_LOGIN_PREFIX = "LOGIN:"
+const val SD_PENDING_LOGOUT_PREFIX = "LOGOUT:"
+
+/** 剥离 pending 来源前缀，得到 txId 本体（旧格式原样返回）。 */
+fun stripPendingPrefix(raw: String): String = when {
+    raw.startsWith(SD_PENDING_LOGIN_PREFIX) -> raw.removePrefix(SD_PENDING_LOGIN_PREFIX)
+    raw.startsWith(SD_PENDING_LOGOUT_PREFIX) -> raw.removePrefix(SD_PENDING_LOGOUT_PREFIX)
+    else -> raw
+}
+
+/** pending 落盘值来源：login/logout/unknown（无前缀旧格式或不可读）。 */
+fun pendingOriginOf(raw: String?): String = when {
+    raw == null -> "none"
+    raw.startsWith(SD_PENDING_LOGIN_PREFIX) -> "login"
+    raw.startsWith(SD_PENDING_LOGOUT_PREFIX) -> "logout"
+    else -> "unknown"
+}

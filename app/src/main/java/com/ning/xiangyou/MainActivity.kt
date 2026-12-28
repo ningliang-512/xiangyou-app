@@ -48,17 +48,31 @@ class MainActivity : Activity() {
         store = CryptoStore(this)
         // S2 rev2 第 5 项：启动时，在恢复判断之前，分别记录会话标志和独立记录状态（只读）。
         S2Diag.recordStartup("MainActivity.onCreate")
-        // 水电事务未完成（pending/未确认）：不恢复旧会话，fail-closed（A5 阶段3 §三）
-        if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
-            val sdUser = store.get(KEY_SD_USER)
-            val sdOpenid = store.get(KEY_SD_OPENID)
-            val sdCookies = store.get(KEY_SD_COOKIES)
+        // 水电冷启动恢复门控（A5 阶段3 §三 + 2026-12-28 大退丢失修复）：
+        // 无 pending/未确认→正常恢复；pending 来源为登录中断且已存凭证完整→
+        // 恢复已存会话（新登录未 commit，盘上仍是上一已确认状态）；
+        // 退出/未知来源 pending、未确认残留、解密失败→不恢复，fail-closed，
+        // 前端据 sdBlockedReason 明示原因并给一键恢复。
+        fun sdRestoreAllowed(): Boolean {
+            val origin = store.sdPendingOrigin()
+            return when {
+                origin == "none" -> !CryptoStore.sdPersistenceUnconfirmed
+                origin == "login" -> store.sdHasStoredCredentials()
+                else -> false
+            }
+        }
+        if (sdRestoreAllowed()) {
+            val sdUser = store.getResult(KEY_SD_USER)
+            val sdOpenid = store.getResult(KEY_SD_OPENID)
+            val sdCookies = store.getResult(KEY_SD_COOKIES)
+            val decryptError = listOf(sdUser, sdOpenid, sdCookies)
+                .any { it.status == CryptoStore.ReadStatus.ERROR }
             // S2 rev2 第 9 项：水电读取竞态门控点，位于第一次检查通过之后、凭证读完之后、第二次检查之前。仅隔离测试变体。
             S2VariantHooks.gate("read_sd", "sd", "启动检查")
-            // 读完凭证后再查一次独立记录，避免读取期间刚写下的未确认被漏掉。
-            if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
-                shuidian.restore(sdOpenid, sdUser, sdCookies)
-                if (sdOpenid != null) CryptoStore.sdInitFromDisk(sdUser)
+            // 读完凭证后再查一次门控，避免读取期间刚写下的 pending/未确认被漏掉。
+            if (!decryptError && sdRestoreAllowed()) {
+                shuidian.restore(sdOpenid.value, sdUser.value, sdCookies.value)
+                if (sdOpenid.value != null) CryptoStore.sdInitFromDisk(sdUser.value)
             }
         }
         // 退出意图未完成（上次退出失败/进程被杀）：不恢复旧会话，标记保留到新登录成功

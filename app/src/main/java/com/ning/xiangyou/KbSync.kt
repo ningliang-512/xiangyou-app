@@ -223,7 +223,8 @@ object KbSync {
     fun runSdOnce(context: Context) {
         val store = CryptoStore(context)
         if (store.get(KEY_ENABLED) == "0") return
-        if (store.hasPending() || CryptoStore.persistenceUnconfirmed) return
+        // 水电侧门控：查 sd pending/未确认（此前误查教务侧，水电事务在途时仍会写回）
+        if (store.hasSdPending() || CryptoStore.sdPersistenceUnconfirmed) return
         val user = store.get("shuidian_user")
         val pass = store.get("shuidian_pass")
         if (user.isNullOrBlank() || pass.isNullOrBlank()) return
@@ -236,7 +237,10 @@ object KbSync {
             snap.fetchRooms()
             val oid = snap.openId; val cj = snap.cookieJson()
             CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
-                store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+                // 入队后事务可能已开始：写回前复核 sd 门控（putSdAuth 本身也查 pending）
+                if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
+                    store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+                }
             }
             clearSessionNotify("sd", store)
             return
@@ -249,7 +253,9 @@ object KbSync {
             fresh.fetchRooms()
             val oid = fresh.openId; val cj = fresh.cookieJson()
             val published = CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
-                store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+                if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
+                    store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
+                }
             }
             if (published) clearSessionNotify("sd", store)
         } catch (e: Exception) {

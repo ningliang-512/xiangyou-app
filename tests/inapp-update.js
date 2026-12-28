@@ -8,12 +8,13 @@ const bridge = rd('app/src/main/java/com/ning/xiangyou/Bridge.kt');
 const manifest = rd('app/src/main/AndroidManifest.xml');
 const gradle = rd('app/build.gradle.kts');
 const html = rd('app/src/main/assets/index.html');
-const vjson = JSON.parse(rd('version.json'));
+const vjson = JSON.parse(rd('version-v2.json'));
 let pass = 0, fail = 0;
 const eq = (l, g, w) => { if (g === w) pass++; else { fail++; console.log('FAIL', l, g, w); } };
 
-eq('version.json字段', !!(vjson.versionName && vjson.versionCode > 0 && vjson.apkUrl), true);
+eq('version-v2.json字段', !!(vjson.versionName && vjson.versionCode > 0 && vjson.apkUrl), true);
 eq('apkUrl为github release', vjson.apkUrl.startsWith('https://github.com/ningliang-512/xiangyou-app/releases/'), true);
+eq('更新源隔离读v2', (upd.match(/version-v2\.json/g)||[]).length>=3 && !upd.includes('/version.json\"'), true);
 eq('三源顺序', upd.indexOf('raw.githubusercontent') < upd.indexOf('cdn.jsdelivr') &&
   upd.indexOf('cdn.jsdelivr') < upd.indexOf('cdn.statically'), true);
 eq('apk域名白名单', upd.includes('"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"'), true);
@@ -32,7 +33,7 @@ eq('进度推JS', bridge.includes('__onUpdateProgress'), true);
 eq('设置检查更新入口', html.includes('id="btn-check-update"'), true);
 eq('更新Modal', html.includes('id="update-mask"') && html.includes('id="update-progress"'), true);
 eq('启动检查', html.includes('checkForUpdate(false)'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.19.1"') && gradle.includes('versionCode = 62'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.20.0"') && gradle.includes('versionCode = 63'), true);
 eq('更新日志0.15.1', html.includes("v:'0.15.1'"), true);
 eq('检查即时反馈', html.includes("sub.textContent = '检查中…'") && html.includes("showToast('正在检查更新…')") && html.includes('updateCheckBusy'), true);
 eq('检查按钮禁用转圈', html.includes("btn.disabled = true; btn.classList.add('loading')") && html.includes("btn.setAttribute('aria-busy', 'true')"), true);
@@ -48,7 +49,7 @@ eq('逐候选重试全失败才抛', upd.includes('for (candidate in info.downlo
   upd.includes('throw last ?: SourceException("apk download failed")'), true);
 eq('每候选同一sha校验', (upd.match(/sha != info\.sha256/g) || []).length === 1 &&
   upd.indexOf('private fun tryDownload') < upd.indexOf('sha != info.sha256'), true);
-eq('version.json带镜像', Array.isArray(vjson.apkMirrors) && vjson.apkMirrors.length === 2 &&
+eq('version-v2.json带镜像', Array.isArray(vjson.apkMirrors) && vjson.apkMirrors.length === 2 &&
   vjson.apkMirrors[0] === 'https://gh-proxy.com/' + vjson.apkUrl &&
   vjson.apkMirrors[1] === 'https://ghfile.geekertao.top/' + vjson.apkUrl, true);
 eq('凭证守卫', gradle.includes('allowEmptyXgSecret') && gradle.includes('assembleProduction') &&

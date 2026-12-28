@@ -12,6 +12,12 @@ val secrets = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// 正式签名只从本地 gitignored keystore.properties 读取，不进仓库（0.20.0 起）。
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.ning.xiangyou"
     compileSdk = 35
@@ -21,8 +27,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 62
-        versionName = "0.19.1"
+        versionCode = 63
+        versionName = "0.20.0"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
@@ -42,8 +48,21 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystoreProps.isNotEmpty()) {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeType = keystoreProps.getProperty("storeType", "PKCS12")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -229,6 +248,25 @@ gradle.taskGraph.whenReady {
             "secrets.properties 缺失或 xg.client.basic 为空：production 包会带空 OAuth 凭证，" +
                 "操行分将不可用。请在仓库根放本地 secrets.properties（gitignored，不入库）后重构建；" +
                 "仅编译检查可用 -PallowEmptyXgSecret=true 放行（该包禁止发布）。"
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 正式签名守卫（0.20.0）：release 包必须用正式 keystore，缺 keystore.properties
+// 直接构建失败，禁止静默回退 debug 签名（镜像上方 XG 凭证守卫）。
+// ---------------------------------------------------------------------------
+gradle.taskGraph.whenReady {
+    val buildsReleaseApk = allTasks.any {
+        (it.name.startsWith("assemble") || it.name.startsWith("bundle") ||
+            it.name.startsWith("install") || it.name.startsWith("package")) &&
+            it.name.endsWith("Release")
+    }
+    val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    if (buildsReleaseApk && required.any { keystoreProps.getProperty(it).isNullOrBlank() }) {
+        throw GradleException(
+            "keystore.properties 缺失或不完整：release 包禁止回退 debug 签名。" +
+                "请在仓库根放本地 keystore.properties（gitignored，不入库）后重构建。"
         )
     }
 }

@@ -39,6 +39,17 @@ internal object UnconfirmedRecords {
 
     fun sdUnconfirmed(): Boolean = present(SD_NAME)
 
+    /** 临时诊断：四个记录文件逐个存在性（只读，不改状态）。 */
+    fun fileStates(name: String): String {
+        val base = dir ?: return "目录未绑定"
+        return try {
+            listOf(name, "$name.tmp", "$name.clearing", "$name.clearing.tmp")
+                .joinToString("\n") { n -> "$n：${if (File(base, n).exists()) "存在" else "不存在"}" }
+        } catch (e: Exception) {
+            "读取异常 ${e.javaClass.simpleName}"
+        }
+    }
+
     fun markJw(): Boolean = mark(JW_NAME)
 
     fun markSd(): Boolean = mark(SD_NAME)

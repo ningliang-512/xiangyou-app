@@ -94,6 +94,11 @@ class Bridge(
                 .put("jwAuthMigrationState", snapshot.migrationState)
                 .put("sdAuthPending", store.hasSdPending())
                 .put("sdPersistenceUnconfirmed", CryptoStore.sdPersistenceUnconfirmed)
+                // 水电阻断原因/pending 来源/已存凭证：前端据此明示原因并给一键恢复，
+                // 不再静默装未登录（2026-12-28 大退丢失修复）
+                .put("sdPendingOrigin", store.sdPendingOrigin())
+                .put("sdBlockedReason", store.sdBlockedReason())
+                .put("sdHasStoredCredentials", store.sdHasStoredCredentials())
                 .put("ywtbUser", store.get("ywtb_user") ?: "")
                 .put(
                     "notifyGranted",
@@ -104,6 +109,36 @@ class Bridge(
                 .put("systemDark", (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
                 .put("version", version ?: "?")
         )
+    }
+
+    /**
+     * 临时诊断读出（2026-12-28 水电大退丢失取证）：只报键存在性/解密成败/
+     * pending 来源/未确认文件/prefs 文件/Keystore 密钥创建时间，
+     * 绝不返回任何凭证值。正式发版前评估去留。
+     */
+    @JavascriptInterface
+    fun diagInfo(cbId: String) {
+        val version = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+        } catch (_: Exception) { "?" }
+        val now = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
+            .format(java.util.Date())
+        val text = buildString {
+            appendLine("诊断时间 $now · 版本 $version")
+            appendLine("shuidian_user：${store.diagKeyStatus("shuidian_user")}")
+            appendLine("shuidian_pass：${store.diagKeyStatus("shuidian_pass")}")
+            appendLine("shuidian_openid：${store.diagKeyStatus("shuidian_openid")}")
+            appendLine("shuidian_cookies：${store.diagKeyStatus("shuidian_cookies")}")
+            appendLine("jiaowu_user：${store.diagKeyStatus("jiaowu_user")}")
+            appendLine("jiaowu_cookies：${store.diagKeyStatus("jiaowu_cookies")}")
+            appendLine("sd_tx_pending：${if (store.hasSdPending()) "存在" else "不存在"}，来源 ${store.sdPendingOrigin()}")
+            appendLine("sdBlockedReason：${store.sdBlockedReason()}")
+            appendLine("sdPersistenceUnconfirmed：${CryptoStore.sdPersistenceUnconfirmed}")
+            appendLine(store.diagUnconfirmedFiles())
+            appendLine(store.diagPrefsFile())
+            append("Keystore 密钥：${store.diagKeystore()}")
+        }
+        reply(cbId, JSONObject().put("ok", true).put("text", text))
     }
 
     /**
@@ -435,7 +470,27 @@ class Bridge(
     }
 
     @JavascriptInterface
-    fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
+    fun shuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) =
+        doShuidianLogin(cbId, user, pass, remember)
+
+    /**
+     * 一键恢复：用本机已存水电账号密码走正常登录事务。
+     * 冷启动被 pending/未确认阻断时由用户显式点击触发；新登录 commit
+     * 会清 pending 与未确认记录。无已存凭证直接报错，不猜账号。
+     */
+    @JavascriptInterface
+    fun shuidianRecoverLogin(cbId: String) {
+        val user = store.get("shuidian_user")
+        val pass = store.get("shuidian_pass")
+        if (user.isNullOrBlank() || pass.isNullOrBlank()) {
+            reply(cbId, JSONObject().put("ok", false)
+                .put("error", "本机没有已存的水电账号，请手动登录"))
+            return
+        }
+        doShuidianLogin(cbId, user, pass, remember = true)
+    }
+
+    private fun doShuidianLogin(cbId: String, user: String, pass: String, remember: Boolean) {
         // 快照客户端登录：commit+setOwner 成功前不碰共享客户端/共享凭证，
         // 被新事务取代时旧 Cookie/openId 无处泄漏（A5 阶段3 §四）
         try {

@@ -193,7 +193,7 @@ eq('S4 启动先owner后渲染conduct2', bootSeg.indexOf('ywtbSess.owner = state
   const sync = bodyOf('applySyncResult') + bodyOf('applySyncFailure');
   eq('S4R pending清sdOwner', sync.includes('sessInvalidate(sdSess)'), true);
   eq('S4R pending隐藏water DOM', sync.includes("$('water-result').style.display = 'none'"), true);
-  eq('S4R pending阻断缓存渲染', sync.includes('!sdLogoutState.pending && !sdDisplayBlocked && !st.sdAuthPending && st.shuidianLoggedIn'), true);
+  eq('S4R pending阻断缓存渲染', sync.includes('!sdLogoutState.pending && !sdDisplayBlocked && st.shuidianLoggedIn && sdNativeAuthConfirmed(st)'), true);
   eq('S4R sync发现ywtb变化统一清理', sync.includes('establishYwtb(st.ywtbUser'), true);
   eq('S4R sync发现sd变化统一清理', sync.includes('establishSd(st.shuidianUser'), true);
 }
@@ -248,8 +248,8 @@ eq('S4T 同账号none', syncOwnerAction('A', true, 'A'), 'none');
   sessEstablish(sess, 'B', capH.epoch);
   eq('S4F 卫生成功establish B', sess.owner, 'B');
   const sync = bodyOf('applySyncResult') + bodyOf('applySyncFailure');
-  eq('S4F 字段缺失最终渲染门控', sync.includes('!sdLogoutState.pending && !sdDisplayBlocked && !st.sdAuthPending && st.shuidianLoggedIn'), true);
-  const pendSeg = sync.slice(sync.indexOf('if (st.sdAuthPending)'), sync.indexOf('} else {', sync.indexOf('if (st.sdAuthPending)')));
+  eq('S4F 字段缺失最终渲染门控', sync.includes('!sdLogoutState.pending && !sdDisplayBlocked && st.shuidianLoggedIn && sdNativeAuthConfirmed(st)'), true);
+  const pendSeg = sync.slice(sync.indexOf('if (st.sdAuthPending && !sdNativeAuthConfirmed(st))'), sync.indexOf('} else {', sync.indexOf('if (st.sdAuthPending && !sdNativeAuthConfirmed(st))')));
   eq('S4F pending阻断+首页+历史', pendSeg.includes('sdDisplayBlocked = true') && pendSeg.includes('renderHome()') && pendSeg.includes("$('history-card').style.display = 'none'"), true);
   const catchSeg = bodyOf('applySyncFailure');
   eq('S4F getState失败全入口阻断', catchSeg.includes('sdDisplayBlocked = true; sdBlockEpoch++;') && catchSeg.includes('ywtbDisplayBlocked = true; ywtbBlockEpoch++;') && catchSeg.includes('hideYwtbDisplay()') &&
@@ -383,7 +383,7 @@ eval(extract('syncActionWithPending'));
   eq('S4J sync一网通办pending门控', sync3.includes('syncActionWithPending(ywtbLogoutState.pending,'), true);
   eq('S4J sync pending不解除水电阻断', sync3.includes("sAct !== 'hide' && sAct !== 'pending'"), true);
   eq('S4J sync pending不解除操行分阻断', sync3.includes("yAct !== 'hide' && yAct !== 'pending'"), true);
-  eq('S4J sync pending不渲染水电缓存', sync3.includes('!sdLogoutState.pending && !sdDisplayBlocked && !st.sdAuthPending'), true);
+  eq('S4J sync pending不渲染水电缓存', sync3.includes('!sdLogoutState.pending && !sdDisplayBlocked && st.shuidianLoggedIn && sdNativeAuthConfirmed(st)'), true);
   const sdOut2 = html.slice(html.indexOf("$('sd-logout')"), html.indexOf("$('sd-logout')") + 1100);
   eq('S4J 水电退出先pending后invalidate', sdOut2.indexOf('if (sdLogoutState.pending) return;') < sdOut2.indexOf('sessInvalidate(sdSess)'), true);
   eq('S4J 水电退出finally清pending', sdOut2.includes('runLogoutExclusive(sdLogoutState'), true);
