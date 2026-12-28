@@ -535,6 +535,7 @@
           <input type="checkbox" id="jw-remember" checked></div>
         <div class="error" id="jw-error"></div>
         <button class="btn btn-primary primary" id="jw-login-btn">登录并同步课表</button>
+        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
         <div class="actions"><button class="btn btn-secondary ghost" id="jw-web-login-btn">网页登录（需要过滑块时用这个）</button></div>
         <p class="hint">多次失败需要滑块验证时，用网页登录完成验证后继续。</p>
         <div class="actions" id="jw-recover-wrap" style="display:none">
@@ -584,6 +585,7 @@
           <input type="checkbox" id="sd-remember" checked></div>
         <div class="error" id="sd-error"></div>
         <button class="btn btn-primary primary" id="sd-login-btn">登录并查余额</button>
+        <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
       </div>
     </div>
     <div id="water-result" style="display:none">
@@ -625,6 +627,7 @@
         <input type="text" id="lxt-code" placeholder="照图片手填">
         <div class="error" id="lxt-error"></div>
         <button class="btn btn-primary primary" id="btn-lxt-login">登录并查余额</button>
+          <p class="hint trust-line">🔒 乐校通密码不保存，只加密存会话；登录只发给乐校通系统，不经过开发者服务器。</p>
       </div>
       <div id="lxt-result" style="display:none">
         <div id="lxt-body"></div>
@@ -659,6 +662,7 @@
         <input id="ywtb-remember" type="checkbox" checked></label>
       <div class="error" id="conduct-error" style="display:none"></div>
       <button class="btn btn-primary primary" id="btn-conduct">登录并查操行分</button>
+      <p class="hint trust-line">🔒 密码只加密存在这台手机里，登录时只发给学校系统，不经过开发者服务器，开发者看不到。</p>
     </div>
     <div id="conduct-result" style="display:none">
       <div id="conduct-list"></div>
@@ -853,8 +857,12 @@
     <div class="card set-card" id="perm-list">
       <div class="row"><div>检查中…<div class="hint">正在读取系统权限状态</div></div></div>
     </div>
+    <div class="card set-card" id="perm-keepalive">
+      <div class="row"><div>通知保活清单<div class="hint perm-tip" style="display:block">国产系统会杀后台，调课/新成绩通知可能延迟。想尽量准时，逐项放行：① 通知权限已开启 ② 电池优化已豁免（不优化）③ 自启动+后台活动已允许。上面每行右侧按钮直达对应系统页。</div></div></div>
+      <div class="row"><div>上次后台检查<div class="hint" id="perm-last-check">读取中…</div></div></div>
+    </div>
     <p class="hint" style="margin:12px 4px">自启动、后台运行、电池优化是 ColorOS 系统设置，不是应用权限，
-      只能在系统设置里手动开；本应用不声明精确闹钟，提醒用非精确闹钟，省电模式下可能延迟几分钟。</p>
+      只能在系统设置里手动开；本应用不声明精确闹钟，提醒用非精确闹钟，省电模式下可能延迟几分钟，不承诺实时。</p>
   </section>
 
   <!-- 公告（设置子页；打开 App 也会弹窗） -->
@@ -888,6 +896,8 @@
         <button class="btn btn-secondary" id="btn-feedback-copy">复制邮箱</button>
       </div>
       <p class="hint" style="margin-top:10px">点发送会打开邮件 App，收件人和主题（带版本号）已填好，你确认发送即可；没有邮件 App 时会自动复制邮箱，粘贴到任意邮箱发送。</p>
+      <div class="row" style="margin-top:10px"><div>作者 QQ：3405662508<div class="hint">加好友备注「湘邮助手」</div></div>
+        <button class="btn btn-secondary" id="btn-feedback-qq" style="white-space:nowrap">复制 QQ</button></div>
     </div>
   </section>
 </main>
@@ -1203,20 +1213,34 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       ? '水电未登录' : '水电余额 ¥' + Number(waterTotal).toFixed(2);
     return { title: '今日课程' + (dateLabel ? ' · ' + dateLabel : ''), body, footer };
   }
+  // 小组件预存未来 7 天投影（按日期键），原生过零点/重启按当天日期取，不显示昨天的课
+  function widgetDaysProjection(courses, waterTotal, baseDate, weekOf) {
+    const days = {};
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + i);
+      const dow = (d.getDay() + 6) % 7 + 1;
+      const wk = weekOf(d);
+      const list = mergeSections((courses || [])
+        .filter(x => x.day === dow && courseInWeek(x, wk))
+        .sort((a, b) => a.section - b.section));
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+        '-' + String(d.getDate()).padStart(2, '0');
+      days[key] = widgetProjection(list, waterTotal, (d.getMonth() + 1) + '月' + d.getDate() + '日');
+    }
+    return days;
+  }
   function pushWidgetData() {
     try {
       const kb = (typeof jwCache === 'function') ? jwCache('kb') : null;
       if (!kb) return;
-      const today = (new Date().getDay() + 6) % 7 + 1;
-      const list = mergeSections(kb.data.courses
-        .filter(x => x.day === today && courseInWeek(x, currentWeek()))
-        .sort((a, b) => a.section - b.section));
       const rawWater = store.get('cache_water', null);
       const water = (!sdDisplayBlocked && cacheVisible(rawWater, sdSess.owner)) ? rawWater : null;
       const now = new Date();
-      const proj = widgetProjection(list, water ? totalOf(water.rooms) : null,
-        (now.getMonth() + 1) + '月' + now.getDate() + '日');
-      Native.setWidgetData(JSON.stringify(proj));
+      const days = widgetDaysProjection(kb.data.courses,
+        water ? totalOf(water.rooms) : null, now, d => currentWeek(d));
+      const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
+        '-' + String(now.getDate()).padStart(2, '0');
+      Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days })));
     } catch (e) {}
   }
 
@@ -1786,6 +1810,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   // ---------- 意见反馈（0.18.1：邮件直达开发者邮箱） ----------
   const FEEDBACK_EMAIL = 'serendipity07q@qq.com';
+  const AUTHOR_QQ = '3405662508';
   function feedbackSubject(version) { return '湘邮助手意见反馈 v' + (version || '?'); }
   let feedbackBusy = false;
   async function sendFeedback() {
@@ -1807,6 +1832,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       feedbackBusy = false;
       if (btn) { btn.disabled = false; btn.textContent = '发送邮件'; }
     }
+  }
+  async function copyAuthorQQ() {
+    try { await callNative('copyAuthorQQ'); showToast('✓ QQ 已复制：' + AUTHOR_QQ); }
+    catch (e) { showToast('作者 QQ：' + AUTHOR_QQ); }
   }
   async function copyFeedbackEmail() {
     try { await callNative('copyFeedbackEmail'); showToast('✓ 邮箱已复制：' + FEEDBACK_EMAIL); }
@@ -1834,6 +1863,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     else if (id === 'update-now') startUpdateDownload();
     else if (id === 'btn-feedback-send') sendFeedback();
     else if (id === 'btn-feedback-copy') copyFeedbackEmail();
+    else if (id === 'btn-feedback-qq') copyAuthorQQ();
     else if (id === 'update-later' && !updateBusy) closeUpdateModal();
   });
 
@@ -2924,6 +2954,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     ];
     return rows;
   }
+  // 纯函数：上次后台检查时间文案（0/缺失=还没跑过）
+  function lastCheckLabel(ts, now) {
+    if (!ts) return '还没跑过后台检查（装好后约 1 小时内首次运行）';
+    const d = new Date(ts), n = now ? new Date(now) : new Date();
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+    const mins = Math.max(0, Math.round((n - d) / 60000));
+    const ago = mins < 1 ? '刚刚' : mins < 60 ? mins + ' 分钟前' : Math.round(mins / 60) + ' 小时前';
+    return (sameDay ? '今天 ' : (d.getMonth() + 1) + '月' + d.getDate() + '日 ') + hm + ' · ' + ago;
+  }
   let permState = null;
   function renderPermissionPage() {
     const el = $('perm-list'); if (!el) return;
@@ -2939,6 +2979,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const sub = $('set-perm-sub');
     if (sub) sub.textContent = permNotifyAction(permState.notifyStatus) === 'none'
       ? '通知已开启 / 电池优化 / 自启动' : '通知未开启，提醒可能不弹';
+    const lc = $('perm-last-check');
+    if (lc) lc.textContent = lastCheckLabel(permState.lastBgCheckAt);
     const ns = $('notify-state');
     if (ns) ns.textContent = permNotifyAction(permState.notifyStatus) === 'none'
       ? '已开启' : '未开启，提醒只能进提醒中心';
@@ -3013,6 +3055,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.18.2', d:'2026-12-28', items:['登录页加信任说明：密码只加密存本机、只发给学校系统','权限管理加通知保活清单与上次后台检查时间','桌面小组件预存 7 天课程，过零点/重启不再显示昨天的课','意见反馈页加作者 QQ，可一键复制'] },
     { v:'0.18.1', d:'2026-12-28', items:['意见反馈：设置→关于新增入口，意见经邮件直达开发者邮箱，无邮件 App 时复制邮箱兜底'] },
     { v:'0.18.0', d:'2026-12-28', items:['启动页可选：打开 App 先进仪表盘或课表','字体大小四档：小/标准/大/特大，全局立即生效','课表周末无课时隐藏周六周日，有课自动显示','后台刷新频率可选 1/3/6/12/24 小时','震动反馈开关：点按与长按轻震可关'] },
     { v:'0.17.0', d:'2026-12-28', items:['仪表盘一键刷新全部：教务/水电/操行分/乐校通一次刷完，顶部显示上次同步时间','今日课程倒计时：卡上标进行中 / 还有多少分钟上课','查询页搜课程/教室/老师，点结果看详情','长按课程卡加备忘（作业/带书），卡上显示标记，详情里也能编辑','公告弹窗频率可设置：每次打开 / 仅新公告 / 关闭弹窗'] },
@@ -3855,9 +3898,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return { monday: WEEK_ANCHOR, week: ANCHOR_WEEK, total: 22 };
   }
   function totalWeeks() { return calAnchor().total; }
-  function currentWeek() {
+  function currentWeek(at) {
     const a = calAnchor();
-    const monday = new Date(); monday.setHours(0,0,0,0);
+    const monday = at ? new Date(at) : new Date(); monday.setHours(0,0,0,0);
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
     const w = a.week + Math.round((monday - a.monday) / 604800000);
     return Math.min(a.total, Math.max(1, w));

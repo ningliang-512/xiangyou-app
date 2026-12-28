@@ -170,6 +170,22 @@ class Bridge(
         cm.setPrimaryClip(ClipData.newPlainText("湘邮助手反馈邮箱", feedbackEmail))
     }
 
+    /** 作者 QQ（写死原生层，与反馈页展示一致）。 */
+    private val authorQQ = "3405662508"
+
+    @JavascriptInterface
+    fun copyAuthorQQ(cbId: String) {
+        activity.runOnUiThread {
+            try {
+                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("湘邮助手作者QQ", authorQQ))
+                reply(cbId, JSONObject().put("ok", true).put("qq", authorQQ))
+            } catch (e: Exception) {
+                reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "复制失败"))
+            }
+        }
+    }
+
     /** 复制反馈邮箱兜底（无邮件 App / 用户手动发）。 */
     @JavascriptInterface
     fun copyFeedbackEmail(cbId: String) {
@@ -273,6 +289,7 @@ class Bridge(
                 .put("batteryStatus", PermissionLogic.batteryStatus(exempt))
                 .put("bootDeclared", true)
                 .put("dndPolicyGranted", ClassDnd.policyGranted(activity))
+                .put("lastBgCheckAt", store.get(KbSync.KEY_LAST_CHECK)?.toLongOrNull() ?: 0L)
         )
     }
 

@@ -45,7 +45,7 @@ eq('小组件课程行', proj.body.includes('第1-2节 计算机网络技术 · 
 eq('小组件水电', proj.footer, '水电余额 ¥32.10');
 eq('没课文案', widgetProjection([], null, '').body, '今天没课');
 eq('水电未登录', widgetProjection([], null, '').footer, '水电未登录');
-eq('投影写入原生', html.includes('Native.setWidgetData(JSON.stringify(proj))'), true);
+eq('投影写入原生', html.includes('Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days })))'), true);
 // 课程详情字段
 const rows = courseDetailRows({ name:'x', campus:'主校区', day:1, section:1, endSection:2,
   detail:['张老师 1-16周','实验楼407'], weeks:[1,2], sourcePosition:'A1' });

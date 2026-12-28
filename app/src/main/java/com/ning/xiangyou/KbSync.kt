@@ -21,6 +21,12 @@ object KbSync {
     const val KEY_ENABLED = "kb_bg_enabled"
     const val KEY_SEMESTER = "kb_semester"
     private const val KEY_HASH = "kb_bg_hash"
+    const val KEY_LAST_CHECK = "kb_bg_last_check_at"
+
+    /** 记录上次后台检查时间（权限页保活引导展示）。 */
+    fun markChecked(context: Context) {
+        try { CryptoStore(context).put(KEY_LAST_CHECK, System.currentTimeMillis().toString()) } catch (_: Exception) {}
+    }
     private const val CHANNEL_ID = "campus_reminders"
     private const val REQ = 7101
 
@@ -310,6 +316,7 @@ class KbSyncReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
+                KbSync.markChecked(context.applicationContext)
                 try { KbSync.runOnce(context.applicationContext) } catch (_: Exception) {}
                 try { KbSync.runGradesOnce(context.applicationContext) } catch (_: Exception) {}
                 KbSync.runSdOnce(context.applicationContext)
@@ -330,6 +337,7 @@ class BootReceiver : BroadcastReceiver() {
             KbSync.schedule(context.applicationContext)
             ReminderScheduler.rescheduleFromStore(context.applicationContext)
             ClassDnd.rescheduleFromStore(context.applicationContext)
+            TodayWidget.refreshAll(context.applicationContext)
         }
     }
 }

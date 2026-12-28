@@ -8,11 +8,23 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** 桌面小组件：今日课程。数据由 JS 投影写入加密存储，事件触发刷新，不轮询取数。 */
 class TodayWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { updateOne(context, manager, it) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        // 过零点/改系统时间立即按新日期刷新，不等 30 分钟周期
+        if (intent.action == Intent.ACTION_DATE_CHANGED ||
+            intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        ) refreshAll(context)
     }
 
     companion object {
@@ -27,15 +39,43 @@ class TodayWidget : AppWidgetProvider() {
         private fun updateOne(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
             val raw = CryptoStore(context).get(KEY_DATA)
+            var shown = false
             if (!raw.isNullOrBlank()) {
                 try {
                     val json = JSONObject(raw)
-                    views.setTextViewText(R.id.widget_title, json.optString("title", "湘邮助手"))
-                    views.setTextViewText(R.id.widget_body, json.optString("body", ""))
-                    views.setTextViewText(R.id.widget_footer, json.optString("footer", ""))
+                    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    val days = json.optJSONObject("days")
+                    val day = days?.optJSONObject(todayKey)
+                    when {
+                        day != null -> {
+                            views.setTextViewText(R.id.widget_title, day.optString("title", "今日课程"))
+                            views.setTextViewText(R.id.widget_body, day.optString("body", ""))
+                            views.setTextViewText(R.id.widget_footer, day.optString("footer", ""))
+                            shown = true
+                        }
+                        days != null -> {
+                            // 预存 7 天已过期：宁可提示打开 App，也不显示昨天的课
+                            views.setTextViewText(R.id.widget_title, "今日课程")
+                            views.setTextViewText(R.id.widget_body, "打开湘邮助手刷新今日课程")
+                            views.setTextViewText(R.id.widget_footer, "")
+                            shown = true
+                        }
+                        else -> {
+                            // 旧版单日投影兼容
+                            views.setTextViewText(R.id.widget_title, json.optString("title", "湘邮助手"))
+                            views.setTextViewText(R.id.widget_body, json.optString("body", ""))
+                            views.setTextViewText(R.id.widget_footer, json.optString("footer", ""))
+                            shown = true
+                        }
+                    }
                 } catch (e: Exception) {
                     // 数据损坏保留占位文案
                 }
+            }
+            if (!shown) {
+                views.setTextViewText(R.id.widget_title, "今日课程")
+                views.setTextViewText(R.id.widget_body, "打开湘邮助手同步课表")
+                views.setTextViewText(R.id.widget_footer, "")
             }
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
