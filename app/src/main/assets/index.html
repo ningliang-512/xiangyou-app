@@ -811,23 +811,36 @@
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">公告</span>
         <span class="acct-mgmt-sub" id="set-announce-sub">查看最新公告</span></span>
         <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" id="btn-check-update">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
+        <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="feedback">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">意见反馈</span>
+        <span class="acct-mgmt-sub">发邮件给开发者 serendipity07q@qq.com</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <button class="acct-mgmt-row" data-goto="set-about">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">更多</span>
+        <span class="acct-mgmt-sub">公告弹窗 / 数据去哪了 / 更新日志 / 诊断信息</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+    </div>
+  </section>
+
+  <!-- 关于·更多（设置子页；核心三项留外层，其余收这里） -->
+  <section class="page subpage" id="page-set-about">
+    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <div class="page-head"><div><h1>更多</h1>
+      <p class="page-sub">公告弹窗、安全说明、更新日志与诊断</p></div></div>
+    <div class="card set-card">
       <div class="row"><span>公告弹窗<div class="hint">打开 App 时公告怎么弹</div></span>
         <select id="set-announce-popup" class="picker-native" data-picker-title="公告弹窗">
           <option value="always">每次打开</option>
           <option value="new">仅新公告</option>
           <option value="off">关闭弹窗</option>
         </select></div>
-      <button class="acct-mgmt-row" id="btn-check-update">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">检查更新</span>
-        <span class="acct-mgmt-sub" id="set-update-sub">查看是否为最新版本</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="safety">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">数据去哪了</span>
         <span class="acct-mgmt-sub">每个系统发什么、是否加密，一页说清</span></span>
-        <span class="acct-mgmt-chev">›</span></button>
-      <button class="acct-mgmt-row" data-goto="feedback">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">意见反馈</span>
-        <span class="acct-mgmt-sub">发邮件给开发者 serendipity07q@qq.com</span></span>
         <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="changelog">
         <span class="acct-mgmt-main"><span class="acct-mgmt-name">版本更新日志</span>
@@ -930,7 +943,7 @@
 
   <!-- 版本更新日志（关于子页，条目按 git 历史整理） -->
   <section class="page subpage" id="page-changelog">
-    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <button class="back-btn" data-goto="set-about">‹ 更多</button>
     <div class="page-head"><div><h1>更新日志</h1>
       <p class="page-sub">每个版本修改与新增的内容</p></div></div>
     <div class="card set-card" id="changelog-list"></div>
@@ -938,7 +951,7 @@
 
   <!-- 数据去哪了（关于子页；2026-12-28 安全说明，域名与原生白名单一致） -->
   <section class="page subpage" id="page-safety">
-    <button class="back-btn" data-goto="settings">‹ 设置</button>
+    <button class="back-btn" data-goto="set-about">‹ 更多</button>
     <div class="page-head"><div><h1>数据去哪了</h1>
       <p class="page-sub">没有开发者服务器，数据只在你的手机和学校系统之间走</p></div></div>
     <div class="card set-card">
@@ -2136,9 +2149,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings', 'set-about':'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'set-about', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'set-about', feedback:'settings', 'set-about':'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -3389,6 +3402,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.2', d:'2026-12-28', items:['设置→关于分级：公告、检查更新、意见反馈留外层，其余收进「更多」'] },
     { v:'0.20.1', d:'2026-12-28', items:['安全加固：操行分凭证混淆拆分存储，查询限频，体验不变','设置→关于新增「数据去哪了」：每个系统发什么、是否加密一页说清','水电/一网通办登录提示明文 HTTP 风险，请勿与重要账号共用密码'] },
     { v:'0.20.0', d:'2026-12-28', items:['改用正式签名，为开发者身份验证做准备','签名变更，旧版无法覆盖升级：请卸载旧版后重新安装并重新登录','教务登录加忘记密码：点开教务原系统登录页自助找回，改完回 App 重新登录','修复水电大退后掉登录：记住登录后杀进程重开不再变未登录'] },
     { v:'0.19.1', d:'2026-12-28', items:['密码输入框加小眼睛：点按显示/隐藏输入的密码，默认隐藏'] },
