@@ -73,6 +73,8 @@
   .announce-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
   .announce-title { font-size:15px; font-weight:800; }
   .announce-date { flex:none; color:var(--muted); font-size:12px; }
+  .announce-pin { flex:none; font-size:11px; font-weight:800; border:1px solid var(--ink); border-radius:999px; padding:1px 8px; margin-right:8px; }
+  .announce-title-wrap { display:flex; align-items:center; min-width:0; }
   .announce-body { margin-top:4px; color:var(--ink); font-size:13px; line-height:1.65;
     white-space:pre-wrap; word-break:break-word; }
   .announce-mask { position:fixed; inset:0; z-index:60; background:var(--mask);
@@ -895,7 +897,7 @@
   <section class="page subpage" id="page-announce">
     <button class="back-btn" data-goto="settings">‹ 设置</button>
     <div class="page-head"><div><h1>公告</h1>
-      <p class="page-sub">开发者推送的最新消息</p></div></div>
+      <p class="page-sub">置顶公告在最上，其余最新在前</p></div></div>
     <div id="announcement"></div>
     <div class="card" id="announce-empty"><p>暂时没有公告。</p></div>
   </section>
@@ -1673,7 +1675,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   // ---------- 公告（设置子页 + 打开弹窗） ----------
   // 原生层写死地址拉取 announcement.json 原文；解析失败/停用一律不展示。
-  // 字段 {title, body, date, enabled}，body 也接受 content 别名。
+  // 多条结构（0.19.0）：顶层 {title,body,date,enabled} 恒为最新公告（兼容旧版弹窗），
+  // pinned 为置顶公告（使用说明），items 为往期+最新列表（最新在前，不含置顶）。
+  // 公告页：置顶在最上，其余按最新在前；启动弹窗只弹最新一条，更新判定只看最新。
   function parseAnnouncement(raw) {
     let obj = raw;
     if (typeof raw === 'string') {
@@ -1688,21 +1692,58 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!title && !body) return null;
     return { title: title, body: body, date: date };
   }
-  function announcementHtml(a, escFn) {
+  function announceSigOf(a) { return a ? (a.title + '|' + a.date + '|' + a.body) : ''; }
+  function parseAnnouncements(raw) {
+    let obj = raw;
+    if (typeof raw === 'string') {
+      try { obj = JSON.parse(raw); } catch (e) { return null; }
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    if (obj.enabled === false && !obj.pinned && !Array.isArray(obj.items)) return null;
+    const pinned = parseAnnouncement(obj.pinned);
+    let items = (Array.isArray(obj.items) ? obj.items : [])
+      .map(parseAnnouncement).filter(Boolean).slice(0, 50);
+    // 按日期新到旧稳定排序（同日保持文件顺序，文件约定最新在前）
+    items = items.map((a, i) => [a, i])
+      .sort((x, y) => (y[0].date < x[0].date ? -1 : y[0].date > x[0].date ? 1 : x[1] - y[1]))
+      .map(x => x[0]);
+    // 顶层恒为最新：不在 items 里就补到最前（只改顶层的旧发布方式也不漏弹）
+    const top = obj.enabled === false ? null : parseAnnouncement(obj);
+    const pinSig = announceSigOf(pinned);
+    if (top && announceSigOf(top) !== pinSig
+        && !items.some(a => announceSigOf(a) === announceSigOf(top)))
+      items.unshift(top);
+    // 置顶不在其余列表里重复出现
+    items = items.filter(a => announceSigOf(a) !== pinSig);
+    const latest = items[0] || pinned || top;
+    if (!pinned && !items.length) return null;
+    return { pinned: pinned, items: items, latest: latest };
+  }
+  function announcementHtml(a, escFn, showPin) {
     if (!a) return '';
-    const head = (a.title || a.date)
+    const head = (a.title || a.date || showPin)
       ? '<div class="announce-head">' +
-        (a.title ? '<span class="announce-title">' + escFn(a.title) + '</span>' : '<span></span>') +
+        '<span class="announce-title-wrap">' +
+        (showPin ? '<span class="announce-pin">置顶</span>' : '') +
+        (a.title ? '<span class="announce-title">' + escFn(a.title) + '</span>' : '') +
+        '</span>' +
         (a.date ? '<span class="announce-date">' + escFn(a.date) + '</span>' : '') +
         '</div>'
       : '';
     const body = a.body ? '<div class="announce-body">' + escFn(a.body) + '</div>' : '';
     return '<div class="announce-card">' + head + body + '</div>';
   }
-  // 启动拉一次：渲染到设置公告页，并弹窗（每次打开弹，关闭后当次不再弹；
-  // 公告内容变化视为新公告再弹）。拉不到/解析失败静默，不报错。
+  function announcementListHtml(data, escFn) {
+    if (!data) return '';
+    let out = '';
+    if (data.pinned) out += announcementHtml(data.pinned, escFn, true);
+    out += (data.items || []).map(a => announcementHtml(a, escFn, false)).join('');
+    return out;
+  }
+  // 启动拉一次：渲染公告页列表（置顶+往期），弹窗只弹最新一条
+  // （频率设置与更新判定不变，只认最新公告的签名）。拉不到静默。
   let dismissedAnnounceSig = '';
-  function announceSig(a) { return a ? (a.title + '|' + a.date + '|' + a.body) : ''; }
+  function announceSig(a) { return announceSigOf(a); }
   function openAnnounceModal() {
     const mask = $('announce-mask');
     if (mask) mask.style.display = 'flex';
@@ -1838,32 +1879,37 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       toast.classList.remove('show');
     }
   }
-  function showAnnouncement(a) {
+  function showAnnouncement(data) {
     const el = $('announcement');
-    if (el) el.innerHTML = announcementHtml(a, esc);
+    if (el) el.innerHTML = announcementListHtml(data, esc);
     const empty = $('announce-empty');
-    if (empty) empty.style.display = a ? 'none' : 'block';
+    if (empty) empty.style.display = data ? 'none' : 'block';
+    const latest = data ? data.latest : null;
     const sub = $('set-announce-sub');
-    if (sub) sub.textContent = a ? ((a.title || '最新公告') + (a.date ? ' · ' + a.date : '')) : '暂时没有公告';
-    const sig = announceSig(a);
-    if (a && announceShouldPopup(settings.announcePopup, sig,
+    if (sub) sub.textContent = latest ? ((latest.title || '最新公告') + (latest.date ? ' · ' + latest.date : '')) : '暂时没有公告';
+    const sig = announceSig(latest);
+    if (latest && announceShouldPopup(settings.announcePopup, sig,
         store.get('announce_seen_sig', ''), dismissedAnnounceSig)) {
       const body = $('announce-modal-body');
       const mask = $('announce-mask');
-      if (body && mask) { body.innerHTML = announcementHtml(a, esc); openAnnounceModal(); }
+      if (body && mask) { body.innerHTML = announcementHtml(latest, esc); openAnnounceModal(); }
       dismissedAnnounceSig = sig;
       try { store.set('announce_seen_sig', sig); } catch (e) {}
     }
   }
   async function loadAnnouncement() {
-    // 缓存先弹（启动即出，不等网络），后台拉新：内容变了再弹新公告
-    try { const cached = parseAnnouncement(store.get('cache_announcement', null)); if (cached) showAnnouncement(cached); } catch (e) {}
+    // 缓存先弹（启动即出，不等网络），后台拉新：最新公告变了再弹
+    try { const cached = parseAnnouncements(store.get('cache_announcement', null)); if (cached) showAnnouncement(cached); } catch (e) {}
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await callNative('fetchAnnouncement');
-        const a = parseAnnouncement(res && res.body);
-        if (a) { try { store.set('cache_announcement', a); } catch (e) {} showAnnouncement(a); }
-        else { try { store.del('cache_announcement'); } catch (e) {} }
+        const data = parseAnnouncements(res && res.body);
+        if (data) {
+          try { store.set('cache_announcement',
+            { pinned: data.pinned, items: data.items,
+              title: data.latest.title, body: data.latest.body, date: data.latest.date }); } catch (e) {}
+          showAnnouncement(data);
+        } else { try { store.del('cache_announcement'); } catch (e) {} }
         return;
       } catch (e) { if (attempt < 2) await new Promise(r => setTimeout(r, 800)); }
     }
@@ -3172,6 +3218,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.19.0', d:'2026-12-28', items:['公告置顶与往期：使用说明置顶在公告页最上，以后公告在其下按最新在前排列','启动弹窗只弹最新公告，往期与置顶不混弹','修复操行分：正式包补齐接入凭证，不再报本地未配置','应用内更新加国内镜像兜底：主源下不动自动换镜像，校验不变'] },
     { v:'0.18.3', d:'2026-12-28', items:['设置下拉改小巧黑白描边按钮，选项改自绘黑白单选弹窗，不再用系统方框与深灰弹窗'] },
     { v:'0.18.2', d:'2026-12-28', items:['登录页加信任说明：密码只加密存本机、只发给学校系统','权限管理加通知保活清单与上次后台检查时间','桌面小组件预存 7 天课程，过零点/重启不再显示昨天的课','意见反馈页加作者 QQ，可一键复制'] },
     { v:'0.18.1', d:'2026-12-28', items:['意见反馈：设置→关于新增入口，意见经邮件直达开发者邮箱，无邮件 App 时复制邮箱兜底'] },

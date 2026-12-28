@@ -1,4 +1,4 @@
-// 信任句/保活引导/小组件过零点/QQ（0.18.2）：node tests/trust-keepalive-widget.js
+// 信任句/保活引导/小组件过零点/QQ（0.18.3）：node tests/trust-keepalive-widget.js
 const fs = require('fs'); const path = require('path');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'app/src/main/assets/index.html'), 'utf8');
@@ -58,7 +58,7 @@ eq('QQ常量', html.includes("AUTHOR_QQ = '3405662508'"), true);
 eq('QQ复制按钮', html.includes('id="btn-feedback-qq"'), true);
 eq('原生QQ写死', bridge.includes('authorQQ = "3405662508"'), true);
 // 版本
-eq('版本0.18.2', gradle.includes('versionName = "0.18.2"') && gradle.includes('versionCode = 59'), true);
-eq('更新日志0.18.2', html.includes("v:'0.18.2'"), true);
+eq('版本0.18.3', gradle.includes('versionName = "0.19.0"') && gradle.includes('versionCode = 61'), true);
+eq('更新日志0.18.3', html.includes("v:'0.18.3'"), true);
 console.log(`trust-keepalive-widget: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

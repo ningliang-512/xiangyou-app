@@ -22,13 +22,22 @@ object UpdateClient {
     private val APK_HOSTS = setOf(
         "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
     )
+    // 国内 GitHub 加速镜像（2026-12-28 实测可达：Range 请求 206）：主源下载失败时按序兜底。
+    // 镜像只做传输，SHA-256 校验不变，镜像给错文件照样被拒。
+    val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://ghfile.geekertao.top/")
+    private val MIRROR_HOSTS = setOf("gh-proxy.com", "ghfile.geekertao.top")
     private const val MAX_JSON = 64 * 1024
     private const val MAX_APK = 100L * 1024 * 1024
 
     data class Info(
         val versionName: String, val versionCode: Int,
-        val apkUrl: String, val sha256: String, val notes: String
-    )
+        val apkUrl: String, val sha256: String, val notes: String,
+        val apkMirrors: List<String> = emptyList()
+    ) {
+        /** 下载候选顺序：主源 → version.json 声明的镜像 → 内置镜像前缀拼主源。去重保序。 */
+        fun downloadCandidates(): List<String> =
+            (listOf(apkUrl) + apkMirrors + MIRROR_PREFIXES.map { it + apkUrl }).distinct()
+    }
 
     fun isAllowedJson(urlText: String): Boolean = try {
         val u = URL(urlText)
@@ -37,14 +46,23 @@ object UpdateClient {
 
     fun isAllowedApk(urlText: String): Boolean = try {
         val u = URL(urlText)
-        u.protocol == "https" && u.host in APK_HOSTS
+        u.protocol == "https" && (u.host in APK_HOSTS || u.host in MIRROR_HOSTS)
     } catch (_: Exception) { false }
 
     fun parse(json: String): Info {
         val o = JSONObject(json)
+        // apkMirrors 可选（旧版不认此字段、直接忽略）：只收白名单内的，非法条目丢弃不拖垮整份解析
+        val mirrors = mutableListOf<String>()
+        o.optJSONArray("apkMirrors")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val m = arr.optString(i)
+                if (isAllowedApk(m) && m !in mirrors) mirrors.add(m)
+            }
+        }
         val info = Info(
             o.optString("versionName"), o.optInt("versionCode", -1),
-            o.optString("apkUrl"), o.optString("sha256").lowercase(), o.optString("notes")
+            o.optString("apkUrl"), o.optString("sha256").lowercase(), o.optString("notes"),
+            mirrors
         )
         require(info.versionCode > 0 && info.versionName.isNotBlank()) { "version.json 字段缺失" }
         require(isAllowedApk(info.apkUrl)) { "apkUrl 域名不在白名单" }
@@ -75,13 +93,27 @@ object UpdateClient {
         } finally { conn.disconnect() }
     }
 
-    /** 下载并校验；progress 回调 0..100。校验不过删文件抛错，绝不交安装器。 */
+    /**
+     * 下载并校验；progress 回调 0..100。主源失败（连不上/HTTP 错/校验不过）依次换镜像重试，
+     * 每个候选都过同一 SHA-256 校验，校验不过删文件换下一个，绝不交安装器。全失败才抛错。
+     */
     fun download(info: Info, destDir: File, progress: (Int) -> Unit): File {
         require(isAllowedApk(info.apkUrl)) { "apkUrl 域名不在白名单" }
         destDir.mkdirs()
+        var last: Exception? = null
+        for (candidate in info.downloadCandidates()) {
+            try {
+                progress(0)
+                return tryDownload(info, candidate, destDir, progress)
+            } catch (e: Exception) { last = e }
+        }
+        throw last ?: SourceException("apk download failed")
+    }
+
+    private fun tryDownload(info: Info, startUrl: String, destDir: File, progress: (Int) -> Unit): File {
         val dest = File(destDir, "xiangyou-${info.versionCode}.apk")
         val tmp = File(destDir, "xiangyou-${info.versionCode}.apk.part")
-        var url = info.apkUrl
+        var url = startUrl
         var hops = 0
         while (true) {
             val conn = URL(url).openConnection() as HttpURLConnection

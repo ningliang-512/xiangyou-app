@@ -76,7 +76,7 @@ eq('底栏走开关', html.includes("haptic('tap'); showPage(btn.dataset.page)")
 eq('VIBRATE权限', manifest.includes('android.permission.VIBRATE'), true);
 
 // 版本与日志
-eq('版本0.18.1', gradle.includes('versionName = "0.18.2"') && gradle.includes('versionCode = 59'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.19.0"') && gradle.includes('versionCode = 61'), true);
 eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 eq('默认启动仪表盘', html.includes("startPage: 'home'"), true);
 eq('默认周末隐藏开', html.includes('hideWeekendEmpty: true'), true);

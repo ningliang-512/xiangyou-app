@@ -21,8 +21,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60
-        versionName = "0.18.3"
+        versionCode = 61
+        versionName = "0.19.0"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
@@ -204,6 +204,31 @@ afterEvaluate {
                 logger.lifecycle("S2_BUILD_LOG\n$sb")
             }
         }
-        tasks.matching { it.name == "merge${cap}Assets" }.configureEach { dependsOn("s2BuildIdentity$cap") }
+        // identity 任务只注册了 debug 变体；release 不挂（否则 assembleProductionRelease 直接失败）
+        if (cap.endsWith("Debug")) tasks.matching { it.name == "merge${cap}Assets" }.configureEach { dependsOn("s2BuildIdentity$cap") }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 操行分 OAuth 凭证守卫（0.19.0）：production 包必须注入 XG_CLIENT_BASIC，
+// 缺失直接构建失败，防再发「本地未配置 secrets.properties」的空凭证包。
+// 凭证只在本地 gitignored secrets.properties（键 xg.client.basic），不入库。
+// CI/克隆无凭证只做编译检查时：加 -PallowEmptyXgSecret=true 显式放行，
+// 产出的包操行分不可用，禁止当正式包发布。
+// ---------------------------------------------------------------------------
+gradle.taskGraph.whenReady {
+    val buildsProductionApk = allTasks.any {
+        it.name.startsWith("assembleProduction") ||
+            it.name.startsWith("bundleProduction") ||
+            it.name.startsWith("installProduction") ||
+            it.name.startsWith("packageProduction")
+    }
+    val allowEmpty = (project.findProperty("allowEmptyXgSecret") as String?) == "true"
+    if (buildsProductionApk && secrets.getProperty("xg.client.basic", "").isBlank() && !allowEmpty) {
+        throw GradleException(
+            "secrets.properties 缺失或 xg.client.basic 为空：production 包会带空 OAuth 凭证，" +
+                "操行分将不可用。请在仓库根放本地 secrets.properties（gitignored，不入库）后重构建；" +
+                "仅编译检查可用 -PallowEmptyXgSecret=true 放行（该包禁止发布）。"
+        )
     }
 }

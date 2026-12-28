@@ -23,3 +23,12 @@ ANDROID_HOME=~/Android/Sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradle
 ```
 
 APK 输出 `app/build/outputs/apk/debug/app-debug.apk`，经 Windows adb 装机。
+
+## 发公告
+
+改仓库根 `announcement.json` 推送即生效（App 启动拉取，备用源自动切换）：
+
+- 顶层 `title/body/date/enabled`：恒填**最新一条**公告（旧版 App 只认顶层，靠它弹窗）。
+- `pinned`：置顶公告（使用说明），公告页永远排最上，不要动。
+- `items`：最新及往期公告列表，**最新在前**，不含置顶；发新公告时把新条目加到最前面，同时把顶层改成同一条。
+- 启动弹窗只弹最新一条（顶层/items 第一条），置顶与往期不会混弹；某条 `enabled:false` 即隐藏该条。

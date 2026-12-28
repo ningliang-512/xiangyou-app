@@ -32,10 +32,29 @@ eq('进度推JS', bridge.includes('__onUpdateProgress'), true);
 eq('设置检查更新入口', html.includes('id="btn-check-update"'), true);
 eq('更新Modal', html.includes('id="update-mask"') && html.includes('id="update-progress"'), true);
 eq('启动检查', html.includes('checkForUpdate(false)'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.18.2"') && gradle.includes('versionCode = 59'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.19.0"') && gradle.includes('versionCode = 61'), true);
 eq('更新日志0.15.1', html.includes("v:'0.15.1'"), true);
 eq('检查即时反馈', html.includes("sub.textContent = '检查中…'") && html.includes("showToast('正在检查更新…')") && html.includes('updateCheckBusy'), true);
 eq('检查按钮禁用转圈', html.includes("btn.disabled = true; btn.classList.add('loading')") && html.includes("btn.setAttribute('aria-busy', 'true')"), true);
 eq('检查超时恢复', html.includes("reject(new Error('timeout')), 15000") && html.includes("sub.textContent = '检查失败，点按重试'"), true);
+
+// 0.19.0 国内镜像兜底
+eq('镜像前缀实测两家', upd.includes('"https://gh-proxy.com/", "https://ghfile.geekertao.top/"'), true);
+eq('镜像域名白名单', upd.includes('MIRROR_HOSTS = setOf("gh-proxy.com", "ghfile.geekertao.top")') &&
+  upd.includes('u.host in APK_HOSTS || u.host in MIRROR_HOSTS'), true);
+eq('候选顺序主源>声明镜像>内置前缀', upd.includes('(listOf(apkUrl) + apkMirrors + MIRROR_PREFIXES.map { it + apkUrl }).distinct()'), true);
+eq('apkMirrors解析过滤非法', upd.includes('optJSONArray("apkMirrors")') && upd.includes('if (isAllowedApk(m)'), true);
+eq('逐候选重试全失败才抛', upd.includes('for (candidate in info.downloadCandidates())') &&
+  upd.includes('throw last ?: SourceException("apk download failed")'), true);
+eq('每候选同一sha校验', (upd.match(/sha != info\.sha256/g) || []).length === 1 &&
+  upd.indexOf('private fun tryDownload') < upd.indexOf('sha != info.sha256'), true);
+eq('version.json带镜像', Array.isArray(vjson.apkMirrors) && vjson.apkMirrors.length === 2 &&
+  vjson.apkMirrors[0] === 'https://gh-proxy.com/' + vjson.apkUrl &&
+  vjson.apkMirrors[1] === 'https://ghfile.geekertao.top/' + vjson.apkUrl, true);
+eq('凭证守卫', gradle.includes('allowEmptyXgSecret') && gradle.includes('assembleProduction') &&
+  gradle.includes('xg.client.basic'), true);
+eq('更新日志0.19.0补两项', html.includes('修复操行分：正式包补齐接入凭证') &&
+  html.includes('应用内更新加国内镜像兜底'), true);
+
 console.log(`inapp-update: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
