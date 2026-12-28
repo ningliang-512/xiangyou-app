@@ -34,7 +34,7 @@ const ids = ['set-dark-mode', 'set-start-page', 'set-font-size',
   'set-announce-popup', 'set-bg-hours'];
 ids.forEach(id => eq(id + ' 自定义', html.includes(
   'id="' + id + '" class="picker-native" data-picker-title='), true));
-eq('select 总数', (html.match(/<select /g) || []).length, 5);
+eq('select 总数', (html.match(/<select /g) || []).length, 6);
 eq('无内联 select 样式', html.includes('min-height:44px">\n          <option'), false);
 eq('原生 select 隐藏', html.includes('select.picker-native { display:none !important; }'), true);
 
@@ -56,8 +56,8 @@ eq('返回键关闭', html.includes('closePicker(); return true;'), true);
 eq('打开护栏', html.includes('mask.dataset.openedAt = String(Date.now());'), true);
 
 // 版本与日志
-eq('版本0.18.3', gradle.includes('versionName = "0.20.6"')
-  && gradle.includes('versionCode = 69'), true);
+eq('版本0.18.3', gradle.includes('versionName = "0.20.7"')
+  && gradle.includes('versionCode = 70'), true);
 eq('更新日志0.18.3', html.includes("v:'0.18.3'"), true);
 
 console.log(`custom-picker: ${pass} pass, ${fail} fail`);

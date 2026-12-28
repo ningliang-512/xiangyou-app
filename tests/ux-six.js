@@ -24,10 +24,10 @@ eq('手动浅色压系统', darkModeOn('light', true), false);
 eq('深色CSS变量', html.includes('html[data-theme="dark"]'), true);
 eq('设置深色开关', html.includes('id="set-dark-mode"'), true);
 // 下拉刷新
-eq('下拉达阈值', pullRefreshDecision(80, 0, false), true);
+eq('下拉达阈值', pullRefreshDecision(130, 0, false), true);
 eq('下拉不足', pullRefreshDecision(40, 0, false), false);
-eq('已滚动不触发', pullRefreshDecision(80, 100, false), false);
-eq('忙碌不触发', pullRefreshDecision(80, 0, true), false);
+eq('已滚动不触发', pullRefreshDecision(130, 100, false), false);
+eq('忙碌不触发', pullRefreshDecision(130, 0, true), false);
 // 滑切周
 eq('左滑下周', swipeWeekDelta(-90, 10), 1);
 eq('右滑上周', swipeWeekDelta(90, 10), -1);

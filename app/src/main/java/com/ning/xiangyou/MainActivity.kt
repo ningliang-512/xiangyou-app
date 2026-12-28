@@ -16,6 +16,15 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -43,6 +52,9 @@ class MainActivity : Activity() {
     @Volatile private var destroyed = false
     private var authObserver: ((AuthState) -> Unit)? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var splashView: View? = null
+    private var splashShownAt = 0L
+    private var splashHidden = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,9 +146,15 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(
                 view: WebView, request: android.webkit.WebResourceRequest
             ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
+
+            override fun onPageFinished(view: WebView, url: String) {
+                hideSplash()
+            }
         }
         webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { originBrowser }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
-        setContentView(FrameLayout(this).apply { setBackgroundColor(startBg); addView(webView) })
+        val root = FrameLayout(this).apply { setBackgroundColor(startBg); addView(webView) }
+        setContentView(root)
+        showSplash(root, startDark, startBg)
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         originBrowser = OriginBrowser(this, webView.parent as FrameLayout, chaoxing, shuidian)
         // F7: 读状态->注册观察->再读比较版本防漏
@@ -163,6 +181,92 @@ class MainActivity : Activity() {
         }
         webView.loadUrl("file:///android_asset/index.html")
         registerNetworkCallback()
+    }
+
+    /**
+     * 开屏丝滑入场（ning 2026-12-28）：黑白底与首帧同色，图标+应用名淡入微缩放，
+     * 页面加载完后整层淡出露出主页，消除系统闪屏→主页的割裂跳变。
+     * 最短展示 550ms 防一闪而过，2.5s 超时兜底防卡屏；系统关动画时直接移除。
+     */
+    private fun showSplash(root: FrameLayout, dark: Boolean, bg: Int) {
+        val fg = if (dark) Color.WHITE else Color.BLACK
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            // 与系统闪屏同形：前景色圆底 + 背景色横线，衔接不跳形
+            setColorFilter(bg)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(fg)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(120), dp(120))
+        }
+        val label = TextView(this).apply {
+            text = getString(R.string.app_name)
+            setTextColor(fg)
+            textSize = 20f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(icon); addView(label)
+            alpha = 0f; scaleX = 0.92f; scaleY = 0.92f
+        }
+        val splash = FrameLayout(this).apply {
+            setBackgroundColor(bg)
+            isClickable = true
+            addView(column, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
+        }
+        splashView = splash
+        splashShownAt = SystemClock.uptimeMillis()
+        root.addView(splash, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        if (animatorScale() == 0f) {
+            column.alpha = 1f; column.scaleX = 1f; column.scaleY = 1f
+        } else {
+            column.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(380).setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
+        Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, 2500)
+    }
+
+    private fun animatorScale(): Float = try {
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    } catch (_: Exception) { 1f }
+
+    private fun hideSplash() {
+        if (splashHidden) return
+        val splash = splashView ?: return
+        val elapsed = SystemClock.uptimeMillis() - splashShownAt
+        if (elapsed < 550) {
+            Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, 550 - elapsed)
+            return
+        }
+        splashHidden = true
+        if (animatorScale() == 0f || destroyed) {
+            (splash.parent as? FrameLayout)?.removeView(splash)
+            splashView = null
+            return
+        }
+        splash.animate().alpha(0f).setDuration(320)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction {
+                (splash.parent as? FrameLayout)?.removeView(splash)
+                splashView = null
+            }.start()
     }
 
     /** A6：WebView visibilitychange 在切应用回前台时不保证触发，原生 resume 补一刀（JS 侧节流）。 */

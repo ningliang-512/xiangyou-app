@@ -821,6 +821,15 @@ try {
           <option value="large">大</option>
           <option value="xlarge">特大</option>
         </select></div>
+      <div class="row"><span>字体<div class="hint">全局字体，立即生效（设备无此字体时自动回退）</div></span>
+        <select id="set-font-family" class="picker-native" data-picker-title="字体">
+          <option value="system">系统</option>
+          <option value="hei">黑体</option>
+          <option value="song">宋体</option>
+          <option value="kai">楷书</option>
+          <option value="fangsong">仿宋</option>
+          <option value="yuan">圆体</option>
+        </select></div>
       <div class="row"><div>周末无课时隐藏<div class="hint">周六周日没课就不占位，有课自动显示</div></div>
         <input type="checkbox" id="set-hide-weekend"></div>
       <div class="row"><div>震动反馈<div class="hint">点按底栏/开关与长按课程时轻震</div></div>
@@ -1143,7 +1152,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
     notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
     classDnd: false, announcePopup: 'always', startPage: 'home',
-    fontSize: 'standard', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true
+    fontSize: 'standard', fontFamily: 'system', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -1276,6 +1285,18 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         document.body.style.zoom = String(fontScaleOf(settings.fontSize));
     } catch (e) {}
   }
+  const FONT_STACKS = {
+    system: '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif',
+    hei: '"Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif',
+    song: '"Noto Serif CJK SC","Source Han Serif SC","Songti SC",SimSun,serif',
+    kai: 'KaiTi,STKaiti,"Kaiti SC","Noto Serif CJK SC",serif',
+    fangsong: 'FangSong,STFangsong,"Fangsong SC","Noto Serif CJK SC",serif',
+    yuan: '"Yuanti SC","PingFang SC","Microsoft YaHei",sans-serif'
+  };
+  function fontStackOf(v) { return FONT_STACKS[v] || FONT_STACKS.system; }
+  function applyFontFamily() {
+    try { if (document.body && document.body.style) document.body.style.fontFamily = fontStackOf(settings.fontFamily); } catch (e) {}
+  }
   function haptic(kind) {
     const ms = hapticMs(settings.vibrate !== false, kind);
     if (!ms) return;
@@ -1300,8 +1321,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (document.documentElement && document.documentElement.dataset)
       document.documentElement.dataset.theme = darkModeOn(settings.darkMode, sys) ? 'dark' : 'light';
   }
+  // 下拉刷新（0.20.7）：触发距离加大到 120px 防误触；指示器走橡皮筋阻尼，
+  // 拉得越远跟手越慢，手感不再一碰就刷
   function pullRefreshDecision(dy, scrollY, busy) {
-    return !busy && scrollY <= 0 && dy >= 70;
+    return !busy && scrollY <= 0 && dy >= 120;
+  }
+  function pullOffset(dy) {
+    if (!(dy > 0)) return 0;
+    return Math.round(88 * (1 - Math.exp(-dy / 150)));
   }
   function swipeWeekDelta(dx, dy) {
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
@@ -1609,7 +1636,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         $('conduct-login').style.display = 'block';
       } else if (yAct === 'establish') {
         establishYwtb(st.ywtbUser, ++ywtbSess.nextEpoch);
-        $('conduct-result').style.display = 'none';
+        const cc2 = store.get('cache_conduct', null);
+        if (cacheVisible(cc2, ywtbSess.owner) && typeof renderConduct === 'function') renderConduct(cc2.records, true);
+        else $('conduct-result').style.display = 'none';
       } else if (yAct === 'hide') {
         ywtbDisplayBlocked = true; ywtbBlockEpoch++;
         hideYwtbDisplay();
@@ -2178,6 +2207,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
   let currentPage = 'home';
   let navStack = [];
+  const pageScroll = {};  // 每页离开时滚动位置，返回时恢复停留处
   function navPush(stack, current, target, primaryPages) {
     if (!target || target === current) return stack.slice();
     if (primaryPages.includes(target)) return [];
@@ -2195,6 +2225,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return { action: 'exit', stack: [] };
   }
   function showPage(name, opts) {
+    try { pageScroll[currentPage] = window.scrollY || 0; } catch (e) {}
     const from = PAGE_ORDER.indexOf(primaryPage), to = PAGE_ORDER.indexOf(name);
     const el = $('page-' + name);
     if (el && el.style && el.style.setProperty)
@@ -2211,7 +2242,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const tabbar = document.querySelector('.tabbar');
     if (tabbar && tabbar.style && tabbar.style.setProperty)
       tabbar.style.setProperty('--tab-i', String(Math.max(PAGE_ORDER.indexOf(tabName), 0)));
-    window.scrollTo(0, 0);
+    window.scrollTo(0, (opts && opts.fromBack) ? (pageScroll[name] || 0) : 0);
     if (typeof syncJwPanelVisibility === 'function') syncJwPanelVisibility(name);
     if (isPrimary) syncLoginStates();
   }
@@ -3423,6 +3454,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
   const CHANGELOG = [
+    { v:'0.20.7', d:'2026-12-28', items:['开屏丝滑入场：图标淡入微缩放，加载完淡出衔接主页，不再割裂跳变','返回上一级恢复滚动停留处，不再跳回顶部','字体可选：系统/黑体/宋体/楷书/仿宋/圆体（设置→外观）','修复操行分冷启动缓存被误删不显示','下拉刷新幅度加大并加阻尼，不再轻碰就刷'] },
     { v:'0.20.6', d:'2026-12-28', items:['乐校通重定向手动校验域名，令牌不随跳转外流','更新检查流式限长，授权安装权限后复用已下载包免重下'] },
     { v:'0.20.5', d:'2026-12-28', items:['卫生检查页简略：顶部最新分数与平均/优秀次数，列表一行一条，默认最近 8 条可展开全部'] },
     { v:'0.20.4', d:'2026-12-28', items:['安全修复：乐校通业务域名只接受官方域名，登录响应不能把会话票据带到其他主机','应用内更新支持相对重定向地址，合法镜像下载更稳'] },
@@ -3478,6 +3510,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const ap = $('set-announce-popup'); if (ap) ap.value = settings.announcePopup || 'always';
     const sp = $('set-start-page'); if (sp) sp.value = startPageOf(settings.startPage);
     const fs = $('set-font-size'); if (fs) fs.value = settings.fontSize || 'standard';
+    const ff = $('set-font-family'); if (ff) ff.value = settings.fontFamily || 'system';
     const hw = $('set-hide-weekend'); if (hw) hw.checked = settings.hideWeekendEmpty !== false;
     const vb = $('set-vibrate'); if (vb) vb.checked = settings.vibrate !== false;
     const bh = $('set-bg-hours'); if (bh) bh.value = String(bgSyncHoursOf(settings.bgSyncHours));
@@ -3525,6 +3558,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       settings.fontSize = e.target.value; saveSettings(); applyFontSize();
       const opt = e.target.selectedOptions && e.target.selectedOptions[0];
       showToast('✓ 字体大小：' + (opt ? opt.textContent : e.target.value));
+    });
+    const ffEl = $('set-font-family');
+    if (ffEl) ffEl.addEventListener('change', e => {
+      settings.fontFamily = e.target.value; saveSettings(); applyFontFamily();
+      const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+      showToast('✓ 字体：' + (opt ? opt.textContent : e.target.value));
     });
     const hwEl = $('set-hide-weekend');
     if (hwEl) hwEl.addEventListener('change', e => {
@@ -4097,7 +4136,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   function establishYwtb(user, epoch) {
     if (sessEstablish(ywtbSess, user, epoch)) {
-      store.del('cache_conduct'); store.del('cache_hygiene');
+      // 冷启动 owner 由空建立同账号时保留本人缓存（此前误删导致操行分不显示）；换账号才清
+      const cc = store.get('cache_conduct', null);
+      if (!cc || cc.owner !== user) store.del('cache_conduct');
+      const ch = store.get('cache_hygiene', null);
+      if (!ch || ch.owner !== user) store.del('cache_hygiene');
       $('conduct-list').innerHTML = ''; $('hygiene-body').innerHTML = '';
       $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
     }
@@ -5636,16 +5679,27 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       const t = e.touches && e.touches[0]; if (!t || !pulling) return;
-      const dy = t.clientY - startY;
-      const ind = $('pull-indicator');
-      if (ind && dy > 24 && window.scrollY <= 0) {
-        ind.textContent = dy >= 70 ? '松开刷新' : '下拉刷新';
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      const ind = $('pull-indicator'); if (!ind) return;
+      if (dy > 36 && dy > Math.abs(dx) && window.scrollY <= 0) {
+        ind.textContent = pullRefreshDecision(dy, 0, false) ? '松开刷新' : '下拉刷新';
+        ind.style.transition = 'none';
+        ind.style.transform = 'translate(-50%,' + (pullOffset(dy) - 8) + 'px)';
         ind.classList.add('show');
+      } else {
+        ind.classList.remove('show');
+        ind.style.transform = ''; ind.style.transition = '';
       }
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => {
+      pulling = false;
+      const ind = $('pull-indicator');
+      if (ind) { ind.classList.remove('show'); ind.style.transform = ''; ind.style.transition = ''; }
     }, { passive: true });
     document.addEventListener('touchend', e => {
       const t = e.changedTouches && e.changedTouches[0];
-      const ind = $('pull-indicator'); if (ind) ind.classList.remove('show');
+      const ind = $('pull-indicator');
+      if (ind) { ind.classList.remove('show'); ind.style.transform = ''; ind.style.transition = ''; }
       if (!t) return;
       const dx = t.clientX - startX, dy = t.clientY - startY;
       // 课表页左右滑切周（只在课表分区）
@@ -5656,7 +5710,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           renderKb(); return;
         }
       }
-      if (!pullRefreshDecision(dy, window.scrollY, false)) return;
+      if (dy <= Math.abs(dx) || !pullRefreshDecision(dy, window.scrollY, false)) return;
       if (ind) { ind.textContent = '刷新中…'; ind.classList.add('show');
         setTimeout(() => ind.classList.remove('show'), 1200); }
       if (currentPage === 'water') refreshWater(false);
@@ -5670,7 +5724,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!document.hidden && currentPage === 'home') renderHome();
   }, 60000);
   window.__onSystemTheme = dark => { nativeSystemDark = !!dark; applyTheme(); };
-  applyTheme(); if (typeof applyFontSize === 'function') applyFontSize();
+  applyTheme(); if (typeof applyFontSize === 'function') applyFontSize(); if (typeof applyFontFamily === 'function') applyFontFamily();
   try {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) mq.addEventListener('change', applyTheme);
