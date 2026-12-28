@@ -32,6 +32,7 @@ class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private lateinit var jwWebLogin: JwWebLogin
+    private lateinit var originBrowser: OriginBrowser
     private lateinit var store: CryptoStore
     private val shuidian = ShuidianClient()
     private val chaoxing = ChaoxingClient()
@@ -107,9 +108,10 @@ class MainActivity : Activity() {
                 view: WebView, request: android.webkit.WebResourceRequest
             ): Boolean = !request.url.toString().startsWith("file:///android_asset/")
         }
-        webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
+        webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { originBrowser }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
         setContentView(FrameLayout(this).apply { addView(webView) })
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
+        originBrowser = OriginBrowser(this, webView.parent as FrameLayout, chaoxing, shuidian)
         // F7: 读状态->注册观察->再读比较版本防漏
         val seenVersion = java.util.concurrent.atomic.AtomicLong(CryptoStore.jwState().version)
         fun deliver(st: AuthState) {
@@ -161,6 +163,10 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (::originBrowser.isInitialized && originBrowser.isOpen) {
+            originBrowser.handleBack()
+            return
+        }
         if (jwWebLogin.isOpen) {
             val cb = jwWebLogin.cancelCbId()
             jwWebLogin.close()

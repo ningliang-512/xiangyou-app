@@ -1,0 +1,40 @@
+// 0.16.1 一键跳转原系统隔离：node tests/origin-jump.js
+const fs = require('fs');
+const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
+const origin = fs.readFileSync('app/src/main/java/com/ning/xiangyou/OriginBrowser.kt', 'utf8');
+const bridge = fs.readFileSync('app/src/main/java/com/ning/xiangyou/Bridge.kt', 'utf8');
+const main = fs.readFileSync('app/src/main/java/com/ning/xiangyou/MainActivity.kt', 'utf8');
+const gradle = fs.readFileSync('app/build.gradle.kts', 'utf8');
+let pass = 0, fail = 0;
+const eq = (n, a, b) => { if (a === b) pass++; else { fail++; console.log('FAIL', n, a, b); } };
+
+// 入口：查询页 3 + 设置账号行 3
+eq('origin按钮6个', (html.match(/data-origin="(jw|sd|ywtb)"/g) || []).length, 6);
+eq('查询页原系统按钮', (html.match(/class="origin-btn"/g) || []).length, 3);
+eq('设置原系统按钮', (html.match(/class="acct-origin-btn"/g) || []).length, 3);
+eq('JS只传枚举', html.includes("callNative('openOrigin', el.dataset.origin)"), true);
+eq('JS不传URL', /openOrigin'[^)]*https?:/.test(html), false);
+
+// 原生白名单写死
+eq('教务地址写死', origin.includes('ChaoxingClient.BASE + "/admin"'), true);
+eq('水电地址写死', origin.includes('ShuidianClient.BASE'), true);
+eq('一网通办地址写死', origin.includes('ywtb.hnxyjf.com'), true);
+eq('未知目标拒绝', bridge.includes('OriginBrowser.targetOf(target)') && bridge.includes('未知目标'), true);
+eq('导航白名单', origin.includes('hostAllowed(t, u.host)'), true);
+eq('SSL不绕过', origin.includes('handler.cancel()'), true);
+
+// 隔离：无JS桥、不回写、关闭清理、网页登录冲突拦截
+eq('无JS桥', /\.addJavascriptInterface\(/.test(origin), false);
+eq('不回写存储', /store\.put|persistJw|restore\(/.test(origin), false);
+eq('只读注入快照', origin.includes('snapshotCookies()'), true);
+eq('一网通办不注入token', origin.includes('Target.YWTB -> Unit'), true);
+eq('关闭清域Cookie', origin.includes('clearDomainCookies(t)'), true);
+eq('关闭清token残留', origin.includes("removeItem('uisAccessToken')"), true);
+eq('网页登录中拦截', bridge.includes('jwWebLogin().isOpen'), true);
+eq('返回键先浮层', main.indexOf('originBrowser.handleBack()') < main.indexOf('jwWebLogin.isOpen'), true);
+eq('关文件访问', origin.includes('allowFileAccess = false'), true);
+
+eq('版本0.16.1', gradle.includes('"0.16.1"') && gradle.includes('versionCode = 55'), true);
+eq('更新日志0.16.1', html.includes("v:'0.16.1'"), true);
+console.log(`origin-jump: ${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);

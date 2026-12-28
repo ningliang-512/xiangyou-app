@@ -95,7 +95,7 @@ eq('权限页勿扰行', html.includes("title: '勿扰权限'"), true);
 
 // 版本
 const gradle = read('app/build.gradle.kts');
-eq('版本0.16.0', gradle.includes('"0.16.0"') && gradle.includes('versionCode = 54'), true);
+eq('版本0.16.1', gradle.includes('"0.16.1"') && gradle.includes('versionCode = 55'), true);
 eq('更新日志0.16.0', html.includes("v:'0.16.0'"), true);
 
 console.log(`five-features: ${pass} pass, ${fail} fail`);

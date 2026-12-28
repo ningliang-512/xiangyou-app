@@ -27,6 +27,7 @@ class Bridge(
     private val chaoxing: ChaoxingClient,
     private val lextong: LextongClient,
     private val jwWebLogin: () -> JwWebLogin,
+    private val originBrowser: () -> OriginBrowser = { throw IllegalStateException("origin browser not wired") },
     private val reply: (String, JSONObject) -> Unit,
     private val runAsync: (String, () -> JSONObject) -> Unit,
     private val evalJs: (String) -> Unit = {}
@@ -157,6 +158,22 @@ class Bridge(
             }
             JSONObject().put("ok", true).put("installing", true)
         }
+    }
+
+    /** 一键跳转原系统：JS 只传目标枚举，地址写死 OriginBrowser 白名单。 */
+    @JavascriptInterface
+    fun openOrigin(cbId: String, target: String) {
+        val t = OriginBrowser.targetOf(target)
+        if (t == null) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "未知目标"))
+            return
+        }
+        if (jwWebLogin().isOpen) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "网页登录进行中，先完成或取消"))
+            return
+        }
+        originBrowser().open(t)
+        reply(cbId, JSONObject().put("ok", true))
     }
 
     @JavascriptInterface
