@@ -176,6 +176,8 @@ object KbSync {
         val cj = client.cookieJson()
         // 网络返回后重新校验，独立入队写回（cookies + 指纹多记录读改写串行）
         CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+            val nowSt = CryptoStore.jwState()
+            if (nowSt.gen != st0.gen || nowSt.owner != st0.owner || store.get("jiaowu_user") != user) return@enqueueJwIfCurrent
             if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return@enqueueJwIfCurrent
             store.putJwAuth(mapOf("jiaowu_cookies" to cj))
             if (semester.isBlank() || semester.length > 64) return@enqueueJwIfCurrent
@@ -237,7 +239,8 @@ object KbSync {
             snap.fetchRooms()
             val oid = snap.openId; val cj = snap.cookieJson()
             CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
-                // 入队后事务可能已开始：写回前复核 sd 门控（putSdAuth 本身也查 pending）
+                val nowSt = CryptoStore.sdState()
+                if (nowSt.gen != st0.gen || nowSt.owner != st0.owner || store.get("shuidian_user") != user) return@enqueueSdIfCurrent
                 if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
                     store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
                 }
@@ -253,6 +256,8 @@ object KbSync {
             fresh.fetchRooms()
             val oid = fresh.openId; val cj = fresh.cookieJson()
             val published = CryptoStore.enqueueSdIfCurrent(st0.gen, st0.owner) {
+                val nowSt = CryptoStore.sdState()
+                if (nowSt.gen != st0.gen || nowSt.owner != st0.owner || store.get("shuidian_user") != user) return@enqueueSdIfCurrent
                 if (!store.hasSdPending() && !CryptoStore.sdPersistenceUnconfirmed) {
                     store.putSdAuth(mapOf("shuidian_openid" to oid, "shuidian_cookies" to cj))
                 }
@@ -298,6 +303,8 @@ object KbSync {
         val fp = fingerprint(html)
         val cj = client.cookieJson()
         CryptoStore.enqueueJwIfCurrent(st0.gen, st0.owner) {
+            val nowSt = CryptoStore.jwState()
+            if (nowSt.gen != st0.gen || nowSt.owner != st0.owner || store.get("jiaowu_user") != user) return@enqueueJwIfCurrent
             if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return@enqueueJwIfCurrent
             store.putJwAuth(mapOf("jiaowu_cookies" to cj))
             val key = "grades_fp_" + user.length + ":" + user

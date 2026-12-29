@@ -1248,6 +1248,40 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (s && s.lxt) plan.push('lxt');
     return plan;
   }
+  // 新鲜度统一口径（0.21.7）：30 分钟内最新，24 小时内缓存，超过已过期；四源共用
+  function freshnessOf(updatedAt, now) {
+    const age = (now || Date.now()) - Number(updatedAt || 0);
+    if (!updatedAt || !isFinite(age)) return 'stale';
+    if (age <= 30 * 60000) return 'fresh';
+    if (age <= 86400000) return 'cache';
+    return 'stale';
+  }
+  function freshnessLabel(updatedAt, now) {
+    const f = freshnessOf(updatedAt, now);
+    return f === 'fresh' ? '最新' : f === 'cache' ? '缓存' : '已过期';
+  }
+  // 教务 quality 随年龄衰减：存的是 fresh 但已过 30 分钟/24 小时，不再标最新
+  function jwQuality(c, now) {
+    if (!c) return 'cache';
+    if (c.quality === 'partial') return 'partial';
+    if (c.quality !== 'fresh') return 'cache';
+    return freshnessOf(c.updatedAt, now) === 'fresh' ? 'fresh' : 'cache';
+  }
+  // 刷新失败持久标记（owner 绑定）：旧值不静默当现值，成功清标记
+  function setSrcStatus(src, ok, msg, owner) {
+    store.set('status_' + src, { ok: !!ok, msg: msg || '', at: Date.now(), owner: owner || '' });
+  }
+  function srcStatus(src, owner) {
+    const st = store.get('status_' + src, null);
+    if (!st) return null;
+    if (owner && st.owner && st.owner !== owner) return null;
+    return st;
+  }
+  function failMarkHtml(src, owner) {
+    const st = srcStatus(src, owner);
+    return (st && !st.ok)
+      ? '<br><span class="fail">上次刷新失败</span>（' + fmtTime(st.at) + '）：' + esc(st.msg) : '';
+  }
   function latestSyncAt(times) {
     let best = 0;
     (Array.isArray(times) ? times : []).forEach(t => {
@@ -1751,7 +1785,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 一级页：概览/课表/水电/操行分（底部导航）；二级页：设置（右上角进，返回回一级）
   // 教务页内的课表/考试/成绩是课表一级页下的二级分段，不占底部导航
   let primaryPage = 'home';
-  let lxtLoggedInKnown = null;  // null=未确认，不在概览显示乐校通旧缓存
+  let lxtLoggedInKnown = null; let lxtOwnerKnown = '';  // null=未确认，不在概览显示乐校通旧缓存
 
   // 生产同步协调：stale 通道完全跳过副作用（不 invalidate/establish/阻断/DOM/缓存）
   function applySyncResult(st, stale) {
@@ -1761,7 +1795,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         sessInvalidate(ywtbSess); reqSeq.conduct++; reqSeq.hygiene++;
         // loading 收尾：序号失效后旧请求 finally 不再恢复按钮，由失效入口主动恢复
         setBtnLoading('btn-conduct', false); setBtnLoading('btn-hygiene', false);
-        store.del('cache_conduct'); store.del('cache_hygiene');
+        store.del('cache_conduct'); store.del('cache_hygiene'); store.del('status_conduct'); store.del('status_hygiene');
         hideYwtbDisplay();
         $('conduct-login').style.display = 'block';
       } else if (yAct === 'establish') {
@@ -1907,10 +1941,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } catch(e) { /* coordinateSync 已按通道 fail-closed */ }
     try {
       const lx = await callNative('lxtState');
-      lxtLoggedInKnown = !!lx.loggedIn;
+      lxtLoggedInKnown = !!lx.loggedIn; lxtOwnerKnown = lx.owner || '';
       $('lxt-login').style.display = lx.loggedIn ? 'none' : 'block';
       $('lxt-result').style.display = lx.loggedIn ? 'block' : 'none';
-      if (lx.loggedIn) { const c = store.get('cache_lxt_balance', null); if (c) renderLxtBalance(c.balance, c.updatedAt); }
+      if (lx.loggedIn) { const c = getLxtCache(); if (c) renderLxtBalance(c.balance, c.updatedAt); }
       renderHome();
     } catch(e) {}
   }
@@ -2775,7 +2809,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const st = waterStatus();
     let meta = '';
     if (cache) meta += (fromCache
-      ? '<span class="badge">' + (Date.now() - cache.updatedAt > 86400000 ? '已过期' : '缓存') + '</span> ' : '') +
+      ? '<span class="badge">' + (typeof freshnessLabel === 'function' ? freshnessLabel(cache.updatedAt) : '缓存') + '</span> ' : '') +
       '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：智慧水电';
     if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
     else if (st && st.ok) meta += '<br><span class="ok">刷新成功</span>';
@@ -2835,6 +2869,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   function onWaterFresh(rooms, cap) {
     if (!sessValid(cap, sdSess, reqSeq.sd)) return;
+    if (!rooms || !rooms.length) {
+      // 空 rooms 不覆盖好缓存、不误报低余额（0.21.7）
+      setWaterStatus(false, '水电返回空数据，已保留上次余额', 'empty');
+      const raw0 = store.get('cache_water', null);
+      const c0 = cacheVisible(raw0, sdSess.owner) ? raw0 : null;
+      if (c0) renderWater(c0.rooms, true);
+      showError($('sd-error2'), '刷新失败：水电返回空数据，显示的是上次余额');
+      renderHome();
+      return false;
+    }
     if (!sdWaterWriteAllowed(cap)) return;
     if (sdDisplayBlocked && cap.kind !== 'login') return;
     if (displaySuppressed(sdDisplayBlocked, cap.blockEpoch, sdBlockEpoch)) return;
@@ -3165,6 +3209,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       }
       establishSd(user, cap.epoch); sdDisplayBlocked = false;
       clearSdBanners();
+      if (res.roomsError || !res.rooms || !res.rooms.length)
+        showError($('sd-error2'), '登录成功，但余额取数失败，点刷新重试（上次余额已保留）');
       onWaterFresh(res.rooms, cap);
       const pendingLeft = await sdReconcilePendingAfterLogin();
       // 收尾窗口里的同步可能再次隐藏已确认会话。只有本登录操作自己的成功确认可以恢复展示。
@@ -3361,11 +3407,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         nowLine += ' · 今天没课';
         if (courseTitle) courseTitle.textContent = '今天没课';
         if (courseMeta) courseMeta.textContent = '更新于 ' + fmtTime(kb.updatedAt) +
-          (kb.quality !== 'fresh' ? '（缓存）' : '');
+          (jwQuality(kb) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(kb.updatedAt) : '缓存') + '）' : '');
         $('home-next-course').innerHTML =
           '<div class="state"><div class="state-t">今天没课</div>' +
           '<div class="state-d">课表更新于 ' + fmtTime(kb.updatedAt) +
-          (kb.quality !== 'fresh' ? '（缓存）' : '') + '，去课表页看本周安排。</div>' +
+          (jwQuality(kb) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(kb.updatedAt) : '缓存') + '）' : '') + '，去课表页看本周安排。</div>' +
           '<button class="btn btn-secondary" data-goto="course">看课表</button></div>';
       } else {
         if (st.current >= 0) {
@@ -3380,7 +3426,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         }
         if (courseTitle) courseTitle.textContent = '今天 ' + list.length + ' 门课';
         if (courseMeta) courseMeta.textContent = '更新于 ' + fmtTime(kb.updatedAt) +
-          (kb.quality !== 'fresh' ? '（缓存）' : '');
+          (jwQuality(kb) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(kb.updatedAt) : '缓存') + '）' : '');
         $('home-next-course').innerHTML = list.map((x, i) =>
           tlCourseHtml(x, i === st.current ? 'now'
             : (st.timed && st.next >= 0 && i < st.next) || (st.timed && st.next < 0 && st.current < 0) ? 'past' : '',
@@ -3461,7 +3507,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         (r['考场座位号'] ? ' · 座位 ' + esc(r['考场座位号']) : '') +
         (ne.sameDay > 1 ? ' · 当天共 ' + ne.sameDay + ' 场' : '') +
         '<br>共 ' + ne.total + ' 场 · 更新于 ' + fmtTime(ne.updatedAt) +
-        (ne.quality !== 'fresh' ? '（缓存）' : '') + ' · 点看全部考试</div></button>';
+        (jwQuality(ne) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(ne.updatedAt) : '缓存') + '）' : '') + ' · 点看全部考试</div></button>';
     } else if (ne && ne.unknown) {
       examHtml = '<button class="card card-link" data-goto="course" data-jw-tab="exam">' +
         '<div class="row"><span><b>考试</b></span>' + uiBadge('日期无法识别', 'muted') + '</div>' +
@@ -3472,7 +3518,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
 
     // 乐校通只在查询/设置出现，仪表盘不显示其状态（雾蓝设计定稿）
-    const lxtCache = lxtLoggedInKnown ? store.get('cache_lxt_balance', null) : null;
+    const lxtCache = getLxtCache();
     document.querySelectorAll('#home-next-course .course-card').forEach(card =>
       card.addEventListener('click', () => showCourseDetail(window._homeMerged[+card.dataset.idx])));
     if (typeof pushWidgetData === 'function') pushWidgetData();
@@ -3515,7 +3561,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     };
     if (cache) setRow('campus-water', 'campus-water-desc', fmtMoney(totalOf(cache.rooms)),
       '账户余额 · 更新于 ' + fmtTime(cache.updatedAt) +
-      (Date.now() - cache.updatedAt > 86400000 ? ' · 已过期' : ''));
+      ((typeof freshnessOf === 'function' ? freshnessOf(cache.updatedAt) : 'cache') !== 'fresh' ? ' · ' + (typeof freshnessLabel === 'function' ? freshnessLabel(cache.updatedAt) : '缓存') : ''));
     else setRow('campus-water', 'campus-water-desc', '—', '未登录 · 点此登录');
     const gradesCache = jwCache('grades');
     if (ne && ne.row) setRow('campus-exam', 'campus-exam-desc',
@@ -3540,13 +3586,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     else setRow('campus-conduct', 'campus-conduct-desc', '—', '一网通办未登录 · 点此登录');
     if (lxtCache && lxtCache.balance) setRow('campus-lxt', 'campus-lxt-desc',
       '¥' + (lxtCache.balance.moneyCents / 100).toFixed(2),
-      (Date.now() - lxtCache.updatedAt >= 86400000 ? '缓存 · ' : '') +
+      ((typeof freshnessOf === 'function' ? freshnessOf(lxtCache.updatedAt) : 'cache') !== 'fresh' ? (typeof freshnessLabel === 'function' ? freshnessLabel(lxtCache.updatedAt) : '缓存') + ' · ' : '') +
       '更新于 ' + fmtTime(lxtCache.updatedAt) + ' · 个人余额');
     else if (lxtLoggedInKnown === false) setRow('campus-lxt', 'campus-lxt-desc', '—', '未登录 · 验证码登录');
     else if (lxtLoggedInKnown) setRow('campus-lxt', 'campus-lxt-desc', '—', '已登录 · 尚未查询');
     else setRow('campus-lxt', 'campus-lxt-desc', '—', '状态未确认 · 个人余额');
     if (kb) setRow('campus-kb', 'campus-kb-desc', kb.data.courses.length + ' 节',
-      '全部课表 · 更新于 ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : ''));
+      '全部课表 · 更新于 ' + fmtTime(kb.updatedAt) + (jwQuality(kb) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(kb.updatedAt) : '缓存') + '）' : ''));
     else setRow('campus-kb', 'campus-kb-desc', '—', '未登录教务 · 点此登录');
 
     // 上次同步：各数据源最近一次成功更新时间（没有就明说尚未同步）
@@ -3687,7 +3733,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (jwEl) jwEl.textContent = kb
       ? (jst && !jst.ok && /登录|验证码/.test(jst.msg)
           ? '已过期 · 上次刷新成功 ' + fmtTime(kb.updatedAt)
-          : '已登录 · ' + fmtTime(kb.updatedAt) + (kb.quality !== 'fresh' ? '（缓存）' : ''))
+          : '已登录 · ' + fmtTime(kb.updatedAt) + (jwQuality(kb) !== 'fresh' ? '（' + (typeof freshnessLabel === 'function' ? freshnessLabel(kb.updatedAt) : '缓存') + '）' : ''))
       : (typeof jwOwner !== 'undefined' && jwOwner ? '未确认' : '未登录');
     const rawW = store.get('cache_water', null);
     const w = (!sdDisplayBlocked && cacheVisible(rawW, sdSess.owner)) ? rawW : null;
@@ -3703,14 +3749,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const ywtbEl = $('set-src-ywtb');
     if (ywtbEl) ywtbEl.textContent = conductC ? '已登录 · ' + fmtTime(conductC.updatedAt)
       : (ywtbSess.owner ? '已登录 · 尚未查询' : '未登录');
-    const lxtC = lxtLoggedInKnown ? store.get('cache_lxt_balance', null) : null;
+    const lxtC = getLxtCache();
     const lxtBal = $('set-lxt-balance');
     if (lxtBal) lxtBal.textContent = lxtC && lxtC.balance
       ? '¥' + (lxtC.balance.moneyCents / 100).toFixed(2) + ' · ' + fmtTime(lxtC.updatedAt)
       : '';
     const lxtEl = $('set-src-lxt');
     if (lxtEl) lxtEl.textContent = lxtC
-      ? (Date.now() - lxtC.updatedAt >= 86400000 ? '缓存 · ' : '已登录 · ') + fmtTime(lxtC.updatedAt)
+      ? ((typeof freshnessOf === 'function' ? freshnessOf(lxtC.updatedAt) : 'cache') !== 'fresh' ? (typeof freshnessLabel === 'function' ? freshnessLabel(lxtC.updatedAt) : '缓存') + ' · ' : '已登录 · ') + fmtTime(lxtC.updatedAt)
       : (lxtLoggedInKnown ? '已登录 · 尚未查询'
         : (lxtLoggedInKnown === false ? '未登录' : '未确认'));
   }
@@ -3727,6 +3773,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.7', d:'2026-12-30', items:['数据可信度：乐校通/操行分缓存绑定账号，换号不串数据','不记住密码时清除已存一网通办凭证','水电返回空数据不再覆盖上次余额','四源新鲜度统一：最新/缓存/已过期，刷新失败有持久标记'] },
     { v:'0.21.6', d:'2026-12-30', items:['安全加固：操行分/教务隐藏页面锁定官方域名，防跳转到仿冒页面','主界面加内容安全策略并关闭文件访问，教务取数只许课表/考试/成绩三页','原系统跳转防降级：教务/学工只走加密连接'] },
     { v:'0.21.5', d:'2026-12-30', items:['错误提示统一中文分类：断网/超时/账号密码/登录失效/学校系统异常，不再显示英文报错','本地保存失败会提示并记入诊断信息，不再假装保存成功','提醒/勿扰排程逐条记录，失败提示并记入诊断信息'] },
     { v:'0.21.4', d:'2026-12-29', items:['修复卫生检查已登录却显示尚未查询：启动恢复卫生缓存，已登录可直接查询','修复查询页操行分卡不显示分数：从学工原始数据解析德育操行分','修复内容钻到状态栏下面：顶部留出状态栏高度，浅色深图标/深色浅图标','修复应用内切深色后状态栏留白仍是白底：窗口与页面底色随主题一起切换','密码框默认强制隐藏、切页自动复位隐藏，眼睛图标与显示状态保持一致','设置改名：提醒中心→消息记录、提醒→提醒设置；公告副标题一行省略，列表箭头改浅灰','教务登录/同步失败弹提示并注明清理凭证入口；主题重复触发去重，减轻新设备登录频闪'] },
@@ -4540,9 +4587,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function jwMeta(kind) {
     const c = jwCache(kind), st = (store.get('jw_status', {}) || {})[kind] || store.get('status_jw', null);
     let meta = '';
-    if (c) meta += (c.quality === 'fresh' ? '<span class="ok">最新有效</span>'
-      : c.quality === 'partial' ? '<span class="stale">部分有效</span>'
-      : '<span class="stale">缓存有效</span>') +
+    if (c) meta += (jwQuality(c) === 'fresh' ? '<span class="ok">最新有效</span>'
+      : jwQuality(c) === 'partial' ? '<span class="stale">部分有效</span>'
+      : '<span class="stale">' + (typeof freshnessLabel === 'function' ? freshnessLabel(c.updatedAt) : '缓存') + '</span>') +
       ' · 更新于 ' + fmtTime(c.updatedAt) + ' · 来源：超星教务' +
       (c.semester ? ' · ' + esc(c.semester) : '');
     if (st && !st.ok) meta += `<br><span class="fail">上次刷新失败</span>（${fmtTime(st.at)}）：${esc(st.msg)}`;
@@ -4569,7 +4616,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const c = jwCache(kind);
       const count = c ? (kind === 'kb' ? c.data.courses.length + ' 节课' : c.data.rows.length + ' 条') : '未同步';
       const info = c
-        ? (c.quality === 'fresh' ? '<span class="badge ok">最新</span>' : '<span class="badge">缓存</span>') +
+        ? (jwQuality(c) === 'fresh' ? '<span class="badge ok">最新</span>' : '<span class="badge">' + (typeof freshnessLabel === 'function' ? freshnessLabel(c.updatedAt) : '缓存') + '</span>') +
           ' ' + count + ' · ' + fmtTime(c.updatedAt)
         : '<span class="badge muted">未同步</span>';
       return `<div class="sync-row">
@@ -5216,8 +5263,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       setBtnLoading('home-refresh-kb', false);
       renderHome();
       const jst = store.get('status_jw', null), wst = waterStatus();
+      const cst = srcStatus('conduct', ywtbSess.owner), lst = srcStatus('lxt', lxtOwnerKnown);
       const failed = (plan.includes('jw') && jst && !jst.ok) ||
-        (plan.includes('water') && wst && !wst.ok);
+        (plan.includes('water') && wst && !wst.ok) ||
+        (plan.includes('conduct') && cst && !cst.ok) ||
+        (plan.includes('lxt') && lst && !lst.ok);
       showToast(failed ? '刷新完成，部分失败，看账号状态' : '✓ 已刷新全部');
     }
   }
@@ -5699,15 +5749,24 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
 
   // ---------- 乐校通个人余额（只读） ----------
+  // 缓存 owner 绑定（0.21.7）：无 owner 旧缓存/换号缓存一律删，不挂新账号名下
+  function getLxtCache() {
+    const c = store.get('cache_lxt_balance', null);
+    if (!c) return null;
+    if (!lxtLoggedInKnown || !lxtOwnerKnown || c.owner !== lxtOwnerKnown) {
+      if (lxtLoggedInKnown !== null) store.del('cache_lxt_balance');
+      return null;
+    }
+    return c;
+  }
   function renderLxtBalance(b, updatedAt) {
     const yuan = (b.moneyCents / 100).toFixed(2);
     $('lxt-body').innerHTML =
       '<div class="money-big">¥' + yuan + '</div>' +
       (b.statusFlag !== 0 && b.statusFlag !== 1 && b.statusFlag !== -1
         ? '<div class="hint">账户状态异常（statusFlag=' + b.statusFlag + '）</div>' : '');
-    const ageDays = Math.floor((Date.now() - updatedAt) / 86400000);
-    $('lxt-meta').innerHTML = (ageDays >= 1 ? '<span class="badge">缓存</span> ' : '') +
-      '更新于 ' + fmtTime(updatedAt) + ' · 来源：乐校通';
+    $('lxt-meta').innerHTML = '<span class="badge">' + (typeof freshnessLabel === 'function' ? freshnessLabel(updatedAt) : '缓存') + '</span> ' +
+      '更新于 ' + fmtTime(updatedAt) + ' · 来源：乐校通' + (typeof failMarkHtml === 'function' ? failMarkHtml('lxt', lxtOwnerKnown) : '');
     renderHome();
   }
   async function lxtRefresh() {
@@ -5715,13 +5774,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     showError($('lxt-error2'), '');
     try {
       const res = await callNative('lxtProbe');
-      store.set('cache_lxt_balance', { balance: res.balance, updatedAt: Date.now() });
+      if (res.owner) lxtOwnerKnown = res.owner;
+      store.set('cache_lxt_balance', { balance: res.balance, updatedAt: Date.now(), owner: lxtOwnerKnown });
+      if (typeof setSrcStatus === 'function') setSrcStatus('lxt', true, '', lxtOwnerKnown);
       renderLxtBalance(res.balance, Date.now());
     } catch (e) {
+      if (typeof setSrcStatus === 'function') setSrcStatus('lxt', false, e.message, lxtOwnerKnown);
+      const c0 = getLxtCache(); if (c0) renderLxtBalance(c0.balance, c0.updatedAt);
       showError($('lxt-error2'), e.message);
       // 服务端会话失效（-44）：清本地 token 并切回登录表单，状态与显示一致
       if (/Code=-44|身份失效/.test(e.message)) {
-        lxtLoggedInKnown = false;
+        lxtLoggedInKnown = false; lxtOwnerKnown = '';
+        store.del('cache_lxt_balance'); store.del('cache_lxt_probe'); store.del('status_lxt');
+        $('lxt-body').innerHTML = ''; $('lxt-meta').textContent = '';
         await callNative('lxtLogout').catch(() => {});
         $('lxt-result').style.display = 'none';
         $('lxt-login').style.display = 'block';
@@ -5749,9 +5814,11 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     showError($('lxt-error'), '');
     if (!mobile || !pass || !code) { showError($('lxt-error'), '手机号、密码、验证码都要填'); return; }
     setBtnLoading('btn-lxt-login', true, '登录中…');
+    const prevLxt = store.get('cache_lxt_balance', null);
+    if (prevLxt && prevLxt.owner !== mobile) { store.del('cache_lxt_balance'); store.del('status_lxt'); }
     try {
-      await callNative('lxtLogin', mobile, pass, code);
-      lxtLoggedInKnown = true;
+      const lr = await callNative('lxtLogin', mobile, pass, code);
+      lxtLoggedInKnown = true; lxtOwnerKnown = (lr && lr.owner) || mobile;
       $('lxt-pass').value = ''; $('lxt-code').value = '';
       $('lxt-login').style.display = 'none';
       $('lxt-result').style.display = 'block';
@@ -5761,9 +5828,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   });
   $('btn-lxt-refresh').addEventListener('click', lxtRefresh);
   $('btn-lxt-logout').addEventListener('click', async () => {
-    lxtLoggedInKnown = false;
+    lxtLoggedInKnown = false; lxtOwnerKnown = '';
     await callNative('lxtLogout');
-    store.del('cache_lxt_balance'); store.del('cache_lxt_probe');
+    store.del('cache_lxt_balance'); store.del('cache_lxt_probe'); store.del('status_lxt');
     $('lxt-result').style.display = 'none';
     $('lxt-login').style.display = 'block';
     $('lxt-mobile').value = ''; $('lxt-pass').value = ''; $('lxt-code').value = '';  // N2
@@ -5771,7 +5838,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     renderHome();
   });
   callNative('lxtState').then(st => {
-    lxtLoggedInKnown = !!st.loggedIn;
+    lxtLoggedInKnown = !!st.loggedIn; lxtOwnerKnown = st.owner || '';
     if (st.loggedIn) {
       $('lxt-login').style.display = 'none';
       $('lxt-result').style.display = 'block';
@@ -5813,9 +5880,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
     const cache = store.get('cache_conduct', null);
     $('conduct-meta').innerHTML = cache
-      ? (fromCache ? '<span class="badge">缓存</span> ' : '') +
-        '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：学工系统'
-      : '';
+      ? '<span class="badge">' + (typeof freshnessLabel === 'function' ? freshnessLabel(cache.updatedAt) : '缓存') + '</span> ' +
+        '更新于 ' + fmtTime(cache.updatedAt) + ' · 来源：学工系统' + (typeof failMarkHtml === 'function' ? failMarkHtml('conduct', ywtbSess.owner) : '')
+      : (typeof failMarkHtml === 'function' ? failMarkHtml('conduct', ywtbSess.owner) : '');
     const sub = $('conduct-subtitle');
     if (sub) sub.textContent = cache
       ? '一网通办 · ' + fmtTime(cache.updatedAt) + ' 更新' : '一网通办';
@@ -5860,6 +5927,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const prev = store.get('cache_conduct', null);
       establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
       store.set('cache_conduct', { records, updatedAt: Date.now(), owner: user });
+      if (typeof setSrcStatus === 'function') setSrcStatus('conduct', true, '', user);
       renderConduct(records, false);
       if (notifyPrevVisible(prev, user) && JSON.stringify(prev.records) !== JSON.stringify(records) && settings.notifyGrade) {
         callNative('notify', 3001, '操行分有变化', '德育操行分数据已更新，点开查看').catch(() => {});
@@ -5868,6 +5936,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const wasValid = sessValid(cap, ywtbSess, reqSeq.conduct);
       sessSwitchFailed(ywtbSess, cap);
       if (!wasValid) return;
+      if (typeof setSrcStatus === 'function') setSrcStatus('conduct', false, e.message, user);
       showError($('conduct-error'), e.message);
       const rawCache = store.get('cache_conduct', null);
       const cache = (!switching && cacheVisible(rawCache, ywtbSess.owner)) ? rawCache : null;
@@ -5903,7 +5972,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const ch = store.get('cache_hygiene', null);
     if (ch && cacheVisible(ch, ywtbSess.owner) && ch.text) {
       $('hygiene-body').innerHTML = renderHygiene(ch.text);
-      $('hygiene-meta').textContent = '缓存 · 更新于 ' + fmtTime(ch.updatedAt) + ' · 来源：学工系统';
+      $('hygiene-meta').innerHTML = (typeof freshnessLabel === 'function' ? freshnessLabel(ch.updatedAt) : '缓存') + ' · 更新于 ' + fmtTime(ch.updatedAt) + ' · 来源：学工系统' + (typeof failMarkHtml === 'function' ? failMarkHtml('hygiene', ywtbSess.owner) : '');
       return true;
     }
     return false;
@@ -5926,13 +5995,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const text = res.rawText ? res.data : JSON.stringify(JSON.parse(res.data), null, 1);
       establishYwtb(user, cap.epoch); ywtbDisplayBlocked = false;
       store.set('cache_hygiene', { text, updatedAt: Date.now(), owner: user });
+      if (typeof setSrcStatus === 'function') setSrcStatus('hygiene', true, '', user);
       $('hygiene-body').innerHTML =
         renderHygiene(text);
       $('hygiene-meta').textContent = '更新于 ' + fmtTime(Date.now()) + ' · 来源：学工系统';
     } catch (e) {
       const wasValid = sessValid(cap, ywtbSess, reqSeq.hygiene);
       sessSwitchFailed(ywtbSess, cap);
-      if (wasValid) showError($('hygiene-error'), e.message);
+      if (wasValid) { if (typeof setSrcStatus === 'function') setSrcStatus('hygiene', false, e.message, user); showError($('hygiene-error'), e.message); if (typeof renderHygieneCache === 'function') renderHygieneCache(); }
     }
     finally { if (cap.seq === reqSeq.hygiene) setBtnLoading('btn-hygiene', false); }
   });
@@ -5946,7 +6016,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     sessInvalidate(ywtbSess); reqSeq.conduct++; reqSeq.hygiene++;
     // loading 收尾：序号失效后旧请求 finally 不再恢复按钮，由退出入口主动恢复
     setBtnLoading('btn-conduct', false); setBtnLoading('btn-hygiene', false);
-    store.del('cache_conduct'); store.del('cache_hygiene');
+    store.del('cache_conduct'); store.del('cache_hygiene'); store.del('status_conduct'); store.del('status_hygiene');
     $('conduct-list').innerHTML = ''; $('hygiene-body').innerHTML = '';
     $('conduct-meta').innerHTML = ''; $('hygiene-meta').textContent = '';
     $('conduct-result').style.display = 'none';

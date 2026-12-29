@@ -1,0 +1,38 @@
+// 可信度版 0.21.7：四源隔离/remember清凭证/后台复活/水电空覆盖/新鲜度/失败标记
+const fs=require('fs');let pass=0,fail=0;
+const eq=(n,a,b)=>{if(a===b)pass++;else{fail++;console.log('FAIL',n,a,b)}};
+const rd=f=>fs.readFileSync(f,'utf8');
+const html=rd('app/src/main/assets/index.html');
+function extract(name){const i=html.indexOf('function '+name+'(');let d=0,j=html.indexOf('{',i);
+ for(let k=j;k<html.length;k++){if(html[k]==='{')d++;if(html[k]==='}'&&--d===0)return html.slice(i,k+1);}}
+eval(extract('freshnessOf'));eval(extract('freshnessLabel'));eval(extract('jwQuality'));
+const now=1000000000000;
+eq('30分内最新',freshnessOf(now-29*60000,now),'fresh');
+eq('1小时缓存',freshnessOf(now-3600000,now),'cache');
+eq('2天过期',freshnessLabel(now-2*86400000,now),'已过期');
+eq('jw fresh衰减',jwQuality({quality:'fresh',updatedAt:now-2*86400000},now),'cache');
+eq('jw partial保留',jwQuality({quality:'partial',updatedAt:now},now),'partial');
+eq('lxt owner缓存',html.includes('c.owner !== lxtOwnerKnown'),true);
+eq('lxt换号清缓存',html.includes('prevLxt.owner !== mobile'),true);
+eq('lxt失效清DOM',html.includes("store.del('cache_lxt_balance'); store.del('cache_lxt_probe'); store.del('status_lxt')"),true);
+eq('失败标记conduct',html.includes("setSrcStatus('conduct', false"),true);
+eq('失败标记hygiene',html.includes("setSrcStatus('hygiene', false"),true);
+eq('失败标记lxt',html.includes("setSrcStatus('lxt', false"),true);
+eq('水电空不覆盖',html.includes('水电返回空数据，已保留上次余额'),true);
+eq('roomsError读',html.includes('res.roomsError'),true);
+const br=rd('app/src/main/java/com/ning/xiangyou/Bridge.kt');
+eq('lxt_owner存',br.includes('store.put("lxt_owner"'),true);
+eq('lxt_owner清',br.includes('store.clear("lxt_owner")'),true);
+eq('remember才回退密码',br.includes('if (remember && store.get("ywtb_user")'),true);
+const cf=rd('app/src/main/java/com/ning/xiangyou/ConductFetcher.kt');
+eq('不记住清凭证',cf.includes('if (!remember) { store.clear("ywtb_user")'),true);
+eq('不存refresh',cf.includes('store.put("ywtb_refresh"'),false);
+const cs=rd('app/src/main/java/com/ning/xiangyou/CryptoStore.kt');
+eq('initFromDisk一次',cs.includes('if (diskInitialized) return@synchronized'),true);
+const kb=rd('app/src/main/java/com/ning/xiangyou/KbSync.kt');
+eq('后台写回前复核jw',kb.includes('nowSt.gen != st0.gen'),true);
+eq('后台写回前复核sd',kb.includes('store.get("shuidian_user") != user'),true);
+const g=rd('app/build.gradle.kts');
+eq('版本',g.includes('versionName = "0.21.7"')&&g.includes('versionCode = 78'),true);
+eq('日志',html.includes("v:'0.21.7'"),true);
+console.log(`credibility ${pass}/${pass+fail}`);process.exit(fail?1:0);

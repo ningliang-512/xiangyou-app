@@ -712,26 +712,27 @@ class Bridge(
             store.put("lxt_token", lextong.tokenValue())
             store.put("lxt_host", lextong.hostValue())
             store.put("lxt_student", lextong.studentIdValue())
-            JSONObject().put("ok", true).put("host", lextong.hostValue())
+            store.put("lxt_owner", mobile.trim())
+            JSONObject().put("ok", true).put("host", lextong.hostValue()).put("owner", mobile.trim())
         }
     }
 
     @JavascriptInterface
     fun lxtProbe(cbId: String) {
-        runAsync(cbId) { JSONObject().put("ok", true).put("balance", lextong.balance()) }
+        runAsync(cbId) { JSONObject().put("ok", true).put("balance", lextong.balance()).put("owner", store.get("lxt_owner") ?: "") }
     }
 
     @JavascriptInterface
     fun lxtLogout(cbId: String) {
         lextong.logout()
-        store.clear("lxt_token"); store.clear("lxt_host"); store.clear("lxt_student")
+        store.clear("lxt_token"); store.clear("lxt_host"); store.clear("lxt_student"); store.clear("lxt_owner")
         reply(cbId, JSONObject().put("ok", true))
     }
 
     @JavascriptInterface
     fun lxtState(cbId: String) {
         reply(cbId, JSONObject().put("ok", true)
-            .put("loggedIn", lextong.tokenValue() != null))
+            .put("loggedIn", lextong.tokenValue() != null).put("owner", store.get("lxt_owner") ?: ""))
     }
 
     /** 后台课表同步开关 + 学期（供后台任务带 xnxq 参数）。 */
@@ -881,12 +882,12 @@ class Bridge(
     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
     @JavascriptInterface
     fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
-        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember)
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (remember && store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember)
     }
 
     @JavascriptInterface
     fun hygieneFetch(cbId: String, user: String, pass: String, remember: Boolean) {
-        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember,
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (remember && store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember,
             pageUrl = "https://xg.eduzhyx.cn/wise/pages/ssgl/ssbx/wsjcjg",
             apiPath = "/api/flySource-ssgl/wsjc/queryDataPage",
             domKeywords = listOf("卫生", "检查", "宿舍"))

@@ -31,6 +31,7 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
     apiPath: String = "/api/flySource-xsgl/dycxRecord/queryDataPage",
     domKeywords: List<String> = listOf("操行", "德育", "总分"),
     waitedMs: Long = 0) {
+    if (!remember) { store.clear("ywtb_user"); store.clear("ywtb_pass"); store.clear("ywtb_refresh") }
     val xgBasic = XgSecret.basic()
     if (xgBasic.isBlank()) {
         reply(cbId, JSONObject().put("ok", false)
@@ -148,7 +149,10 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                         if (remember) {
                             store.put("ywtb_user", user)
                             store.put("ywtb_pass", pass)
-                            store.put("ywtb_refresh", tokenData?.optString("refresh_token").orEmpty())
+                            store.clear("ywtb_refresh")  // refresh_token 从未使用，不再保存
+                        } else {
+                            // 不记住：清掉此前已存凭证，冷启动不恢复旧账号（0.21.7）
+                            store.clear("ywtb_user"); store.clear("ywtb_pass"); store.clear("ywtb_refresh")
                         }
                         stage = 3
                         wv.loadUrl(pageUrl)

@@ -1053,6 +1053,7 @@ class AuthSession(private val io: ExecutorService) {
     private val observers = mutableListOf<(AuthState) -> Unit>()
     private var gen = 0L
     private var owner: String? = null
+    @Volatile private var diskInitialized = false
     private var stateVersion = 0L
 
     /** 持久化未确认：pending/提交/清理失败或状态无法确认时置位，禁止恢复旧认证。 */
@@ -1098,7 +1099,7 @@ class AuthSession(private val io: ExecutorService) {
                 throw TxSubmitException("事务标记保存失败，登录未启动")
             }
             synchronized(guard) {
-                gen++; owner = null; stateVersion++; notifyObserversLocked()
+                gen++; owner = null; diskInitialized = true; stateVersion++; notifyObserversLocked()
                 val tx = AuthTx(gen, txId, stateVersion)
                 try {
                     io.execute { task(tx) }
@@ -1140,7 +1141,7 @@ class AuthSession(private val io: ExecutorService) {
             return AuthTx(st.gen, txId, st.version)
         }
         synchronized(guard) {
-            gen++; owner = null; stateVersion++; notifyObserversLocked()
+            gen++; owner = null; diskInitialized = true; stateVersion++; notifyObserversLocked()
             val tx = AuthTx(gen, txId, stateVersion)
             try {
                 io.execute {
@@ -1221,7 +1222,7 @@ class AuthSession(private val io: ExecutorService) {
                         immediate = "failed"
                     } else {
                         synchronized(guard) {
-                            gen++; owner = null; stateVersion++; notifyObserversLocked()
+                            gen++; owner = null; diskInitialized = true; stateVersion++; notifyObserversLocked()
                             val tx = AuthTx(gen, txId, stateVersion)
                             try {
                                 io.execute {
@@ -1280,6 +1281,9 @@ class AuthSession(private val io: ExecutorService) {
 
     /** 冷启动 guard 初始化：owner 为空时从持久化账号恢复（pending/remember 已由调用方校验）。 */
     fun initFromDisk(user: String?) = synchronized(guard) {
+        // 只允许进程内首次冷启动恢复；退出后后台同步不得把 owner 复活（0.21.7）
+        if (diskInitialized) return@synchronized
+        diskInitialized = true
         if (owner == null && !user.isNullOrBlank()) {
             owner = user; stateVersion++; notifyObserversLocked()
         }

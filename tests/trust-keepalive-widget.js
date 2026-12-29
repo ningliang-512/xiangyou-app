@@ -58,7 +58,7 @@ eq('QQ常量', html.includes("AUTHOR_QQ = '3405662508'"), true);
 eq('QQ复制按钮', html.includes('id="btn-feedback-qq"'), true);
 eq('原生QQ写死', bridge.includes('authorQQ = "3405662508"'), true);
 // 版本
-eq('版本0.18.3', gradle.includes('versionName = "0.21.6"') && gradle.includes('versionCode = 77'), true);
+eq('版本0.18.3', gradle.includes('versionName = "0.21.7"') && gradle.includes('versionCode = 78'), true);
 eq('更新日志0.18.3', html.includes("v:'0.18.3'"), true);
 console.log(`trust-keepalive-widget: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
