@@ -30,6 +30,13 @@ eq('退出条件存在', yaml.includes('exit_conditions:') && yaml.includes('P0 
 eq('模板含脱敏红线', tpl.includes('脱敏红线') && tpl.includes('无密码'), true);
 eq('模板覆盖全部id', rules.every(r => tpl.includes(r.id)), true);
 eq('模板含退出判定', tpl.includes('退出判定') && tpl.includes('可发版'), true);
+eq('链接风险登记', yaml.includes('../RISK-REGISTER.md') && tpl.includes('../RISK-REGISTER.md')
+  && fs.existsSync(path.join(root, 'docs/RISK-REGISTER.md')), true);
+eq('链接版本规则', yaml.includes('../VERSIONING.md') && tpl.includes('../VERSIONING.md')
+  && fs.existsSync(path.join(root, 'docs/VERSIONING.md')), true);
+eq('单列B1未验收', yaml.includes('key: B1') && tpl.includes('B1 账号切换'), true);
+eq('单列风险7开放', yaml.includes('key: 风险7') && yaml.includes('正式开放') && tpl.includes('风险 7'), true);
+eq('单列卫生操行分未验收', yaml.includes('key: 卫生操行分') && tpl.includes('卫生/操行分真数据'), true);
 
 console.log(`acceptance-check: ${pass} pass, ${fail} fail, ${rules.length} rules (${rules.filter(r => r.level === 'P0').length} P0 / ${rules.filter(r => r.level === 'P1').length} P1, ${autos.length} auto)`);
 process.exit(fail ? 1 : 0);

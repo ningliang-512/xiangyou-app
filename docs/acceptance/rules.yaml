@@ -2,6 +2,21 @@
 # 用法：发版前逐条核对；auto 条目由 tests/acceptance-check.js 校验结构与引用，
 # manual 条目按 evidence-template.md 脱敏留证。P0 未过不得发版；P1 未过须记录豁免理由。
 version: 1
+related_docs:
+  - 风险登记: ../RISK-REGISTER.md
+  - 版本规则: ../VERSIONING.md
+# 未验收单列：以下三项不计入 16 条通过率，验收全过也不等于关闭；
+# 关闭须 ning 明确认可并同步更新风险登记。
+open_items:
+  - key: B1
+    status: 未验收
+    detail: A→B 账号切换网页登录清理路径未触发，B 账号所有权未核实（见风险登记）
+  - key: 风险7
+    status: 正式开放
+    detail: S2 按现有证据验收，未证明项保留（commit false 形态、断电回滚、并发交错）
+  - key: 卫生操行分
+    status: 真数据未验收
+    detail: 0.21.4 修复靠单测与截图样本，登录态真机显示未确认
 exit_conditions:
   - P0 全部通过，或有 ning 书面豁免并记入风险登记
   - P1 失败项逐条记录原因与跟进版本，不静默跳过
