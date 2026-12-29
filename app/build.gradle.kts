@@ -287,4 +287,25 @@ gradle.taskGraph.whenReady {
                 "请在仓库根放本地 keystore.properties（gitignored，不入库）后重构建。"
         )
     }
+    // 签名指纹守卫（0.21.8 后）：release 证书必须是正式证书，拿错 keystore
+    // 会导致全员覆盖升级失败且更新链无法自救，构建期直接拦下。
+    // 指纹为公开信息（APK 内可读），写死在此不泄密。
+    if (buildsReleaseApk) {
+        val expectedSha256 = "bcaca2dc2c4d835324a8ba378d0e19424201620b6e596a6c12fa58dfbae0cc02"
+        val storePath = keystoreProps.getProperty("storeFile")
+        val storeFile = File(storePath).let { if (it.isAbsolute) it else File(rootProject.projectDir, storePath) }
+        if (!storeFile.isFile) throw GradleException("正式签名 keystore 文件不存在：$storeFile")
+        val ks = java.security.KeyStore.getInstance(keystoreProps.getProperty("storeType", "PKCS12"))
+        storeFile.inputStream().use { ks.load(it, keystoreProps.getProperty("storePassword").toCharArray()) }
+        val cert = ks.getCertificate(keystoreProps.getProperty("keyAlias"))
+            ?: throw GradleException("keystore 中找不到别名 ${keystoreProps.getProperty("keyAlias")} 的证书")
+        val actualSha256 = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+            .joinToString("") { "%02x".format(it) }
+        if (actualSha256 != expectedSha256) {
+            throw GradleException(
+                "签名证书指纹不匹配：期望 $expectedSha256，实际 $actualSha256。" +
+                    "疑似拿错 keystore，已中止 release 构建，避免发不可覆盖升级的包。"
+            )
+        }
+    }
 }

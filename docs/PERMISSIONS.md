@@ -1,7 +1,7 @@
 # 权限审计清单
 
-审计对象：`app/src/main/AndroidManifest.xml`（2026-12-28）。
-结论：共 4 项声明权限，1 项运行时授权；本次权限适配不新增任何权限。
+审计对象：`app/src/main/AndroidManifest.xml`（2026-12-30，0.21.8）。
+结论：共 7 项声明权限，1 项运行时授权（通知）；其余为普通权限或系统设置授权。
 
 ## Manifest 声明权限
 
@@ -9,8 +9,11 @@
 |---|---|---|---|
 | `INTERNET` | 普通 | 教务/水电/操行分/乐校通/公告网络请求（各 Client、AnnouncementClient） | 否，安装时授予 |
 | `ACCESS_NETWORK_STATE` | 普通 | 网络恢复回调自动同步（MainActivity.registerNetworkCallback，ConnectivityManager） | 否，安装时授予 |
-| `POST_NOTIFICATIONS` | 危险（Android 13+） | 课程/考试/调课/低余额等提醒通知（NotifyHelper、ReminderReceiver、KbSync.notify） | 是，未授权时通知静默不发、只进提醒中心 |
+| `POST_NOTIFICATIONS` | 危险（Android 13+） | 课程/考试/调课/低余额等提醒通知（NotifyHelper、ReminderReceiver、KbSync.notify） | 是，未授权或通知通道被关时不发系统通知、只进消息记录；权限页如实显示通道状态（0.21.8） |
 | `RECEIVE_BOOT_COMPLETED` | 普通 | 开机/升级后重排提醒与后台同步（BootReceiver → ReminderScheduler.rescheduleFromStore、KbSync.schedule） | 否，安装时授予 |
+| `REQUEST_INSTALL_PACKAGES` | 特殊（系统设置授权） | 应用内更新下载校验后拉起系统安装器（Bridge.canInstall / installApk） | 否，未授权时引导去系统设置开启「安装未知应用」 |
+| `ACCESS_NOTIFICATION_POLICY` | 特殊（系统设置授权） | 上课自动勿扰（ClassDnd，默认关，只恢复自己开的勿扰） | 否，需用户在系统「勿扰权限」页授权 |
+| `VIBRATE` | 普通 | 点按/长按轻震反馈（设置可关） | 否，安装时授予 |
 
 ## 不是标准权限的系统设置项（ColorOS 等）
 
