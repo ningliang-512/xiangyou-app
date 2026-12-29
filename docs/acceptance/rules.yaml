@@ -1,0 +1,99 @@
+# 湘邮助手轻量验收合同（2026-12-30）
+# 用法：发版前逐条核对；auto 条目由 tests/acceptance-check.js 校验结构与引用，
+# manual 条目按 evidence-template.md 脱敏留证。P0 未过不得发版；P1 未过须记录豁免理由。
+version: 1
+exit_conditions:
+  - P0 全部通过，或有 ning 书面豁免并记入风险登记
+  - P1 失败项逐条记录原因与跟进版本，不静默跳过
+  - 证据脱敏：不含密码、token、学号全号、AuthKey、keystore 密码
+  - 真机覆盖安装不清数据，版本号与 version-v2.json 一致
+rules:
+  - id: ACC-01
+    level: P0
+    title: 正式签名指纹一致，release 构建守卫通过
+    check: manual
+    evidence: 构建日志 + APK 证书指纹（只记前后各 4 位）
+  - id: ACC-02
+    level: P0
+    title: 更新链哈希与镜像可用，下载回 APK 哈希一致
+    check: manual
+    evidence: version-v2.json 哈希前缀 + 镜像 Range 状态码
+  - id: ACC-03
+    level: P0
+    title: 四源账号隔离，换号不串缓存与凭证
+    check: auto
+    test: tests/credibility.js
+    evidence: 测试输出通过数
+  - id: ACC-04
+    level: P0
+    title: 隐藏 WebView 锁域、CSP、端点白名单不回退
+    check: auto
+    test: tests/security-lockdown.js
+    evidence: 测试输出通过数
+  - id: ACC-05
+    level: P0
+    title: 明文 HTTP 源只读且有风险披露，不静默回退明文
+    check: manual
+    evidence: 数据去哪了页截图（脱敏）
+  - id: ACC-06
+    level: P0
+    title: 乐校通只读，永不触发开阀充值消费
+    check: manual
+    evidence: 代码路径核对记录
+  - id: ACC-07
+    level: P0
+    title: 凭证不进日志、截图、仓库与聊天
+    check: manual
+    evidence: 证据包自查清单
+  - id: ACC-08
+    level: P1
+    title: 错误分类中文提示，不暴露英文原文
+    check: auto
+    test: tests/error-save-schedule.js
+    evidence: 测试输出通过数
+  - id: ACC-09
+    level: P1
+    title: 保存失败与提醒排程失败有回报不静默
+    check: auto
+    test: tests/error-save-schedule.js
+    evidence: 测试输出通过数
+  - id: ACC-10
+    level: P1
+    title: 通知通道关闭如实显示，考试提醒不被挤掉
+    check: auto
+    test: tests/notify-reliability.js
+    evidence: 测试输出通过数
+  - id: ACC-11
+    level: P1
+    title: 退出清提醒勿扰与消息记录，不串旧账号
+    check: auto
+    test: tests/notify-reliability.js
+    evidence: 测试输出通过数
+  - id: ACC-12
+    level: P1
+    title: 公告抽屉手势不误触发下拉刷新
+    check: auto
+    test: tests/announce-pull-timeout.js
+    evidence: 测试输出通过数
+  - id: ACC-13
+    level: P1
+    title: 响应大小上限与 callNative 超时生效
+    check: auto
+    test: tests/announce-pull-timeout.js
+    evidence: 测试输出通过数
+  - id: ACC-14
+    level: P1
+    title: 水电并发锁、提醒单写、渲染超时不回退
+    check: auto
+    test: tests/openhands-fixes.js
+    evidence: 测试输出通过数
+  - id: ACC-15
+    level: P1
+    title: 全套 JS 回归绿（b1 缺 linkedom 为既有失败）
+    check: manual
+    evidence: run-tests 通过数
+  - id: ACC-16
+    level: P1
+    title: 真机启动存活，状态栏深浅色无白带
+    check: manual
+    evidence: dumpsys 版本 + 脱敏截图
