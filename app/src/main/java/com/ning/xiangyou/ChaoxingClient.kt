@@ -95,9 +95,7 @@ class ChaoxingClient {
      * 返回 JSONObject{html, loginPage}；loginPage=true 表示会话失效（JS 侧决定是否重登）。
      */
     fun fetch(path: String, form: Map<String, String>?): JSONObject {
-        require(path.startsWith("/admin/") || path.startsWith("/fe-")) {
-            "教务取数路径不合法"
-        }
+        require(jwPathAllowed(path)) { "教务取数路径不合法" }
         val resp = request(if (form == null) "GET" else "POST", BASE + path, form)
         val loginPage = isLoginPage(resp.body) ||
             (resp.location?.contains("/admin/login") == true)
@@ -163,6 +161,15 @@ class ChaoxingClient {
 
     companion object {
         const val BASE = "https://hnydzyjsxy.jw.chaoxing.com"
+        /** jwFetch 端点白名单（0.21.6 审计 P1-2）：只许课表/考试/成绩三页，查询串任意，禁 ../ 越界。 */
+        private val JW_PATHS = setOf(
+            "/admin//xsd/pkgl/xskb/queryKbForXsd",
+            "/admin/xsd/kcapcx",
+            "/admin//xsd/xsdcjcx/qbcjcx"
+        )
+        fun jwPathAllowed(path: String): Boolean =
+            path.substringBefore('?') in JW_PATHS && !path.contains("..") &&
+                !path.contains("\\") && !path.contains("#")
         private const val UA =
             "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
     }

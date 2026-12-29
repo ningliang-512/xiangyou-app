@@ -141,6 +141,7 @@ class MainActivity : Activity() {
         webView.settings.domStorageEnabled = true
         // 主界面只加载本地页面：关文件/内容访问与跨源，导航锁死 android_asset，
         // Native 桥只暴露给本地可信页面（DeepSeek 审查 P0-2）
+        webView.settings.allowFileAccess = false
         webView.settings.allowFileAccessFromFileURLs = false
         @Suppress("DEPRECATION")
         webView.settings.allowUniversalAccessFromFileURLs = false

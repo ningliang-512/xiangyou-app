@@ -1,0 +1,24 @@
+// 安全版 0.21.6：锁域/CSP/端点白名单/防降级
+const fs=require('fs');let pass=0,fail=0;
+const eq=(n,a,b)=>{if(a===b)pass++;else{fail++;console.log('FAIL',n,a,b)}};
+const rd=f=>fs.readFileSync(f,'utf8');
+const cf=rd('app/src/main/java/com/ning/xiangyou/ConductFetcher.kt');
+eq('操行分精确host',cf.includes('Uri.parse(url).host == "ywtb.hnxyjf.com"'),true);
+eq('无子串判域',cf.includes('url.contains("ywtb'),false);
+eq('导航白名单',cf.includes('conductHostAllowed(request.url)'),true);
+eq('token注入前验域',cf.includes('host != "xg.eduzhyx.cn"'),true);
+const ma=rd('app/src/main/java/com/ning/xiangyou/MainActivity.kt');
+eq('关fileAccess',ma.includes('webView.settings.allowFileAccess = false'),true);
+const html=rd('app/src/main/assets/index.html');
+eq('CSP connect none',html.includes("connect-src 'none'"),true);
+eq('CSP default none',html.includes("default-src 'none'"),true);
+const cx=rd('app/src/main/java/com/ning/xiangyou/ChaoxingClient.kt');
+eq('端点白名单',cx.includes('jwPathAllowed(path)'),true);
+eq('禁越界',cx.includes('!path.contains("..")'),true);
+const ob=rd('app/src/main/java/com/ning/xiangyou/OriginBrowser.kt');
+eq('防降级',ob.includes('else -> u.scheme == "https"'),true);
+eq('JW cookie Secure',ob.includes('Path=/; Secure'),true);
+const g=rd('app/build.gradle.kts');
+eq('版本',g.includes('versionName = "0.21.6"')&&g.includes('versionCode = 77'),true);
+eq('日志',html.includes("v:'0.21.6'"),true);
+console.log(`security-lockdown ${pass}/${pass+fail}`);process.exit(fail?1:0);

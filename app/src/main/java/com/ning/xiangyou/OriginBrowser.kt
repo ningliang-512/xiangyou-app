@@ -103,7 +103,13 @@ class OriginBrowser(
                     view: WebView, request: WebResourceRequest
                 ): Boolean {
                     val u = request.url
-                    val schemeOk = u.scheme == "https" || u.scheme == "http"
+                    // 防降级（0.21.6 审计 P1-3）：教务/学工只 https；
+                    // 水电/一网通办上游明文 http 仅限其精确域
+                    val schemeOk = when (u.host?.lowercase()) {
+                        "hnydsd.189jxt.com", "ywtb.hnxyjf.com" ->
+                            u.scheme == "http" || u.scheme == "https"
+                        else -> u.scheme == "https"
+                    }
                     return !(schemeOk && hostAllowed(t, u.host))
                 }
                 override fun onReceivedSslError(
@@ -130,7 +136,7 @@ class OriginBrowser(
         val cm = CookieManager.getInstance()
         when (t) {
             Target.JW -> chaoxing.snapshotCookies().forEach { (k, v) ->
-                cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/")
+                cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/; Secure")
             }
             Target.SD -> synchronized(shuidian.cookies) {
                 shuidian.cookies.forEach { (k, v) ->

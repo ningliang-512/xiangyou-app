@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
@@ -96,6 +97,13 @@ fun fetch(cbId: String, path: String) {
             }
         }
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView, request: WebResourceRequest
+            ): Boolean {
+                val u = request.url; val h = u.host?.lowercase() ?: return true
+                return !(u.scheme == "https" &&
+                    (h == "hnydzyjsxy.jw.chaoxing.com" || h.endsWith(".chaoxing.com")))
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 poll()
             }

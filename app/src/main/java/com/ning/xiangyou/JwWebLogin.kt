@@ -57,6 +57,13 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
         wv.settings.allowContentAccess = false
         CookieManager.getInstance().setAcceptCookie(true)
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView, request: WebResourceRequest
+            ): Boolean {
+                val u = request.url; val h = u.host?.lowercase() ?: return true
+                return !(u.scheme == "https" &&
+                    (h == "hnydzyjsxy.jw.chaoxing.com" || h.endsWith(".chaoxing.com")))
+            }
             // 主页面加载失败：关闭页面、释放门控、回调失败；子资源失败不误判整页
             override fun onReceivedError(
                 view: WebView, request: WebResourceRequest, error: WebResourceError
@@ -88,13 +95,13 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (view !== loginWebView) return  // 已关闭页面的迟到回调不影响后续登录
-                if (url.contains("/admin/login")) {
+                if (android.net.Uri.parse(url).host == "hnydzyjsxy.jw.chaoxing.com" && url.contains("/admin/login")) {
                     // 预填学号，密码让用户自己输
                     view.evaluateJavascript(
                         "var u=document.getElementById('username');" +
                             "if(u&&!u.value)u.value=${JSONObject.quote(user)};", null
                     )
-                } else if (url.contains("/admin")) {
+                } else if (android.net.Uri.parse(url).host == "hnydzyjsxy.jw.chaoxing.com" && url.contains("/admin")) {
                     val cookieStr = CookieManager.getInstance()
                         .getCookie(ChaoxingClient.BASE) ?: ""
                     val map = cookieStr.split(";").mapNotNull {

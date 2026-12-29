@@ -3,6 +3,8 @@ package com.ning.xiangyou
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.webkit.WebView
+import android.net.Uri
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
@@ -107,9 +109,14 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
             }
         }
         wv.webViewClient = object : WebViewClient() {
+            // 锁域（0.21.6 审计 P1-1）：导航只许一网通办/学工两域精确匹配，
+            // 中间人 302 到含子串的攻击页也进不来，密码/凭证/token 不外泄
+            override fun shouldOverrideUrlLoading(
+                view: WebView, request: WebResourceRequest
+            ): Boolean = !conductHostAllowed(request.url)
             override fun onPageFinished(view: WebView, url: String) {
                 if (done) return
-                if (stage == 1 && url.contains("ywtb.hnxyjf.com")) {
+                if (stage == 1 && Uri.parse(url).host == "ywtb.hnxyjf.com") {
                     stage = 2
                     val js = """
                     window.__conductResult='';
@@ -148,6 +155,10 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                         // 等 $_ts 挑战跑完再注入取数
                         wv.postDelayed({
                             if (done) return@postDelayed
+                            // 注入 access_token 前校验当前页确为学工域（0.21.6）
+                            if (Uri.parse(wv.url ?: "").host != "xg.eduzhyx.cn") {
+                                fail("学工系统页面域名异常，已取消取数"); return@postDelayed
+                            }
                             val fetchJs = """
                             window.__conductResult='';
                             (async function(){
@@ -242,6 +253,12 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
 
 
     companion object {
+        /** 隐藏 WebView 导航白名单：精确 host + scheme（一网通办上游明文 http，学工只 https）。 */
+        fun conductHostAllowed(u: Uri): Boolean = when (u.host?.lowercase()) {
+            "ywtb.hnxyjf.com" -> u.scheme == "http" || u.scheme == "https"
+            "xg.eduzhyx.cn" -> u.scheme == "https"
+            else -> false
+        }
         private val IN_FLIGHT = AtomicBoolean(false)
         private val GATE_LOCK = Any()
         @Volatile private var STARTED_AT = 0L

@@ -24,6 +24,6 @@ eq('搜索命中正文',announcementListHtml(d,esc,'秘密').includes('旧一'),
 eq('搜索无结果',announcementListHtml(d,esc,'不存在xyz').includes('没有找到'),true);
 eq('搜索框',html.includes('id="announce-search"'),true);
 eq('点开抽屉',html.includes("announceData.items")&&html.includes('openAnnounceModal()'),true);
-eq('版本',gradle.includes('versionName = "0.21.5"')&&gradle.includes('versionCode = 76'),true);
+eq('版本',gradle.includes('versionName = "0.21.6"')&&gradle.includes('versionCode = 77'),true);
 eq('日志',html.includes("v:'0.21.5'")&&html.includes('公告页全部折叠'),true);
 console.log(`announce-list ${pass}/${pass+fail}`);process.exit(fail?1:0);
