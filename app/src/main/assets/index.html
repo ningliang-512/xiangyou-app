@@ -1173,6 +1173,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   // ---------- 本地存储：业务缓存走原生 Keystore 加密层，localStorage 只做迁移来源 ----------
+  let saveFailToasted = false;
+  function saveFailOnce() { if (saveFailToasted) return; saveFailToasted = true; setTimeout(() => { if (typeof showToast === 'function') showToast('本地保存失败，重启后数据可能丢失，请到设置查看诊断信息', 3600); }, 0); }
   const store = (() => {
     const mem = {};
     const native = (typeof Native !== 'undefined' && Native.secureGet) ? Native : null;
@@ -1201,16 +1203,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       set(k, v) {
         mem[k] = v;
         try {
-          if (native) native.secureSet(k, JSON.stringify(v));
-          else localStorage.setItem(k, JSON.stringify(v));
-        } catch (e) {}
+          const ok = native ? native.secureSet(k, JSON.stringify(v)) : (localStorage.setItem(k, JSON.stringify(v)), true);
+          if (ok === false) saveFailOnce();
+          return ok !== false;
+        } catch (e) { saveFailOnce(); return false; }
       },
       del(k) {
         delete mem[k];
         try {
-          if (native) native.secureDel(k);
+          const ok = native ? native.secureDel(k) : true;
           localStorage.removeItem(k);
-        } catch (e) {}
+          if (ok === false) saveFailOnce();
+          return ok !== false;
+        } catch (e) { saveFailOnce(); return false; }
       }
     };
   })();
@@ -1635,7 +1640,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         });
       Native.scheduleReminders(JSON.stringify(list));
       if (typeof pushClassDnd === 'function') pushClassDnd();
-    } catch (e) {}
+    } catch (e) { if (typeof showToast === 'function') showToast('提醒排程失败，请到设置查看诊断信息', 3600); }
   }
 
   // ---------- 0.16.0 五项纯函数（单测覆盖） ----------
@@ -1718,7 +1723,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         anchorMonday: a.monday.getTime(), anchorWeek: a.week
       }) : [];
       Native.setClassDnd(JSON.stringify(windows), !!settings.classDnd);
-    } catch (e) {}
+    } catch (e) { if (typeof showToast === 'function') showToast('勿扰排程失败，请到设置查看诊断信息', 3600); }
   }
   // 课表导出网格模型：第 week 周，7 天 × 12 节，合并连堂
   function exportGridModel(courses, week, courseInWeekFn) {
@@ -3721,6 +3726,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.5', d:'2026-12-30', items:['错误提示统一中文分类：断网/超时/账号密码/登录失效/学校系统异常，不再显示英文报错','本地保存失败会提示并记入诊断信息，不再假装保存成功','提醒/勿扰排程逐条记录，失败提示并记入诊断信息'] },
     { v:'0.21.4', d:'2026-12-29', items:['修复卫生检查已登录却显示尚未查询：启动恢复卫生缓存，已登录可直接查询','修复查询页操行分卡不显示分数：从学工原始数据解析德育操行分','修复内容钻到状态栏下面：顶部留出状态栏高度，浅色深图标/深色浅图标','修复应用内切深色后状态栏留白仍是白底：窗口与页面底色随主题一起切换','密码框默认强制隐藏、切页自动复位隐藏，眼睛图标与显示状态保持一致','设置改名：提醒中心→消息记录、提醒→提醒设置；公告副标题一行省略，列表箭头改浅灰','教务登录/同步失败弹提示并注明清理凭证入口；主题重复触发去重，减轻新设备登录频闪'] },
     { v:'0.21.3', d:'2026-12-29', items:['公告页全部折叠（含置顶）：只留标题和日期小字，点开底部抽屉看全文'] },
     { v:'0.21.2', d:'2026-12-29', items:['公告页整合：置顶与最新展开，其余按月折叠成标题行，标题旁带日期小字，点开抽屉看全文，可搜索'] },

@@ -1,4 +1,4 @@
-// 公告 Markdown 渲染（0.21.4）：node tests/announce-md.js
+// 公告 Markdown 渲染（0.21.5）：node tests/announce-md.js
 const fs=require('fs'),path=require('path');const root=path.join(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'app/src/main/assets/index.html'),'utf8');
 const gradle=fs.readFileSync(path.join(root,'app/build.gradle.kts'),'utf8');
@@ -9,8 +9,8 @@ let pass=0,fail=0;const eq=(l,g,w)=>{if(JSON.stringify(g)===JSON.stringify(w))pa
 eval(extract('announceMdHtml'));eval(extract('announcementHtml'));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md=b=>announceMdHtml(b,esc);
-eq('版本',gradle.includes('versionName = "0.21.4"')&&gradle.includes('versionCode = 75'),true);
-eq('日志',html.includes("v:'0.21.4'")&&html.includes('公告正文排版'),true);
+eq('版本',gradle.includes('versionName = "0.21.5"')&&gradle.includes('versionCode = 76'),true);
+eq('日志',html.includes("v:'0.21.5'")&&html.includes('公告正文排版'),true);
 eq('粗体',md('**重要**提示'),'<p><strong>重要</strong>提示</p>');
 eq('星号不裸露',md('**a** 和 **b**').includes('**'),false);
 eq('标题',md('### 怎么安装？'),'<h4>怎么安装？</h4>');

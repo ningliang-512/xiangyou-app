@@ -142,6 +142,8 @@ class Bridge(
             appendLine("sdPersistenceUnconfirmed：${CryptoStore.sdPersistenceUnconfirmed}")
             appendLine(store.diagUnconfirmedFiles())
             appendLine(store.diagPrefsFile())
+            appendLine("最近保存失败：${CryptoStore.lastSaveFailure ?: "无"}")
+            appendLine("提醒排程：${ReminderScheduler.lastStatus ?: "无记录"}")
             append("Keystore 密钥：${store.diagKeystore()}")
         }
         reply(cbId, JSONObject().put("ok", true).put("text", text))
@@ -686,10 +688,10 @@ class Bridge(
     fun secureGet(key: String): String = store.get("biz_$key") ?: ""
 
     @JavascriptInterface
-    fun secureSet(key: String, value: String) { store.put("biz_$key", value) }
+    fun secureSet(key: String, value: String): Boolean = store.put("biz_$key", value)
 
     @JavascriptInterface
-    fun secureDel(key: String) { store.clear("biz_$key") }
+    fun secureDel(key: String): Boolean = store.clear("biz_$key")
 
     /** 小组件投影数据（JS 算好今日课程后写入，加密存储）。 */
     @JavascriptInterface

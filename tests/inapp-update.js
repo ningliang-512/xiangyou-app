@@ -33,7 +33,7 @@ eq('进度推JS', bridge.includes('__onUpdateProgress'), true);
 eq('设置检查更新入口', html.includes('id="btn-check-update"'), true);
 eq('更新Modal', html.includes('id="update-mask"') && html.includes('id="update-progress"'), true);
 eq('启动检查', html.includes('checkForUpdate(false)'), true);
-eq('版本0.18.1', gradle.includes('versionName = "0.21.4"') && gradle.includes('versionCode = 75'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.21.5"') && gradle.includes('versionCode = 76'), true);
 eq('更新日志0.15.1', html.includes("v:'0.15.1'"), true);
 eq('检查即时反馈', html.includes("sub.textContent = '检查中…'") && html.includes("showToast('正在检查更新…')") && html.includes('updateCheckBusy'), true);
 eq('检查按钮禁用转圈', html.includes("btn.disabled = true; btn.classList.add('loading')") && html.includes("btn.setAttribute('aria-busy', 'true')"), true);

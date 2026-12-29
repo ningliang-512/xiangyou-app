@@ -87,14 +87,13 @@ class CryptoStore(context: Context) {
         return "$iv:$ct"
     }
 
-    fun put(name: String, value: String?) {
+    fun put(name: String, value: String?): Boolean {
         if (value == null) {
             val ed = prefs.edit().remove(name)
-            s2ApplyObserved("put", name, ed)
-            return
+            return s2ApplyObserved("put", name, ed)
         }
         val ed = prefs.edit().putString(name, encrypt(value))
-        s2ApplyObserved("put", name, ed)
+        return s2ApplyObserved("put", name, ed)
     }
 
     /**
@@ -103,18 +102,20 @@ class CryptoStore(context: Context) {
      * 数据与登录态全没）。写入均为低频操作，同步代价可接受。
      * S2 诊断门控点保留原名（apply_before/after），只记录不改变行为。
      */
-    private fun s2ApplyObserved(entry: String, name: String, ed: android.content.SharedPreferences.Editor) {
+    private fun s2ApplyObserved(entry: String, name: String, ed: android.content.SharedPreferences.Editor): Boolean {
         val side = s2SideOfKey(name)
         S2Diag.record(side, entry, "apply_before", "BEFORE_APPLY", "key=" + name)
         S2VariantHooks.gate("apply_before", side, entry)
-        try {
+        val ok = try {
             ed.commit()
         } catch (t: Throwable) {
             S2Diag.record(side, entry, "apply_after", "EXCEPTION", "key=" + name + " exception=" + t.javaClass.name)
             throw t
         }
-        S2Diag.record(side, entry, "apply_after", "RETURNED", "key=" + name)
+        S2Diag.record(side, entry, "apply_after", if (ok) "RETURNED" else "COMMIT_FALSE", "key=" + name)
         S2VariantHooks.gate("apply_after", side, entry)
+        if (!ok) lastSaveFailure = "$name@${System.currentTimeMillis()}"
+        return ok
     }
 
     private fun s2SideOfKey(name: String): String = when {
@@ -907,12 +908,13 @@ class CryptoStore(context: Context) {
         }
     }
 
-    fun clear(name: String) {
+    fun clear(name: String): Boolean {
         val ed = prefs.edit().remove(name)
-        s2ApplyObserved("clear", name, ed)
+        return s2ApplyObserved("clear", name, ed)
     }
 
     companion object {
+        @Volatile var lastSaveFailure: String? = null
         private const val ALIAS = "xiangyou_store_key"
 
         /** 教务事务 pending 标记：当前事务 txId（A5 阶段3，Grok 确认方案）。 */

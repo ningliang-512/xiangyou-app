@@ -18,6 +18,7 @@ import org.json.JSONArray
 object ReminderScheduler {
     private const val KEY = "biz_reminders"
     private const val MAX = 64
+    @Volatile var lastStatus: String? = null
 
     fun schedule(context: Context, json: String) {
         val store = CryptoStore(context)
@@ -36,14 +37,22 @@ object ReminderScheduler {
             val title = o.optString("title").take(80)
             val body = o.optString("body").take(300)
             if (title.isBlank()) continue
+            try {
+                am.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, at,
+                    pendingIntent(context, id, title, body)
+                )
+            } catch (e: Exception) {
+                lastStatus = "失败 id=$id ${e.javaClass.simpleName}@${System.currentTimeMillis()}"
+                continue
+            }
             kept.put(o)
-            am.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, at,
-                pendingIntent(context, id, title, body)
-            )
             count++
+            store.put(KEY, kept.toString())
         }
-        store.put(KEY, kept.toString())
+        val saved = store.put(KEY, kept.toString())
+        lastStatus = if (saved) "成功 $count 条@${System.currentTimeMillis()}"
+            else "清单保存失败 $count 条@${System.currentTimeMillis()}"
     }
 
     fun rescheduleFromStore(context: Context) {

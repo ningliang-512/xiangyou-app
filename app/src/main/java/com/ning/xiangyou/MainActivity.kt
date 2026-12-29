@@ -410,8 +410,8 @@ class MainActivity : Activity() {
             val out = try {
                 block().put("ok", true)
             } catch (e: Exception) {
-                JSONObject().put("ok", false)
-                    .put("error", e.message ?: e.javaClass.simpleName)
+                val (kind, text) = ErrorClassifier.classify(e)
+                JSONObject().put("ok", false).put("errorKind", kind).put("error", text)
             }
             reply(cbId, out)
         }

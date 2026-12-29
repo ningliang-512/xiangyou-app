@@ -1,0 +1,16 @@
+const fs=require('fs');let p=0,f=0;const eq=(n,a,b)=>{a===b?p++:(f++,console.log('FAIL',n,a,b))};
+const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
+const ec=fs.readFileSync('app/src/main/java/com/ning/xiangyou/ErrorClassifier.kt','utf8');
+const cs=fs.readFileSync('app/src/main/java/com/ning/xiangyou/CryptoStore.kt','utf8');
+const br=fs.readFileSync('app/src/main/java/com/ning/xiangyou/Bridge.kt','utf8');
+const rs=fs.readFileSync('app/src/main/java/com/ning/xiangyou/ReminderScheduler.kt','utf8');
+const ma=fs.readFileSync('app/src/main/java/com/ning/xiangyou/MainActivity.kt','utf8');
+eq('分类',ec.includes('"timeout"')&&ec.includes('"network"')&&ec.includes('"auth"')&&ec.includes('"session"')&&ec.includes('"server"'),true);
+eq('runAsync分类',ma.includes('ErrorClassifier.classify')&&ma.includes('errorKind'),true);
+eq('保存回报',cs.includes('fun put(name: String, value: String?): Boolean')&&br.includes('fun secureSet(key: String, value: String): Boolean'),true);
+eq('保存失败提示',html.includes('本地保存失败')&&html.includes('saveFailOnce'),true);
+eq('排程记录',rs.includes('lastStatus')&&rs.includes('store.put(KEY, kept.toString())'),true);
+eq('排程失败提示',html.includes('提醒排程失败'),true);
+eq('诊断',br.includes('最近保存失败')&&br.includes('提醒排程：'),true);
+eq('日志',html.includes("v:'0.21.5'"),true);
+console.log(p+'/'+(p+f));process.exit(f?1:0);

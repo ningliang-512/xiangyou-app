@@ -47,18 +47,23 @@ object ClassDnd {
             val start = o.optLong("start")
             val end = o.optLong("end")
             if (end <= now || end <= start) continue
+            try {
+                if (start <= now) applyOn(context, store)
+                else am.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, start,
+                    pendingIntent(context, REQ_BASE + idx * 2, true)
+                )
+                am.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, end,
+                    pendingIntent(context, REQ_BASE + idx * 2 + 1, false)
+                )
+            } catch (e: Exception) {
+                ReminderScheduler.lastStatus = "勿扰排程失败 ${e.javaClass.simpleName}@${System.currentTimeMillis()}"
+                continue
+            }
             kept.put(o)
-            // 正在上课中：立即开勿扰，结束闹钟照常排
-            if (start <= now) applyOn(context, store)
-            else am.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, start,
-                pendingIntent(context, REQ_BASE + idx * 2, true)
-            )
-            am.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, end,
-                pendingIntent(context, REQ_BASE + idx * 2 + 1, false)
-            )
             idx++
+            store.put(KEY_WINDOWS, kept.toString())
         }
         store.put(KEY_WINDOWS, kept.toString())
     }
