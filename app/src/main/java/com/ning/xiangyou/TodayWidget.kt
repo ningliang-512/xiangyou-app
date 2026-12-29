@@ -60,11 +60,17 @@ class TodayWidget : AppWidgetProvider() {
                             views.setTextViewText(R.id.widget_footer, "")
                             shown = true
                         }
-                        else -> {
-                            // 旧版单日投影兼容
+                        json.optString("date") == todayKey -> {
+                            // 单日投影只认当天日期，过期不显示昨天的课
                             views.setTextViewText(R.id.widget_title, json.optString("title", "湘邮助手"))
                             views.setTextViewText(R.id.widget_body, json.optString("body", ""))
                             views.setTextViewText(R.id.widget_footer, json.optString("footer", ""))
+                            shown = true
+                        }
+                        else -> {
+                            views.setTextViewText(R.id.widget_title, "今日课程")
+                            views.setTextViewText(R.id.widget_body, "打开湘邮助手刷新今日课程")
+                            views.setTextViewText(R.id.widget_footer, "")
                             shown = true
                         }
                     }

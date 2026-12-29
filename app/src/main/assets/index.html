@@ -1493,7 +1493,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function pushWidgetData() {
     try {
       const kb = (typeof jwCache === 'function') ? jwCache('kb') : null;
-      if (!kb) return;
+      if (!kb) { Native.setWidgetData(''); return; } // 无课表清投影，不留旧账号/昨天数据
       const rawWater = store.get('cache_water', null);
       const water = (!sdDisplayBlocked && cacheVisible(rawWater, sdSess.owner)) ? rawWater : null;
       const now = new Date();
@@ -1501,7 +1501,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         water ? totalOf(water.rooms) : null, now, d => currentWeek(d));
       const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
         '-' + String(now.getDate()).padStart(2, '0');
-      Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days })));
+      Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days, date: todayKey })));
     } catch (e) {}
   }
 
@@ -1615,15 +1615,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // ---------- 课程/考试定时提醒 ----------
   // 纯函数：按未来 14 天课表 + 考试日期算提醒列表。anchorMonday/anchorWeek 为校历锚点。
   function buildReminders(courses, exams, opts) {
-    const out = [];
+    const courseList = [], examList = [];
     const seen = new Set();
     const hash = str => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return 3000 + Math.abs(h % 90000); };
-    const push = (at, title, body) => {
-      if (at <= opts.now || out.length >= 64) return;
+    const push = (at, title, body, isExam) => {
+      if (at <= opts.now) return;
       const key = at + '|' + title;
       if (seen.has(key)) return;
       seen.add(key);
-      out.push({ id: hash(key), at: at, title: title, body: body });
+      (isExam ? examList : courseList).push({ id: hash(key), at: at, title: title, body: body });
     };
     if (opts.notifyCourse && opts.sectionTimes && opts.sectionTimes.length) {
       const lead = Math.min(180, Math.max(1, opts.courseLead || 15)) * 60000;
@@ -1654,10 +1654,15 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           r['考场'] ? '考场 ' + r['考场'] : ''].filter(Boolean).join(' · ');
         const eve = new Date(d); eve.setDate(eve.getDate() - 1); eve.setHours(20, 0, 0, 0);
         const morning = new Date(d); morning.setHours(7, 30, 0, 0);
-        push(eve.getTime(), '明天考试：' + name, info);
-        push(morning.getTime(), '今天考试：' + name, info);
+        push(eve.getTime(), '明天考试：' + name, info, true);
+        push(morning.getTime(), '今天考试：' + name, info, true);
       });
     }
+    // 考试提醒优先占位（上限64）：先按时间取考试，再用最近的课程提醒填满，不被挤掉
+    examList.sort((a, b) => a.at - b.at);
+    courseList.sort((a, b) => a.at - b.at);
+    const out = examList.slice(0, 64);
+    for (const r of courseList) { if (out.length >= 64) break; out.push(r); }
     return out.sort((a, b) => a.at - b.at);
   }
   function pushReminders() {
@@ -3619,7 +3624,9 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // ---------- 权限管理（状态来自原生 getPermissionState，判定与 PermissionLogic 一致） ----------
   // 纯函数：开启提醒类功能时的动作。none=已授权；request=弹原生授权；
   // guide_settings=已拒绝，给引导跳系统设置（开关照常保存，开权限后生效）。
-  function permNotifyAction(notifyStatus) {
+  function permNotifyAction(notifyStatus, channelEnabled) {
+    if ((notifyStatus === 'granted' || notifyStatus === 'not_required') && channelEnabled === false)
+      return 'guide_settings'; // 权限开了但通知通道被关，同样弹不出来
     if (notifyStatus === 'granted' || notifyStatus === 'not_required') return 'none';
     if (notifyStatus === 'can_request') return 'request';
     return 'guide_settings';
@@ -3627,14 +3634,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 纯函数：权限页行模型。每行都有设置跳转按钮可调试（ning 2026-12-28）。
   function permViewModel(p) {
     p = p || {};
-    const notifyAction = permNotifyAction(p.notifyStatus);
+    const notifyAction = permNotifyAction(p.notifyStatus, p.notifyChannelEnabled);
     const rows = [
       { key: 'notify', title: '通知权限',
-        state: p.notifyStatus === 'not_required' ? '系统免授权'
+        state: p.notifyChannelEnabled === false &&
+            (p.notifyStatus === 'granted' || p.notifyStatus === 'not_required') ? '通道已关闭'
+          : p.notifyStatus === 'not_required' ? '系统免授权'
           : p.notifyStatus === 'granted' ? '已开启'
           : p.notifyStatus === 'denied_settings' ? '已拒绝' : '未开启',
         ok: notifyAction === 'none',
-        hint: notifyAction === 'none'
+        hint: p.notifyChannelEnabled === false &&
+            (p.notifyStatus === 'granted' || p.notifyStatus === 'not_required')
+          ? '通知权限已开，但「校园提醒」通道被关闭，提醒弹不出来，点右侧去系统设置打开通道'
+          : notifyAction === 'none'
           ? '课程/考试/调课/低余额提醒可正常弹出'
           : notifyAction === 'request'
             ? '未开启时提醒只能进消息记录，点右侧弹系统授权'
@@ -3695,12 +3707,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         '" style="white-space:nowrap">' + esc(r.btn) + '</button>' : '') +
       '</div>').join('');
     const sub = $('set-perm-sub');
-    if (sub) sub.textContent = permNotifyAction(permState.notifyStatus) === 'none'
+    if (sub) sub.textContent = permNotifyAction(permState.notifyStatus, permState.notifyChannelEnabled) === 'none'
       ? '通知已开启 / 电池优化 / 自启动' : '通知未开启，提醒可能不弹';
     const lc = $('perm-last-check');
     if (lc) lc.textContent = lastCheckLabel(permState.lastBgCheckAt);
     const ns = $('notify-state');
-    if (ns) ns.textContent = permNotifyAction(permState.notifyStatus) === 'none'
+    if (ns) ns.textContent = permNotifyAction(permState.notifyStatus, permState.notifyChannelEnabled) === 'none'
       ? '已开启' : '未开启，提醒只能进消息记录';
   }
   async function refreshPermState() {
@@ -3714,7 +3726,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 开提醒类功能时：未授权弹原生，已拒绝给引导。返回是否已处理提示。
   async function ensureNotifyPermission() {
     const p = permState || await refreshPermState();
-    const action = permNotifyAction(p && p.notifyStatus);
+    const action = permNotifyAction(p && p.notifyStatus, p && p.notifyChannelEnabled);
     if (action === 'none') return false;
     if (action === 'request') {
       try { Native.requestNotifyPermission(); } catch (e) {}
@@ -3773,6 +3785,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.8', d:'2026-12-30', items:['通知通道被关闭时权限页如实显示，不再假报已开启','考试提醒优先排程，不被课程提醒挤掉','退出教务清除旧课程/考试提醒与上课勿扰','桌面小组件过期不再显示昨天的课'] },
     { v:'0.21.7', d:'2026-12-30', items:['数据可信度：乐校通/操行分缓存绑定账号，换号不串数据','不记住密码时清除已存一网通办凭证','水电返回空数据不再覆盖上次余额','四源新鲜度统一：最新/缓存/已过期，刷新失败有持久标记'] },
     { v:'0.21.6', d:'2026-12-30', items:['安全加固：操行分/教务隐藏页面锁定官方域名，防跳转到仿冒页面','主界面加内容安全策略并关闭文件访问，教务取数只许课表/考试/成绩三页','原系统跳转防降级：教务/学工只走加密连接'] },
     { v:'0.21.5', d:'2026-12-30', items:['错误提示统一中文分类：断网/超时/账号密码/登录失效/学校系统异常，不再显示英文报错','本地保存失败会提示并记入诊断信息，不再假装保存成功','提醒/勿扰排程逐条记录，失败提示并记入诊断信息'] },
@@ -3947,7 +3960,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('btn-notify-perm').addEventListener('click', async () => {
       const p = await refreshPermState();
       const action = permNotifyAction(p ? p.notifyStatus
-        : (state.notifyGranted ? 'granted' : 'can_request'));
+        : (state.notifyGranted ? 'granted' : 'can_request'), p && p.notifyChannelEnabled);
       if (action === 'none') { showToast('✓ 通知权限已开启'); return; }
       if (action === 'guide_settings') {
         try { Native.openNotifySettings(); } catch(e) {}
@@ -3980,10 +3993,16 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     refreshPermState();
     $('btn-notify-test').addEventListener('click', async () => {
       const p = await refreshPermState();
-      const granted = p ? permNotifyAction(p.notifyStatus) === 'none' : state.notifyGranted;
-      if (!granted) { showToast('通知权限未开启，先点「去开启」'); return; }
-      try { Native.notify(2999, '湘邮助手测试通知', '通知通道可用，课程/考试/调课/低余额提醒会这样弹出'); } catch(e) {}
-      showToast('✓ 测试通知已发送');
+      const granted = p ? permNotifyAction(p.notifyStatus, p.notifyChannelEnabled) === 'none' : state.notifyGranted;
+      if (!granted) {
+        showToast(p && p.notifyChannelEnabled === false &&
+          (p.notifyStatus === 'granted' || p.notifyStatus === 'not_required')
+          ? '通知通道已关闭，去「设置 → 权限管理」打开通道' : '通知权限未开启，先点「去开启」');
+        return;
+      }
+      let sent = false;
+      try { sent = Native.notify(2999, '湘邮助手测试通知', '通知通道可用，课程/考试/调课/低余额提醒会这样弹出') !== false; } catch(e) {}
+      showToast(sent ? '✓ 测试通知已发送' : '测试通知未发出，通知通道可能已关闭');
     });
     $('btn-clear-cache').addEventListener('click', () => openClearConfirm('cache'));
     $('btn-clear-history').addEventListener('click', () => openClearConfirm('history'));
@@ -4027,7 +4046,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
      'cache_calendar','cache_academic','cache_conduct','cache_hygiene',
      'cache_lxt_balance','cache_lxt_probe','status_jw']
       .forEach(k => store.del(k));
-    renderHome(); pushReminders();
+    clearWidgetData(); renderHome(); pushReminders();
     $('btn-clear-cache').textContent = '已清除'; showToast('✓ 数据缓存已清除');
   }
   function doClearHistory() {
@@ -4549,7 +4568,18 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     // 同步直调原生（setWidgetData 无回调，不能走 callNative），保证清空先于新账号写入
     try { Native.setWidgetData(''); } catch (e) {}
   }
+  function clearJwReminders() {
+    // 退出/换号：旧账号课程考试闹钟与上课勿扰全清，消息记录里教务类一并清
+    try { Native.scheduleReminders('[]'); } catch (e) {}
+    try { if (Native.setClassDnd) Native.setClassDnd('[]', false); } catch (e) {}
+    try {
+      const keep = store.get('notify_inbox', []).filter(x =>
+        !['教务','考试','课表','成绩'].includes(x && x.kind));
+      store.set('notify_inbox', keep); renderInboxBadge();
+    } catch (e) {}
+  }
   function clearJwSessionData() {
+    if (typeof clearJwReminders === 'function') clearJwReminders();
     invalidateJwRequests();  // 旧账号在途请求全部失效，防止旧数据写成新账号缓存
     ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
     store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
@@ -4769,31 +4799,6 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } finally { setBtnLoading('btn-cal-sync', false); }
   }
   $('btn-cal-sync').addEventListener('click', syncCalendar);
-  // 小组件投影：今日课程（无节次时间不冒充下一节，只列今日）
-  function pushWidget() {
-    try {
-      const kb = jwCache('kb');
-      const today = ((new Date().getDay() + 6) % 7) + 1;
-      const week = currentWeek();
-      const title = '第 ' + week + ' 周 · 周' + '一二三四五六日'[today - 1];
-      let body = '打开 App 同步课表后显示今日课程';
-      let footer = '';
-      if (kb && kb.data.courses.length) {
-        const list = mergeSections(kb.data.courses
-          .filter(x => x.day === today && courseInWeek(x, week) && x.weeks)
-          .sort((a, b) => a.section - b.section));
-        body = list.length ? list.slice(0, 4).map(x => {
-          const room = x.detail[x.detail.length - 1] || '';
-          const sec = x.endSection > x.section
-            ? '第' + x.section + '-' + x.endSection + '节' : '第' + x.section + '节';
-          return sec + ' ' + x.name.replace(/（.*?）|\(.*?\)/g, '') + (room ? ' · ' + room : '');
-        }).join('\n') : '今日无课';
-        footer = '更新于 ' + fmtTime(kb.updatedAt);
-      }
-      Native.setWidgetData(JSON.stringify({ title, body, footer }));
-    } catch (e) {}
-  }
-
   function pushBgSync() {
     const sem = (jwCache('kb') || {}).semester || '';
     try { Native.setBgSync(settings.bgSync !== false, sem); } catch (e) {}
@@ -5102,7 +5107,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           data, semester: data.semester || '', updatedAt: Date.now(), quality: 'fresh', owner: ownerAtStart
         });
         if (kind === 'kb' || kind === 'exam') pushReminders();
-        if (kind === 'kb') { pushBgSync(); pushWidget(); }
+        if (kind === 'kb') { pushBgSync(); if (typeof pushWidgetData === 'function') pushWidgetData(); }
       } catch (e) {
         if (stale(kind)) continue;  // 旧账号请求的失败不污染新账号状态
         errors.push(e.message); kindErrors[kind].push(e.message);
@@ -5403,6 +5408,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
       store.del('status_jw'); store.del('jw_status');
       jwOwner = ''; store.del('jw_owner');  // 清归属，残留带 owner 缓存按严格门控隐藏
+      if (typeof clearJwReminders === 'function') clearJwReminders();
       clearWidgetData();
       $('jw-result').style.display = 'none';
       $('jw-login').style.display = 'block';
@@ -6160,7 +6166,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (sdStartupApplied && !sdRefreshBlockedByLogin() && (state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);
     if (!jwPending && (state.jwSessionReady || state.jwLocal) && settings.autoRefresh
         && !(typeof jwSessionDataBlocked !== 'undefined' && jwSessionDataBlocked)) refreshJw(true);
-    pushBgSync(); pushWidget();
+    pushBgSync(); if (typeof pushWidgetData === 'function') pushWidgetData();
     if (typeof pushReminders === 'function') pushReminders();
     if (typeof flushPendingNotify === 'function') flushPendingNotify();
     if (typeof renderInboxBadge === 'function') renderInboxBadge();  // A10：冷启动补发免打扰期间入队的待通知

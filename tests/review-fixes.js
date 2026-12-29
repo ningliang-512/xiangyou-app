@@ -10,7 +10,7 @@ eq('恢复域名复核',lx.includes('bizHost = allowedBizHost(savedHost) ?: DEFA
 eq('请求前复核',lx.includes('allowedBizHost(curUrl, requireOrigin = false)'),true);
 eq('相对重定向解析',up.includes('URL(URL(current), location)')&&up.includes('resolveRedirect(url, loc)'),true);
 eq('重定向解析后白名单',up.includes('require(isAllowedApk(next))'),true);
-eq('版本',gradle.includes('versionName = "0.21.7"')&&gradle.includes('versionCode = 78'),true);
+eq('版本',gradle.includes('versionName = "0.21.8"')&&gradle.includes('versionCode = 79'),true);
 eq('更新日志',html.includes("v:'0.20.4'")&&html.includes('乐校通业务域名'),true);
 eq('乐校通禁用自动重定向',lx.includes('conn.instanceFollowRedirects = false'),true);
 eq('乐校通重定向逐跳白名单',lx.includes('乐校通重定向域名不在白名单'),true);

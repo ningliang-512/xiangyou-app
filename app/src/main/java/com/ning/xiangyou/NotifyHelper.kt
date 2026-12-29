@@ -19,7 +19,17 @@ object NotifyHelper {
         )
     }
 
-    fun notify(context: Context, id: Int, title: String, body: String) {
+    /** 通道是否真能弹出：系统通知总开关开 + 本通道未被用户关闭（importance!=NONE）。 */
+    fun channelEnabled(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.areNotificationsEnabled()) return false
+        val ch = nm.getNotificationChannel(CHANNEL_ID) ?: return true // 未创建时首次发送会建默认通道
+        return ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun notify(context: Context, id: Int, title: String, body: String): Boolean {
+        createChannel(context)
+        if (!channelEnabled(context)) return false
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(
@@ -36,5 +46,6 @@ object NotifyHelper {
             .build()
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .notify(id, notification)
+        return true
     }
 }

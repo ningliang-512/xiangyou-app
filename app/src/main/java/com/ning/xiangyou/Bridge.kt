@@ -324,6 +324,7 @@ class Bridge(
                 .put("sdk", Build.VERSION.SDK_INT)
                 .put("manufacturer", Build.MANUFACTURER ?: "")
                 .put("notifyGranted", granted)
+                .put("notifyChannelEnabled", NotifyHelper.channelEnabled(activity))
                 .put(
                     "notifyStatus",
                     PermissionLogic.notifyStatus(Build.VERSION.SDK_INT, granted, asked, rationale)
@@ -469,12 +470,12 @@ class Bridge(
 
     /** 发一条系统通知。id 由 JS 侧按事件类型固定，天然防重复堆叠。 */
     @JavascriptInterface
-    fun notify(id: Int, title: String, body: String) {
+    fun notify(id: Int, title: String, body: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
-        ) return
-        NotifyHelper.notify(activity, id, title, body)
+        ) return false
+        return NotifyHelper.notify(activity, id, title, body)
     }
 
     @JavascriptInterface
