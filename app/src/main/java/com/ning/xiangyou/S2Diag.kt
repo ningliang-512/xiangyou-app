@@ -41,6 +41,17 @@ internal object S2Diag {
     val dirSyncFailures = AtomicLong(0)
 
     @Volatile private var dir: File? = null
+    /** 生产降频（0.21.10）：常规成功事件不落盘不打 logcat，失败/事务证据照常。 */
+    val suppressedRoutine = AtomicLong(0)
+    private val startupRecorded = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun isRoutine(event: String, result: String): Boolean =
+        event == "apply_before" ||
+            (event == "apply_after" && result == "RETURNED") ||
+            event == "persistLock"
+
+    private fun shouldSuppress(event: String, result: String): Boolean =
+        !BuildConfig.DEBUG && isRoutine(event, result)
     /** 轮转失败后本进程停止追加。 */
     @Volatile private var appendStopped = false
 
@@ -70,7 +81,11 @@ internal object S2Diag {
         return sb.toString()
     }
 
-    private fun mirror(text: String) {
+    private fun mirror(text: String, result: String = "") {
+        // 生产只镜像失败类，常规记录不刷 logcat
+        if (!BuildConfig.DEBUG &&
+            !result.contains("FALSE") && !result.contains("EXCEPTION") &&
+            !result.contains("MISSING") && !result.contains("COMMIT_FALSE")) return
         try { Log.i(TAG, text.trimEnd('\n')) } catch (_: Throwable) { }
     }
 
@@ -88,10 +103,11 @@ internal object S2Diag {
 
     /** 普通记录。永不抛出。 */
     fun record(side: String, entry: String, event: String, result: String, detail: String? = null) {
+        if (shouldSuppress(event, result)) { suppressedRoutine.incrementAndGet(); return }
         try {
             val seq = seqGen.getAndIncrement()
             val text = line(seq, side, entry, event, result, detail)
-            mirror(text)
+            mirror(text, result)
             appendSynced(text, allowRotation = true)
         } catch (_: Throwable) {
             appendFailures.incrementAndGet()
@@ -103,9 +119,10 @@ internal object S2Diag {
 
     /** 用已分配的序号写一条记录。永不抛出。 */
     fun recordSeq(seq: Long, side: String, entry: String, event: String, result: String, detail: String? = null) {
+        if (shouldSuppress(event, result)) { suppressedRoutine.incrementAndGet(); return }
         try {
             val text = line(seq, side, entry, event, result, detail)
-            mirror(text)
+            mirror(text, result)
             appendSynced(text, allowRotation = true)
         } catch (_: Throwable) {
             appendFailures.incrementAndGet()
@@ -212,7 +229,7 @@ internal object S2Diag {
             }
             val seq = seqGen.getAndIncrement()
             val text = line(seq, side, entry, "pause_confirmation", "PAUSED", "window=" + window + (if (detail != null) " " + detail else ""))
-            mirror(text)
+            mirror(text, "PAUSED")
             if (!appendSynced(text, allowRotation = false)) return false
             val ok = synchronized(diagLock) { syncDirOf(base) }
             if (!ok) {
@@ -271,6 +288,8 @@ internal object S2Diag {
 
     /** 启动时，在恢复判断之前，分别记录会话标志和独立记录状态。 */
     fun recordStartup(where: String) {
+        // 每进程只记一次（init 与 onCreate 双调用去重，少两次 UI 线程 fsync）
+        if (!startupRecorded.compareAndSet(false, true)) return
         safe {
             coldStartReadback()
             for (side in listOf("jw", "sd")) {

@@ -30,8 +30,8 @@ eq('右距', html.includes('.pass-wrap input { padding-right:52px; }'), true);
 eq('按钮定位', html.includes('.pass-eye { position:absolute; right:6px; top:50%;'), true);
 
 // 版本与日志
-eq('版本0.19.1', gradle.includes('versionName = "0.21.9"')
-  && gradle.includes('versionCode = 80'), true);
+eq('版本0.19.1', gradle.includes('versionName = "0.21.10"')
+  && gradle.includes('versionCode = 81'), true);
 eq('更新日志0.19.1', html.includes("v:'0.19.1'") && html.includes('密码输入框加小眼睛'), true);
 
 console.log(`password-eye: ${pass} pass, ${fail} fail`);

@@ -94,7 +94,9 @@ fun fetch(cbId: String, path: String) {
                         } catch (e: Exception) {
                             ""
                         }
-                        if (html.isBlank()) finish(null, "渲染取数返回空页面")
+                        if (html.length > HttpLimits.JW_HTML_MAX_BYTES)
+                            finish(null, "教务页面过大，已取消读取，请稍后重试")
+                        else if (html.isBlank()) finish(null, "渲染取数返回空页面")
                         else finish(html, null)
                     }
                 } else {

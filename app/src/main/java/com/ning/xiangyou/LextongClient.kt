@@ -99,7 +99,7 @@ class LextongClient {
                 curUrl = next; continue
             }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            val body = HttpLimits.readTextCapped(stream, HttpLimits.LXT_MAX_BYTES, "乐校通")
             conn.disconnect()
             return Resp(code, body, allCookies)
         }

@@ -103,6 +103,8 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                     JSONObject("{\"v\":$value}").optString("v")
                 } catch (e: Exception) { "" }
                 when {
+                    text.length > HttpLimits.LXT_MAX_BYTES ->
+                        fail("学工系统响应过大，已取消取数，请稍后重试")
                     text.isNotBlank() -> onValue(text)
                     tries >= 25 -> fail("操行分取数超时（阶段$stage），一网通办/学工系统可能改版")
                     else -> wv.postDelayed({ pollResult(tries + 1, onValue) }, 800)
@@ -227,6 +229,8 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                                             } catch (e: Exception) { "" }
                                             tries++
                                             when {
+                                                text.length > HttpLimits.LXT_MAX_BYTES ->
+                                                    fail("学工系统页面过大，已取消取数，请稍后重试")
                                                 text.length > 30 &&
                                                     domKeywords.any { text.contains(it) } ->
                                                     finish(JSONObject().put("ok", true)

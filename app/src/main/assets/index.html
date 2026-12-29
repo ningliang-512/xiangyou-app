@@ -1444,6 +1444,23 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function pullRefreshDecision(dy, scrollY, busy) {
     return !busy && scrollY <= 0 && dy >= 120;
   }
+  // 弹窗/抽屉打开时手势只归弹窗（0.21.10）：公告抽屉下滑关闭/滚动
+  // 不再冒泡触发页面下拉刷新，课表滑切周同样让路。
+  function gestureBlockedByOverlay(locked, inMask, anyMaskVisible) {
+    return !!(locked || inMask || anyMaskVisible);
+  }
+  function overlayBlocksGesture(target) {
+    const locked = !!(document.body && document.body.classList &&
+      document.body.classList.contains('announce-locked'));
+    const inMask = !!(target && target.closest && target.closest('.announce-mask'));
+    let anyMaskVisible = false;
+    try {
+      document.querySelectorAll('.announce-mask').forEach(m => {
+        if (m.style && m.style.display && m.style.display !== 'none') anyMaskVisible = true;
+      });
+    } catch (e) {}
+    return gestureBlockedByOverlay(locked, inMask, anyMaskVisible);
+  }
   function pullOffset(dy) {
     if (!(dy > 0)) return 0;
     return Math.round(88 * (1 - Math.exp(-dy / 150)));
@@ -1507,13 +1524,33 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- Native bridge ----------
   let seq = 0; const pending = {};
+  // 原生调用超时（0.21.10）：原生无回调时界面不再无限等待，pending 不泄漏。
+  // 长操作按原生上限放宽：网页登录要等用户过滑块，下载更新走镜像大文件。
+  const NATIVE_TIMEOUT_MS = {
+    jwWebLogin: 600000, downloadUpdate: 300000,
+    shuidianLogin: 90000, shuidianBalance: 90000, shuidianRecoverLogin: 90000,
+    conductFetch: 90000, hygieneFetch: 90000,
+    jwLogin: 60000, lxtCaptcha: 60000, lxtLogin: 60000, lxtProbe: 60000,
+    checkUpdate: 60000, jwFetch: 45000, jwRenderFetch: 45000,
+    fetchAnnouncement: 30000
+  };
+  function nativeTimeoutMs(method) {
+    return NATIVE_TIMEOUT_MS[method] || 45000;
+  }
   window.__nativeCb = (id, json) => {
     const p = pending[id]; if (!p) return; delete pending[id];
+    if (p.timer) clearTimeout(p.timer);
     json && json.ok ? p.resolve(json) : p.reject(new Error((json && json.error) || '未知错误'));
   };
   const callNative = (method, ...args) => new Promise((resolve, reject) => {
-    const id = 'cb' + (++seq); pending[id] = { resolve, reject };
-    Native[method](id, ...args);
+    const id = 'cb' + (++seq);
+    const timer = setTimeout(() => {
+      if (!pending[id]) return; delete pending[id];
+      reject(new Error('请求超时，请检查网络后重试'));
+    }, nativeTimeoutMs(method));
+    pending[id] = { resolve, reject, timer };
+    try { Native[method](id, ...args); }
+    catch (e) { delete pending[id]; clearTimeout(timer); reject(e); }
   });
 
   // ---------- 通知（分类开关 + 免打扰 + 同日去重） ----------
@@ -3785,6 +3822,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.10', d:'2026-12-30', items:['修复公告抽屉打开时下滑误触发下拉刷新：弹窗内手势只归弹窗','网络响应加大小上限，异常大响应不再占满内存','原生调用加超时兜底，界面不再无限转圈','诊断记录生产环境降频，减少写盘与耗电'] },
     { v:'0.21.9', d:'2026-12-30', items:['修复水电会话并发访问可能闪退：原系统跳转与后台刷新不再打架','提醒排程只写一次清单，重启恢复更完整、更省电','教务渲染取数加超时兜底与路径校验，不再卡住无响应'] },
     { v:'0.21.8', d:'2026-12-30', items:['通知通道被关闭时权限页如实显示，不再假报已开启','考试提醒优先排程，不被课程提醒挤掉','退出教务清除旧课程/考试提醒与上课勿扰','桌面小组件过期不再显示昨天的课'] },
     { v:'0.21.7', d:'2026-12-30', items:['数据可信度：乐校通/操行分缓存绑定账号，换号不串数据','不记住密码时清除已存一网通办凭证','水电返回空数据不再覆盖上次余额','四源新鲜度统一：最新/缓存/已过期，刷新失败有持久标记'] },
@@ -6042,7 +6080,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     let startX = 0, startY = 0, pulling = false;
     document.addEventListener('touchstart', e => {
       const t = e.touches && e.touches[0]; if (!t) return;
-      startX = t.clientX; startY = t.clientY; pulling = window.scrollY <= 0;
+      startX = t.clientX; startY = t.clientY;
+      pulling = window.scrollY <= 0 && !overlayBlocksGesture(e.target);
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       const t = e.touches && e.touches[0]; if (!t || !pulling) return;
@@ -6067,7 +6106,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const t = e.changedTouches && e.changedTouches[0];
       const ind = $('pull-indicator');
       if (ind) { ind.classList.remove('show'); ind.style.transform = ''; ind.style.transition = ''; }
-      if (!t) return;
+      if (!t || overlayBlocksGesture(e.target)) { pulling = false; return; }
       const dx = t.clientX - startX, dy = t.clientY - startY;
       // 课表页左右滑切周（只在课表分区）
       if (currentPage === 'course' && jwTab === 'kb') {

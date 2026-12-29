@@ -2,8 +2,6 @@ package com.ning.xiangyou
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -186,9 +184,7 @@ class ShuidianClient {
                 }
             }
             val stream = if (code in 200..399) conn.inputStream else conn.errorStream
-            val text = stream?.let {
-                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
-            } ?: ""
+            val text = HttpLimits.readTextCapped(stream, HttpLimits.SD_MAX_BYTES, "智慧水电")
             if (code !in 200..399) {
                 throw SourceException("智慧水电请求失败 HTTP $code")
             }

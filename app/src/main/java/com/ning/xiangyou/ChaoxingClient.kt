@@ -1,8 +1,6 @@
 package com.ning.xiangyou
 
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -146,9 +144,7 @@ class ChaoxingClient {
                 if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
             } }
             val stream = if (code in 200..399) conn.inputStream else conn.errorStream
-            val text = stream?.let {
-                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
-            } ?: ""
+            val text = HttpLimits.readTextCapped(stream, HttpLimits.JW_HTML_MAX_BYTES, "教务系统")
             return Resp(code, text, conn.getHeaderField("Location"))
         } catch (e: SourceException) {
             throw e
