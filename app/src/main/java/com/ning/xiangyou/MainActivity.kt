@@ -21,6 +21,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -42,6 +44,7 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private lateinit var rootLayout: FrameLayout
     private lateinit var jwWebLogin: JwWebLogin
     private lateinit var originBrowser: OriginBrowser
     private lateinit var store: CryptoStore
@@ -164,7 +167,16 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(Bridge(this, { webView.parent as FrameLayout }, store, shuidian, chaoxing, lextong, { jwWebLogin }, { originBrowser }, { id, json -> reply(id, json) }, { id, block -> runAsync(id, block) }, { js -> if (!destroyed) webView.evaluateJavascript(js, null) }), "Native")
         val root = FrameLayout(this).apply { setBackgroundColor(startBg); addView(webView) }
+        rootLayout = root
+        // 状态栏 inset（ning 2026-12-29 截图：内容滚到状态栏下、白字叠白底）：
+        // targetSdk 35 强制 edge-to-edge，根布局按系统栏留白，内容不再钻状态栏/导航栏下
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         setContentView(root)
+        applySystemBars(startDark)
         showSplash(root, startDark, startBg)
         jwWebLogin = JwWebLogin(this, webView.parent as FrameLayout, chaoxing, store) { id, json -> reply(id, json) }
         originBrowser = OriginBrowser(this, webView.parent as FrameLayout, chaoxing, shuidian)
@@ -291,6 +303,27 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushSystemTheme()
+    }
+
+    /**
+     * 状态栏/导航栏底色与图标随主题：浅色白底深图标，深色黑底浅图标。JS 切主题经 Bridge 调用。
+     * 根布局按系统栏留白，留白区露出的就是根布局/窗口底色——必须与状态栏同色同步更新，
+     * 否则应用内切深色后顶部留白仍是启动时的白底、配浅色图标成白带白字（审计 P0）。
+     */
+    fun applySystemBars(dark: Boolean) {
+        val bg = if (dark) Color.BLACK else Color.WHITE
+        window.setBackgroundDrawable(ColorDrawable(bg))
+        window.decorView.setBackgroundColor(bg)
+        if (::rootLayout.isInitialized) rootLayout.setBackgroundColor(bg)
+        if (::webView.isInitialized) webView.setBackgroundColor(bg)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = bg
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = bg
+        val ctrl = window.insetsController ?: return
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        ctrl.setSystemBarsAppearance(if (dark) 0 else mask, mask)
     }
 
     override fun onResume() {

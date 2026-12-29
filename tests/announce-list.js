@@ -1,4 +1,4 @@
-// 公告页整合（0.21.3）：node tests/announce-list.js
+// 公告页整合（0.21.4）：node tests/announce-list.js
 const fs=require('fs'),path=require('path'),root=path.join(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'app/src/main/assets/index.html'),'utf8');
 const gradle=fs.readFileSync(path.join(root,'app/build.gradle.kts'),'utf8');
@@ -24,6 +24,6 @@ eq('搜索命中正文',announcementListHtml(d,esc,'秘密').includes('旧一'),
 eq('搜索无结果',announcementListHtml(d,esc,'不存在xyz').includes('没有找到'),true);
 eq('搜索框',html.includes('id="announce-search"'),true);
 eq('点开抽屉',html.includes("announceData.items")&&html.includes('openAnnounceModal()'),true);
-eq('版本',gradle.includes('versionName = "0.21.3"')&&gradle.includes('versionCode = 74'),true);
-eq('日志',html.includes("v:'0.21.3'")&&html.includes('公告页全部折叠'),true);
+eq('版本',gradle.includes('versionName = "0.21.4"')&&gradle.includes('versionCode = 75'),true);
+eq('日志',html.includes("v:'0.21.4'")&&html.includes('公告页全部折叠'),true);
 console.log(`announce-list ${pass}/${pass+fail}`);process.exit(fail?1:0);

@@ -1,0 +1,18 @@
+const fs=require('fs');const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
+const main=fs.readFileSync('app/src/main/java/com/ning/xiangyou/MainActivity.kt','utf8');
+const bridge=fs.readFileSync('app/src/main/java/com/ning/xiangyou/Bridge.kt','utf8');
+let n=0,f=0;const eq=(name,a,b)=>{n++;if(a!==b){f++;console.log('FAIL',name,a,b)}};
+eq('inset监听',main.includes('setOnApplyWindowInsetsListener')&&main.includes('WindowInsets.Type.systemBars()'),true);
+eq('浅色深图标',main.includes('APPEARANCE_LIGHT_STATUS_BARS')&&main.includes('if (dark) 0 else mask'),true);
+eq('状态栏底色',main.includes('window.statusBarColor = bg'),true);
+eq('JS同步主题',html.includes('Native.setThemeDark(dark)')&&bridge.includes('fun setThemeDark'),true);
+eq('根布局随主题',main.includes('rootLayout.setBackgroundColor(bg)')&&main.includes('rootLayout = root'),true);
+eq('窗口decor随主题',main.includes('window.setBackgroundDrawable(ColorDrawable(bg))')&&main.includes('window.decorView.setBackgroundColor(bg)'),true);
+eq('WebView随主题',main.includes('webView.setBackgroundColor(bg)'),true);
+eq('html内联底色随主题',html.includes("document.documentElement.style.background = dark ? '#000000' : '#FFFFFF'"),true);
+eq('改名消息记录',html.includes('>消息记录 <span')&&html.includes('<h1>消息记录</h1>'),true);
+eq('改名提醒设置',html.includes('>提醒设置</span>')&&html.includes('<h1>提醒设置</h1>'),true);
+eq('公告副标题省略',/\.acct-mgmt-sub \{[^}]*text-overflow:ellipsis/.test(html),true);
+eq('箭头浅灰',html.includes('.acct-mgmt-chev { flex:none; color:var(--muted); opacity:.55'),true);
+eq('底栏不遮挡',html.includes('main { padding:10px 18px 124px')&&html.includes('bottom:calc(10px + env(safe-area-inset-bottom))'),true);
+console.log(`statusbar-settings-polish ${n-f}/${n}`);process.exit(f?1:0);

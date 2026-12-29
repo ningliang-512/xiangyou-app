@@ -471,9 +471,9 @@ try {
   .acct-mgmt-row + .acct-mgmt-row { border-top:1px solid var(--line); }
   .acct-mgmt-main { flex:1; min-width:0; }
   .acct-mgmt-name { font-size:14px; font-weight:800; }
-  .acct-mgmt-sub { display:block; color:var(--muted); font-size:12px; margin-top:1px; }
+  .acct-mgmt-sub { display:block; color:var(--muted); font-size:12px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .acct-mgmt-state { flex:none; color:var(--muted); font-size:12px; text-align:right; }
-  .acct-mgmt-chev { flex:none; color:var(--primary); font-size:19px; font-weight:800; }
+  .acct-mgmt-chev { flex:none; color:var(--muted); opacity:.55; font-size:19px; font-weight:400; }
 
   /* 查询：四行大圆角列表 */
   .index-list { margin:10px 0; }
@@ -486,7 +486,7 @@ try {
   .index-val { flex:none; text-align:right; font-size:19px; font-weight:800; color:var(--primary);
     font-variant-numeric:tabular-nums; white-space:nowrap; }
   .index-val .sub { display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:2px; }
-  .index-chev { flex:none; color:var(--primary); font-size:19px; font-weight:800; }
+  .index-chev { flex:none; color:var(--muted); opacity:.55; font-size:19px; font-weight:400; }
   .index-main-btn { display:flex; align-items:center; gap:12px; flex:1; min-width:0;
     background:none; border:0; padding:0; text-align:left; color:inherit; }
   .origin-btn { flex:none; border:1.5px solid var(--ink); background:var(--surface);
@@ -832,11 +832,11 @@ try {
     <h3 class="group">功能</h3>
     <div class="card">
       <button class="acct-mgmt-row" data-goto="inbox">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒中心 <span class="inbox-badge" id="inbox-badge-set" style="display:none">0</span></span>
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">消息记录 <span class="inbox-badge" id="inbox-badge-set" style="display:none">0</span></span>
         <span class="acct-mgmt-sub">新成绩 / 调课 / 低余额 / 登录失效历史</span></span>
         <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="set-remind">
-        <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒</span>
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">提醒设置</span>
         <span class="acct-mgmt-sub">课程 / 考试 / 调课 / 低余额 / 免打扰</span></span>
         <span class="acct-mgmt-chev">›</span></button>
       <button class="acct-mgmt-row" data-goto="set-sync">
@@ -916,7 +916,7 @@ try {
   <!-- 提醒中心（站内收件箱；通知没开/免打扰也不丢） -->
   <section class="page subpage" id="page-inbox">
     <button class="back-btn" data-goto="home">‹ 仪表盘</button>
-    <div class="page-head"><div><h1>提醒中心</h1>
+    <div class="page-head"><div><h1>消息记录</h1>
       <p class="page-sub">新成绩 · 调课 · 低余额 · 登录失效，点一条跳对应页</p></div>
       <button class="capsule" id="inbox-read-all">全部已读</button></div>
     <div class="card" id="inbox-list"></div>
@@ -954,7 +954,7 @@ try {
   <!-- 提醒配置（设置子页） -->
   <section class="page subpage" id="page-set-remind">
     <button class="back-btn" data-goto="settings">‹ 设置</button>
-    <div class="page-head"><div><h1>提醒</h1>
+    <div class="page-head"><div><h1>提醒设置</h1>
       <p class="page-sub">通知权限与各类提醒开关</p></div></div>
     <div class="card set-card">
       <div class="row"><div>通知权限<div class="hint" id="notify-state">检查中…</div></div>
@@ -977,7 +977,7 @@ try {
       <div class="row"><span>课表变更提醒（调课）</span><input type="checkbox" id="set-notify-kb"></div>
       <div class="set-field"><label for="set-section-times">节次开始时间（可选，逗号分隔，如 8:00,8:55,10:00…；填了才能标当前课）</label>
       <input type="text" id="set-section-times" placeholder="未设置"></div>
-      <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进提醒中心，不弹通知</div></div>
+      <div class="row"><div>免打扰时段<div class="hint">23:00–07:00 只进消息记录，不弹通知</div></div>
         <input type="checkbox" id="set-dnd"></div>
       <div class="row"><div>上课自动勿扰<div class="hint" id="class-dnd-state">上课时段自动开系统勿扰，下课恢复；需系统授权</div></div>
         <input type="checkbox" id="set-class-dnd"></div>
@@ -1383,11 +1383,21 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return mode === 'dark' || (mode !== 'light' && !!systemDark);
   }
   let nativeSystemDark = null;
+  let lastAppliedDark = null;
   function applyTheme() {
     let sys = nativeSystemDark;
     if (sys === null) { try { sys = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { sys = false; } }
-    if (document.documentElement && document.documentElement.dataset)
-      document.documentElement.dataset.theme = darkModeOn(settings.darkMode, sys) ? 'dark' : 'light';
+    const dark = darkModeOn(settings.darkMode, sys);
+    if (dark === lastAppliedDark) return; // 去重：启动/resume/系统回调重复触发不再重绘闪烁
+    lastAppliedDark = dark;
+    if (document.documentElement && document.documentElement.dataset) {
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      // 首帧脚本给 html 写了内联底色防冷启动闪烁，内联样式压过 CSS 变量，
+      // 切主题必须同步改它，否则页面外沿/过滚动区仍是启动时的颜色
+      if (document.documentElement.style)
+        document.documentElement.style.background = dark ? '#000000' : '#FFFFFF';
+    }
+    try { if (window.Native && Native.setThemeDark) Native.setThemeDark(dark); } catch (e) {}
   }
   // 下拉刷新（0.20.7）：触发距离加大到 120px 防误触；指示器走橡皮筋阻尼，
   // 拉得越远跟手越慢，手感不再一碰就刷
@@ -2153,7 +2163,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       '<path class="eye-off-line" d="M4 4l16 16"/></svg>';
   }
   function initPasswordToggles() {
-    document.querySelectorAll('input[type="password"]').forEach(input => {
+    // 按 id 一并选中：万一初始化前 type 已被改成 text（自动填充等），
+    // 只按 type=password 选会漏掉它、明文且无眼睛；选中后强制复位为隐藏，
+    // 保证初始 type 与眼睛图标（斜线=隐藏）/aria 恒一致（ning 2026-12-29 实测明文）
+    const inputs = new Set(document.querySelectorAll(
+      'input[type="password"], #jw-pass, #sd-pass, #lxt-pass, #ywtb-pass'));
+    inputs.forEach(input => {
+      input.type = 'password';
       if (input.closest('.pass-wrap')) return;
       const wrap = document.createElement('div'); wrap.className = 'pass-wrap';
       input.insertAdjacentElement('beforebegin', wrap); wrap.appendChild(input);
@@ -2172,6 +2188,17 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         input.focus();
       });
       wrap.appendChild(btn);
+    });
+  }
+  // 切页即复位隐藏：显示过的密码不留在后台页面明文挂着，眼睛状态一并同步
+  function resetPasswordVisibility() {
+    document.querySelectorAll('.pass-wrap input').forEach(input => {
+      input.type = 'password';
+    });
+    document.querySelectorAll('.pass-eye').forEach(btn => {
+      btn.classList.remove('on');
+      btn.setAttribute('aria-label', '显示密码');
+      btn.setAttribute('aria-pressed', 'false');
     });
   }
   function dismissPopupsOnOutsideClick(e) {
@@ -2460,6 +2487,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (tabbar && tabbar.style && tabbar.style.setProperty)
       tabbar.style.setProperty('--tab-i', String(Math.max(PAGE_ORDER.indexOf(tabName), 0)));
     window.scrollTo(0, (opts && opts.fromBack) ? (pageScroll[name] || 0) : 0);
+    if (typeof resetPasswordVisibility === 'function') resetPasswordVisibility();
     if (typeof syncJwPanelVisibility === 'function') syncJwPanelVisibility(name);
     if (isPrimary) syncLoginStates();
   }
@@ -3493,8 +3521,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     else if (gradesCache && gradesCache.data.rows.length) setRow('campus-exam', 'campus-exam-desc', '—',
       '暂无下一场 · 成绩 ' + gradesCache.data.rows.length + ' 条');
     else setRow('campus-exam', 'campus-exam-desc', '—', '考试安排 · 成绩');
-    const conductScore = conductCache && conductCache.records && conductCache.records[0]
+    let conductScore = conductCache && conductCache.records && conductCache.records[0]
       ? conductCache.records[0].score : null;
+    if ((conductScore===undefined||conductScore===null||conductScore==='') && conductCache && conductCache.records && conductCache.records[0] && conductCache.records[0]._raw) {
+      const m = String(conductCache.records[0]._raw).match(/(\d+(?:\.\d+)?)\s*\n\s*德育操行分/) || String(conductCache.records[0]._raw).match(/德育操行分[^\d]{0,10}(\d+(?:\.\d+)?)/);
+      if (m) conductScore = m[1];
+    }
     if (conductCache) setRow('campus-conduct', 'campus-conduct-desc',
       conductScore !== undefined && conductScore !== null && conductScore !== '' ? String(conductScore) : '—',
       '一网通办已登录 · 更新于 ' + fmtTime(conductCache.updatedAt));
@@ -3553,7 +3585,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         hint: notifyAction === 'none'
           ? '课程/考试/调课/低余额提醒可正常弹出'
           : notifyAction === 'request'
-            ? '未开启时提醒只能进提醒中心，点右侧弹系统授权'
+            ? '未开启时提醒只能进消息记录，点右侧弹系统授权'
             : '已被系统拒绝，点右侧去系统设置里开启',
         btn: notifyAction === 'request' ? '去开启' : '去设置',
         action: notifyAction === 'request' ? 'request' : 'guide_settings' },
@@ -3617,7 +3649,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (lc) lc.textContent = lastCheckLabel(permState.lastBgCheckAt);
     const ns = $('notify-state');
     if (ns) ns.textContent = permNotifyAction(permState.notifyStatus) === 'none'
-      ? '已开启' : '未开启，提醒只能进提醒中心';
+      ? '已开启' : '未开启，提醒只能进消息记录';
   }
   async function refreshPermState() {
     try {
@@ -3678,7 +3710,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   // 设置反馈 toast：改了什么、成功没有，一眼可见
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, ms) {
     let el = $('toast');
     if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast';
       el.setAttribute('role', 'status'); document.body.appendChild(el); }
@@ -3686,9 +3718,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     el.dataset.shownAt = String(Date.now());
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.4', d:'2026-12-29', items:['修复卫生检查已登录却显示尚未查询：启动恢复卫生缓存，已登录可直接查询','修复查询页操行分卡不显示分数：从学工原始数据解析德育操行分','修复内容钻到状态栏下面：顶部留出状态栏高度，浅色深图标/深色浅图标','修复应用内切深色后状态栏留白仍是白底：窗口与页面底色随主题一起切换','密码框默认强制隐藏、切页自动复位隐藏，眼睛图标与显示状态保持一致','设置改名：提醒中心→消息记录、提醒→提醒设置；公告副标题一行省略，列表箭头改浅灰','教务登录/同步失败弹提示并注明清理凭证入口；主题重复触发去重，减轻新设备登录频闪'] },
     { v:'0.21.3', d:'2026-12-29', items:['公告页全部折叠（含置顶）：只留标题和日期小字，点开底部抽屉看全文'] },
     { v:'0.21.2', d:'2026-12-29', items:['公告页整合：置顶与最新展开，其余按月折叠成标题行，标题旁带日期小字，点开抽屉看全文，可搜索'] },
     { v:'0.21.1', d:'2026-12-29', items:['公告正文排版：粗体、标题、列表正常显示，链接可点开，不再露出星号井号','公告改底部抽屉：弹性半屏出现，上拉展开全屏，下拉关闭'] },
@@ -3756,7 +3789,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     syncCustomSelects();
     renderBgHoursHint();
     renderChangelog();
-    $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进提醒中心';
+    $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进消息记录';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
     const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
       notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
@@ -5035,7 +5068,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       store.set('jw_status', st); }
     if (errors.length) {
       store.set('status_jw', { ok:false, msg: errors.join('；'), at: Date.now() });
-      if (!silent) showError($('jw-error2'), errors.join('；'));
+      if (!silent) { showError($('jw-error2'), errors.join('；')); if (typeof showToast === 'function') showToast('教务同步未成功，请查看下方提示；仍不行请退出并清理凭证后重新登录', 3600); }
       if (settings.notifyLogin && errors.some(m => /登录|验证码/.test(m)))
         notifyOnce('jwlogin', 2103, '教务登录失效', errors[0]);
     } else {
@@ -5074,7 +5107,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
-    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); await (async () => {
+    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); if (typeof showToast === 'function') showToast('教务登录未成功，请查看下方提示；仍不行请点下方『退出并清理旧凭证』后再登录', 3600); await (async () => {
         // 仅当原生以「旧凭证清理未确认」拒绝（persistenceUnconfirmed / hasPending）时处理恢复入口；
         // 普通登录失败保持原样。只改展示层，不改原生文案，不解除 fail-closed 门控。
         if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
@@ -5123,7 +5156,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       $('jw-login').style.display = 'none';
       $('jw-result').style.display = 'block';
       await refreshJw(false);
-    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); await (async () => {
+    } catch (e) { jwRefreshBlocked = jwGateAfter('login-failure', jwRefreshBlocked); if (typeof showToast === 'function') showToast('教务登录未成功，请查看下方提示；仍不行请点下方『退出并清理旧凭证』后再登录', 3600); await (async () => {
         // 仅当原生以「旧凭证清理未确认」拒绝（persistenceUnconfirmed / hasPending）时处理恢复入口；
         // 普通登录失败保持原样。只改展示层，不改原生文案，不解除 fail-closed 门控。
         if (!String((e && e.message) || '').includes('旧凭证清理未确认')) { showError($('jw-error'), e.message); return; }
@@ -5745,7 +5778,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (ywtbDisplayBlocked) { hideYwtbDisplay(); return; }
     $('conduct-login').style.display = 'none';
     $('conduct-result').style.display = 'block';
-    if (!$('hygiene-body').innerHTML)
+    if (!$('hygiene-body').innerHTML && !(typeof renderHygieneCache==='function' && renderHygieneCache()))
       $('hygiene-body').innerHTML = '<div class="state"><div class="state-t">尚未查询</div>' +
         '<div class="state-d">点下面按钮查询（用同一一网通办账号）</div></div>';
     if (!records.length) {
@@ -5858,12 +5891,22 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       e.target.textContent=open?`展开全部（还有 ${rest.children.length} 条）`:'收起';
     }
   });
+  function renderHygieneCache() {
+    const ch = store.get('cache_hygiene', null);
+    if (ch && cacheVisible(ch, ywtbSess.owner) && ch.text) {
+      $('hygiene-body').innerHTML = renderHygiene(ch.text);
+      $('hygiene-meta').textContent = '缓存 · 更新于 ' + fmtTime(ch.updatedAt) + ' · 来源：学工系统';
+      return true;
+    }
+    return false;
+  }
+  window.renderHygieneCache = renderHygieneCache;
   $('btn-hygiene').addEventListener('click', async () => {
     if (ywtbLogoutState.pending) { showError($('hygiene-error'), '正在退出，请稍后再查询'); return; }
-    const user = $('ywtb-user').value.trim();
+    const user = $('ywtb-user').value.trim() || ywtbSess.owner;
     const pass = $('ywtb-pass').value;
     showError($('hygiene-error'), '');
-    if (!user || !pass) { showError($('hygiene-error'), '先在上方填学号和一网通办密码'); return; }
+    if (!user || (!pass && user !== ywtbSess.owner)) { showError($('hygiene-error'), '先在上方填学号和一网通办密码'); return; }
     setBtnLoading('btn-hygiene', true, '查询中…（约 10 秒）');
     const switching = !!(ywtbSess.owner && user !== ywtbSess.owner);
     if (switching) { hideYwtbDisplay(); }  // 操行分/卫生共用 ywtbSess：切换开始即同时隐藏两个视图
@@ -6033,6 +6076,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (state.ywtbUser) $('ywtb-user').value = state.ywtbUser;
     const conductCache = store.get('cache_conduct', null);
     if (cacheVisible(conductCache, ywtbSess.owner)) renderConduct(conductCache.records, true);
+    if (typeof renderHygieneCache === 'function') renderHygieneCache();
     renderHome();
     if (typeof startPageOf === 'function' && startPageOf(settings.startPage) === 'course') showPage('course');
     if (sdStartupApplied && !sdRefreshBlockedByLogin() && (state.sdSessionReady || state.sdLocal) && settings.autoRefresh) refreshWater(true);

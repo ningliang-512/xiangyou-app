@@ -48,6 +48,12 @@ class Bridge(
         cm.flush()
     }
 
+    /** JS 主题切换同步状态栏图标深浅（浅色深图标/深色浅图标）。 */
+    @JavascriptInterface
+    fun setThemeDark(dark: Boolean) {
+        activity.runOnUiThread { (activity as? MainActivity)?.applySystemBars(dark) }
+    }
+
     /** 当前登录状态（不含任何密码）。 */
     @JavascriptInterface
     fun getState(cbId: String) {
@@ -873,12 +879,12 @@ class Bridge(
     /** 操行分：一网通办 SSO + 学工系统取数（隐藏 WebView）。 */
     @JavascriptInterface
     fun conductFetch(cbId: String, user: String, pass: String, remember: Boolean) {
-        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass, remember)
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember)
     }
 
     @JavascriptInterface
     fun hygieneFetch(cbId: String, user: String, pass: String, remember: Boolean) {
-        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass, remember,
+        ConductFetcher(activity, container(), store) { id, json -> reply(id, json) }.fetch(cbId, user.trim(), pass.ifEmpty { if (store.get("ywtb_user")==user.trim()) store.get("ywtb_pass") ?: "" else "" }, remember,
             pageUrl = "https://xg.eduzhyx.cn/wise/pages/ssgl/ssbx/wsjcjg",
             apiPath = "/api/flySource-ssgl/wsjc/queryDataPage",
             domKeywords = listOf("卫生", "检查", "宿舍"))
