@@ -26,24 +26,30 @@ class ShuidianClient {
     var userName: String? = null
         private set
 
+    // 0.21.9：cookies 与 ChaoxingClient 同纪律，所有访问 synchronized(cookies)，
+    // 否则原系统跳转(UI 线程遍历)与后台刷新(IO 线程写入)并发会 ConcurrentModificationException 闪退。
     fun restore(openId: String?, userName: String?, cookieJson: String?) {
         this.openId = openId
         this.userName = userName
-        cookies.clear()
-        if (!cookieJson.isNullOrBlank()) {
-            try {
-                val obj = JSONObject(cookieJson)
-                obj.keys().forEach { k -> cookies[k] = obj.optString(k) }
-            } catch (_: Exception) {
+        synchronized(cookies) {
+            cookies.clear()
+            if (!cookieJson.isNullOrBlank()) {
+                try {
+                    val obj = JSONObject(cookieJson)
+                    obj.keys().forEach { k -> cookies[k] = obj.optString(k) }
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
-    fun cookieJson(): String {
+    fun cookieJson(): String = synchronized(cookies) {
         val obj = JSONObject()
         cookies.forEach { (k, v) -> obj.put(k, v) }
-        return obj.toString()
+        obj.toString()
     }
+
+    fun snapshotCookies(): Map<String, String> = synchronized(cookies) { LinkedHashMap(cookies) }
 
     fun login(user: String, pass: String): JSONObject {
         // 先打开登录页拿 JSESSIONID，和官方页面流程一致。
@@ -159,12 +165,10 @@ class ShuidianClient {
             conn.setRequestProperty("User-Agent", UA)
             conn.setRequestProperty("Referer", "$BASE/wx/wechat/login.jsp")
             conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            if (cookies.isNotEmpty()) {
-                conn.setRequestProperty(
-                    "Cookie",
-                    cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                )
+            val cookieHeader = synchronized(cookies) {
+                cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
             }
+            if (cookieHeader.isNotEmpty()) conn.setRequestProperty("Cookie", cookieHeader)
             if (form != null) {
                 val payload = form.entries.joinToString("&") { (k, v) ->
                     "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
@@ -174,10 +178,12 @@ class ShuidianClient {
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
-            conn.headerFields["Set-Cookie"]?.forEach { raw ->
-                val pair = raw.substringBefore(';')
-                val eq = pair.indexOf('=')
-                if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+            synchronized(cookies) {
+                conn.headerFields["Set-Cookie"]?.forEach { raw ->
+                    val pair = raw.substringBefore(';')
+                    val eq = pair.indexOf('=')
+                    if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+                }
             }
             val stream = if (code in 200..399) conn.inputStream else conn.errorStream
             val text = stream?.let {

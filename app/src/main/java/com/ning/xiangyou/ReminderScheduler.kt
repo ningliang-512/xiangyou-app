@@ -48,8 +48,9 @@ object ReminderScheduler {
             }
             kept.put(o)
             count++
-            store.put(KEY, kept.toString())
         }
+        // 0.21.9：清单只在循环后写一次（原逐条 put=逐条加密+commit+fsync，
+        // 中途被杀还会留半份清单，重启只恢复一部分闹钟）。
         val saved = store.put(KEY, kept.toString())
         lastStatus = if (saved) "成功 $count 条@${System.currentTimeMillis()}"
             else "清单保存失败 $count 条@${System.currentTimeMillis()}"

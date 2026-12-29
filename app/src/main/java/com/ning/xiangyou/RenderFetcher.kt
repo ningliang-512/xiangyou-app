@@ -22,14 +22,16 @@ class RenderFetcher(
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun fetch(cbId: String, path: String) {
-    if (!path.startsWith("/admin/") && !path.startsWith("/fe-")) {
+    // 0.21.9：与 jwFetch 同等路径校验，禁 ../ \ # 越界（/admin/../ 曾可绕过前缀检查）
+    if ((!path.startsWith("/admin/") && !path.startsWith("/fe-")) ||
+        path.contains("..") || path.contains("\\") || path.contains("#")) {
         reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
         return
     }
     activity.runOnUiThread {
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
-        chaoxing.cookies.forEach { (k, v) ->
+        chaoxing.snapshotCookies().forEach { (k, v) ->
             cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/")
         }
         val wv = WebView(activity)
@@ -45,9 +47,13 @@ fun fetch(cbId: String, path: String) {
             )
         )
         var done = false
+        // 0.21.9：绝对超时兜底，渲染器不回调/Activity 退出时也销毁 WebView 并回 JS，
+        // 不再挂着隐藏 WebView 且 callNative 永不 settle。
+        var timeout: Runnable? = null
         fun finish(html: String?, error: String?) {
             if (done) return
             done = true
+            timeout?.let { wv.removeCallbacks(it) }
             (wv.parent as? FrameLayout)?.removeView(wv)
             wv.destroy()
             if (html != null) {
@@ -110,6 +116,8 @@ fun fetch(cbId: String, path: String) {
         }
         wv.loadUrl(ChaoxingClient.BASE + path)
         wv.postDelayed({ if (!done) poll() }, 12_000)
+        timeout = Runnable { finish(null, "渲染取数超时，请重试") }
+        wv.postDelayed(timeout, 20_000)
     }
 }
 

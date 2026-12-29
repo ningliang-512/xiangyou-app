@@ -1,6 +1,6 @@
 const fs=require('fs');const html=fs.readFileSync('app/src/main/assets/index.html','utf8');const gradle=fs.readFileSync('app/build.gradle.kts','utf8');const bridge=fs.readFileSync('app/src/main/java/com/ning/xiangyou/Bridge.kt','utf8');
 let n=0,f=0;const eq=(name,a,b)=>{n++;if(a!==b){f++;console.log('FAIL',name,a,b)}};
-eq('版本',gradle.includes('versionName = "0.21.8"')&&gradle.includes('versionCode = 79'),true);
+eq('版本',gradle.includes('versionName = "0.21.9"')&&gradle.includes('versionCode = 80'),true);
 eq('日志',html.includes("v:'0.21.5'"),true);
 eq('卫生缓存渲染',html.includes('function renderHygieneCache')&&html.includes('renderHygieneCache();'),true);
 eq('操行原始分解析',html.includes('德育操行分')&&html.includes('conductScore = m[1]'),true);

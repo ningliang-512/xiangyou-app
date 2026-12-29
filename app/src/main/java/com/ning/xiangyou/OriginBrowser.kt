@@ -138,10 +138,8 @@ class OriginBrowser(
             Target.JW -> chaoxing.snapshotCookies().forEach { (k, v) ->
                 cm.setCookie(ChaoxingClient.BASE, "$k=$v; Path=/; Secure")
             }
-            Target.SD -> synchronized(shuidian.cookies) {
-                shuidian.cookies.forEach { (k, v) ->
-                    cm.setCookie(ShuidianClient.BASE, "$k=$v; Path=/")
-                }
+            Target.SD -> shuidian.snapshotCookies().forEach { (k, v) ->
+                cm.setCookie(ShuidianClient.BASE, "$k=$v; Path=/")
             }
             Target.YWTB -> Unit  // 不注入 token，用户在原系统自行登录
         }

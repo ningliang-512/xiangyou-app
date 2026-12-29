@@ -6,6 +6,7 @@ plugins {
 import java.util.Properties
 import java.util.Base64
 import java.security.MessageDigest
+import java.security.KeyStore
 
 // OAuth 客户端凭证只从本地 gitignored secrets.properties 注入，不进仓库（DeepSeek 审查 ①）
 val secrets = Properties().apply {
@@ -28,8 +29,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 79
-        versionName = "0.21.8"
+        versionCode = 80
+        versionName = "0.21.9"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 操行分 OAuth 凭证混淆拆分（2026-12-28）：明文不进 BuildConfig/dex，
@@ -295,7 +296,7 @@ gradle.taskGraph.whenReady {
         val storePath = keystoreProps.getProperty("storeFile")
         val storeFile = File(storePath).let { if (it.isAbsolute) it else File(rootProject.projectDir, storePath) }
         if (!storeFile.isFile) throw GradleException("正式签名 keystore 文件不存在：$storeFile")
-        val ks = java.security.KeyStore.getInstance(keystoreProps.getProperty("storeType", "PKCS12"))
+        val ks = KeyStore.getInstance(keystoreProps.getProperty("storeType", "PKCS12"))
         storeFile.inputStream().use { ks.load(it, keystoreProps.getProperty("storePassword").toCharArray()) }
         val cert = ks.getCertificate(keystoreProps.getProperty("keyAlias"))
             ?: throw GradleException("keystore 中找不到别名 ${keystoreProps.getProperty("keyAlias")} 的证书")
