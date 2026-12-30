@@ -333,6 +333,8 @@ class KbSyncReceiver : BroadcastReceiver() {
                 try { KbSync.runOnce(context.applicationContext) } catch (_: Exception) {}
                 try { KbSync.runGradesOnce(context.applicationContext) } catch (_: Exception) {}
                 KbSync.runSdOnce(context.applicationContext)
+                // 后台同步后刷新小组件（投影日期/更新时间随之重绘）
+                try { TodayWidget.refreshAll(context.applicationContext) } catch (_: Exception) {}
             } catch (e: Exception) {
                 // 网络失败等静默等下个周期，不打扰
             } finally {

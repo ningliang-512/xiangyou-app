@@ -29,8 +29,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "0.21.10"
+        versionCode = 82
+        versionName = "0.21.11"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 操行分 OAuth 凭证混淆拆分（2026-12-28）：明文不进 BuildConfig/dex，

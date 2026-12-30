@@ -17,7 +17,7 @@ let pass = 0, fail = 0;
 const eq = (l, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++;
   else { fail++; console.log('FAIL', l, JSON.stringify(g), 'want', JSON.stringify(w)); } };
 ['refreshAllPlan','latestSyncAt','syncAgeLabel','courseTimeState','searchCourses',
- 'courseMemoKey','memoTextOf','setMemoIn','announceShouldPopup']
+ 'courseMemoKey','memoKeyFor','memoTextOf','setMemoIn','announceShouldPopup']
   .forEach(n => { (0, eval)(extract(n)); });
 
 // 1) 刷新全部计划：只刷已登录/可刷源
@@ -104,7 +104,7 @@ eq('设置里可改频率', html.includes('id="set-announce-popup"') &&
 eq('默认保持每次', html.includes("announcePopup: 'always'"), true);
 
 // 版本与日志
-eq('版本0.18.1', gradle.includes('versionName = "0.21.10"') && gradle.includes('versionCode = 81'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.21.11"') && gradle.includes('versionCode = 82'), true);
 eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 
 console.log(`ux-five: ${pass} pass, ${fail} fail`);

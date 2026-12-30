@@ -210,7 +210,7 @@ class MainActivity : Activity() {
     /**
      * 开屏丝滑入场（ning 2026-12-28）：黑白底与首帧同色，图标+应用名淡入微缩放，
      * 页面加载完后整层淡出露出主页，消除系统闪屏→主页的割裂跳变。
-     * 最短展示 550ms 防一闪而过，2.5s 超时兜底防卡屏；系统关动画时直接移除。
+     * 最短展示 250ms 防一闪而过，2.5s 超时兜底防卡屏；系统关动画时直接移除。
      */
     private fun showSplash(root: FrameLayout, dark: Boolean, bg: Int) {
         val fg = if (dark) Color.WHITE else Color.BLACK
@@ -275,8 +275,8 @@ class MainActivity : Activity() {
         if (splashHidden) return
         val splash = splashView ?: return
         val elapsed = SystemClock.uptimeMillis() - splashShownAt
-        if (elapsed < 550) {
-            Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, 550 - elapsed)
+        if (elapsed < 250) {
+            Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, 250 - elapsed)
             return
         }
         splashHidden = true

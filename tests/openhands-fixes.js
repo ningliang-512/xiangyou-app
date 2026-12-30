@@ -26,7 +26,7 @@ eq('超时回JS',rf.includes('finish(null, "渲染取数超时，请重试")'),t
 eq('finish摘超时',rf.includes('timeout?.let { wv.removeCallbacks(it) }'),true);
 eq('教务cookie快照',rf.includes('chaoxing.snapshotCookies().forEach'),true);
 // 版本+日志
-eq('版本',g.includes('versionName = "0.21.10"')&&g.includes('versionCode = 81'),true);
+eq('版本',g.includes('versionName = "0.21.11"')&&g.includes('versionCode = 82'),true);
 eq('日志',html.includes("v:'0.21.9'"),true);
 console.log(`openhands-fixes: ${pass} pass, ${fail} fail`);
 process.exit(fail?1:0);

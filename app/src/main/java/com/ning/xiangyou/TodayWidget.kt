@@ -36,6 +36,13 @@ class TodayWidget : AppWidgetProvider() {
             ids.forEach { updateOne(context, manager, it) }
         }
 
+        private fun footerWithUpdated(footer: String, json: JSONObject): String {
+            val at = json.optLong("updatedAt", 0L)
+            if (at <= 0L) return footer
+            val t = SimpleDateFormat("HH:mm", Locale.US).format(Date(at))
+            return (if (footer.isBlank()) "" else footer + " · ") + "更新于 " + t
+        }
+
         private fun updateOne(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
             val raw = CryptoStore(context).get(KEY_DATA)
@@ -50,7 +57,7 @@ class TodayWidget : AppWidgetProvider() {
                         day != null -> {
                             views.setTextViewText(R.id.widget_title, day.optString("title", "今日课程"))
                             views.setTextViewText(R.id.widget_body, day.optString("body", ""))
-                            views.setTextViewText(R.id.widget_footer, day.optString("footer", ""))
+                            views.setTextViewText(R.id.widget_footer, footerWithUpdated(day.optString("footer", ""), json))
                             shown = true
                         }
                         days != null -> {
@@ -64,7 +71,7 @@ class TodayWidget : AppWidgetProvider() {
                             // 单日投影只认当天日期，过期不显示昨天的课
                             views.setTextViewText(R.id.widget_title, json.optString("title", "湘邮助手"))
                             views.setTextViewText(R.id.widget_body, json.optString("body", ""))
-                            views.setTextViewText(R.id.widget_footer, json.optString("footer", ""))
+                            views.setTextViewText(R.id.widget_footer, footerWithUpdated(json.optString("footer", ""), json))
                             shown = true
                         }
                         else -> {

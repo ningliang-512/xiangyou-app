@@ -77,12 +77,19 @@ object UpdateClient {
         return info
     }
 
+    /** 三源并行拉取取 versionCode 最大者：CDN 缓存旧版不再遮住主源新版；全失败才抛错。 */
     fun fetchInfo(): Info {
-        var last: Exception? = null
-        for (src in SOURCES) {
-            try { return parse(fetchText(src)) } catch (e: Exception) { last = e }
+        val results = java.util.Collections.synchronizedList(mutableListOf<Info>())
+        val errors = java.util.Collections.synchronizedList(mutableListOf<Exception>())
+        val threads = SOURCES.map { src ->
+            Thread {
+                try { results.add(parse(fetchText(src))) }
+                catch (e: Exception) { errors.add(e) }
+            }.apply { isDaemon = true; start() }
         }
-        throw last ?: SourceException("update check failed")
+        threads.forEach { it.join(4500) }
+        return results.maxByOrNull { it.versionCode }
+            ?: throw (errors.firstOrNull() ?: SourceException("update check failed"))
     }
 
     private fun fetchText(urlText: String): String {

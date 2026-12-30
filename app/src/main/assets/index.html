@@ -342,7 +342,7 @@ try {
     font-weight:800; background:var(--primary-fill); color:var(--on-primary);
     vertical-align:2px; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .tl-memo { color:var(--ink); font-size:12px; font-weight:700; margin-top:3px; line-height:1.6;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    white-space:pre-wrap; overflow-wrap:anywhere; }
   .course-card { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
   .sync-line { margin:2px 2px 0; color:var(--muted); font-size:12px;
     font-variant-numeric:tabular-nums; }
@@ -948,7 +948,7 @@ try {
         <span class="acct-mgmt-sub">登录状态存储检查，不显示账号密码</span></span>
         <span class="acct-mgmt-chev" id="diag-chev">›</span></button>
       <pre id="diag-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;padding:12px 0;margin:0"></pre>
-      <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
+      <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>无广告 · 无统计 SDK · 安装包约 0.2 MB<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
     </div>
   </section>
 
@@ -1347,17 +1347,33 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     return [x.name || '', x.day || '', x.section || '',
       (x.detail || []).join('|')].join('|');
   }
-  function memoTextOf(memos, x) {
-    const m = memos && x ? memos[courseMemoKey(x)] : null;
+  function memoKeyFor(x, owner) {
+    const k = courseMemoKey(x);
+    return owner ? String(owner) + '\n' + k : k;
+  }
+  function memoTextOf(memos, x, owner) {
+    const m = memos && x ? memos[memoKeyFor(x, owner)] : null;
     return m && typeof m.text === 'string' ? m.text : '';
   }
-  function setMemoIn(memos, x, text, at) {
+  function setMemoIn(memos, x, text, at, owner) {
     const out = Object.assign({}, memos || {});
-    const key = courseMemoKey(x);
+    const key = memoKeyFor(x, owner);
     const t = String(text || '').trim().slice(0, 500);
     if (!key) return out;
     if (t) out[key] = { text: t, at: at || 0 };
     else delete out[key];
+    return out;
+  }
+  // 旧版无账号备忘迁移：仅在已知当前账号且无退出意图时认领一次，之后按账号隔离
+  function migrateLegacyMemos(memos, owner) {
+    const out = Object.assign({}, memos || {});
+    if (!owner) return out;
+    Object.keys(out).forEach(k => {
+      if (k.indexOf('\n') >= 0) return;
+      const nk = String(owner) + '\n' + k;
+      if (!(nk in out)) out[nk] = out[k];
+      delete out[k];
+    });
     return out;
   }
   // 5) 公告弹窗频率：always=每次打开（默认现行为）/ new=仅新公告 / off=关闭弹窗
@@ -1518,7 +1534,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
         water ? totalOf(water.rooms) : null, now, d => currentWeek(d));
       const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
         '-' + String(now.getDate()).padStart(2, '0');
-      Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days, date: todayKey })));
+      Native.setWidgetData(JSON.stringify(Object.assign({}, days[todayKey], { days, date: todayKey, updatedAt: Date.now() })));
     } catch (e) {}
   }
 
@@ -2683,7 +2699,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function showCourseDetail(x) {
     if (!x) return;
     const rows = courseDetailRows(x);
-    const memo = memoTextOf(store.get('course_memos', {}), x);
+    const memo = memoTextOf(store.get('course_memos', {}), x, (typeof jwOwner !== 'undefined' ? jwOwner : ''));
     $('detail-body').innerHTML =
       `<div class="card"><div class="detail-name">${esc(x.name)}</div>` +
       rows.map(r => `<div class="kv"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('') +
@@ -2699,7 +2715,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (saveBtn && saveBtn.addEventListener) saveBtn.addEventListener('click', () => {
       const ta = $('detail-memo');
       store.set('course_memos',
-        setMemoIn(store.get('course_memos', {}), x, ta ? ta.value : '', Date.now()));
+        setMemoIn(store.get('course_memos', {}), x, ta ? ta.value : '', Date.now(), (typeof jwOwner !== 'undefined' ? jwOwner : '')));
       showToast(ta && ta.value.trim() ? '✓ 备忘已保存' : '✓ 备忘已删除');
       renderHome();
       if (typeof jwTab !== 'undefined' && jwTab === 'kb') renderKb();
@@ -2744,7 +2760,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const left = '<div class="tl-time"><b>' + range + '</b><span>节</span>' +
       (clock ? '<span class="tl-clock">' + esc(clock) + '</span>' : '') + '</div>';
     const memo = (typeof store !== 'undefined' && typeof memoTextOf === 'function')
-      ? memoTextOf(store.get('course_memos', {}), x) : '';
+      ? memoTextOf(store.get('course_memos', {}), x, (typeof jwOwner !== 'undefined' ? jwOwner : '')) : '';
     let countLabel = '';
     if (opts && opts.countdown && typeof courseTimeState === 'function') {
       const d = new Date();
@@ -3822,6 +3838,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.11', d:'2026-12-30', items:['检查更新同时比对三个源，取最新版，镜像缓存旧版不再漏报新版','课程备忘按教务账号隔离，换号不串备忘；备忘在课程卡多行完整显示','后台同步后刷新桌面小组件，小组件显示更新时间','冷启动先显示已登录账号的缓存课表，开屏等待缩短','关于页写明无广告、无统计 SDK、安装包约 0.2 MB','仓库加 CI：每次推送自动跑测试与编译检查'] },
     { v:'0.21.10', d:'2026-12-30', items:['修复公告抽屉打开时下滑误触发下拉刷新：弹窗内手势只归弹窗','网络响应加大小上限，异常大响应不再占满内存','原生调用加超时兜底，界面不再无限转圈','诊断记录生产环境降频，减少写盘与耗电'] },
     { v:'0.21.9', d:'2026-12-30', items:['修复水电会话并发访问可能闪退：原系统跳转与后台刷新不再打架','提醒排程只写一次清单，重启恢复更完整、更省电','教务渲染取数加超时兜底与路径校验，不再卡住无响应'] },
     { v:'0.21.8', d:'2026-12-30', items:['通知通道被关闭时权限页如实显示，不再假报已开启','考试提醒优先排程，不被课程提醒挤掉','退出教务清除旧课程/考试提醒与上课勿扰','桌面小组件过期不再显示昨天的课'] },
@@ -3897,7 +3914,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     renderBgHoursHint();
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进消息记录';
-    $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
+    $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>无广告 · 无统计 SDK · 安装包约 0.2 MB<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
     const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
       notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
       notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',
@@ -5340,7 +5357,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const memos = store.get('course_memos', {});
     box.innerHTML = '<p class="hint" style="margin:10px 0 2px">找到 ' + results.length +
       ' 条 · 长按可加备忘</p>' + results.map((x, i) => {
-        const memo = memoTextOf(memos, x);
+        const memo = memoTextOf(memos, x, (typeof jwOwner !== 'undefined' ? jwOwner : ''));
         return '<button class="course course-card" data-idx="' + i + '" data-memo-src="search">' +
           '<span style="flex:1;min-width:0"><span class="name">' + esc(x.name) +
           (memo ? ' <span class="badge ok">备忘</span>' : '') + '</span>' +
@@ -5365,7 +5382,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const title = $('memo-title');
     if (title) title.textContent = x.name + ' · 备忘';
     const ta = $('memo-text');
-    if (ta) ta.value = memoTextOf(store.get('course_memos', {}), x);
+    if (ta) ta.value = memoTextOf(store.get('course_memos', {}), x, (typeof jwOwner !== 'undefined' ? jwOwner : ''));
     const mask = $('memo-mask');
     if (mask) mask.style.display = 'flex';
     if (document.body && document.body.classList) document.body.classList.add('announce-locked');
@@ -5386,7 +5403,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       const ta = $('memo-text');
       const text = ta ? ta.value : '';
       store.set('course_memos',
-        setMemoIn(store.get('course_memos', {}), memoTarget, text, Date.now()));
+        setMemoIn(store.get('course_memos', {}), memoTarget, text, Date.now(), (typeof jwOwner !== 'undefined' ? jwOwner : '')));
       closeMemoEditor();
       showToast(text.trim() ? '✓ 备忘已保存' : '✓ 备忘已删除');
       renderHome();
@@ -6138,6 +6155,14 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 启动 ----------
   async function bootApp() {
+    // 冷启动先显缓存：jwOwner 为本机已确认归属且无退出意图时，先渲染课表缓存，
+    // 不等 getState；归属门控不变，getState 回来后照常复核重渲染。
+    try {
+      if (!store.get('jw_logout_pending', null) && typeof jwOwner !== 'undefined' && jwOwner) {
+        store.set('course_memos', migrateLegacyMemos(store.get('course_memos', {}), jwOwner));
+        renderHome();
+      }
+    } catch (e) {}
     if (typeof loadAnnouncement === 'function') loadAnnouncement();  // 公告异步拉取，不阻塞启动，失败静默
     if (typeof checkForUpdate === 'function') checkForUpdate(false);  // 启动检查更新，失败静默
     const sdBootCap = captureSdStartup();
