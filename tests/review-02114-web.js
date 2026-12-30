@@ -45,6 +45,6 @@ eq('主WebView摘桥', destroy.includes('removeJavascriptInterface("Native")'), 
 eq('主WebView移出父容器', destroy.includes('removeView(webView)'), true);
 eq('主WebView销毁', destroy.includes('webView.removeAllViews()') && destroy.includes('webView.destroy()'), true);
 eq('浮层先关', destroy.includes('jwWebLogin.close()') && destroy.includes('originBrowser.close()'), true);
-eq('版本', gradle.includes('versionName = "0.21.17"') && gradle.includes('versionCode = 88'), true);
+eq('版本', gradle.includes('versionName = "0.21.18"') && gradle.includes('versionCode = 89'), true);
 console.log(`review-02114-web ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

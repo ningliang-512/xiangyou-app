@@ -9,7 +9,7 @@ let pass=0,fail=0;const eq=(l,g,w)=>{if(JSON.stringify(g)===JSON.stringify(w))pa
 eval(extract('announceMdHtml'));eval(extract('announcementHtml'));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md=b=>announceMdHtml(b,esc);
-eq('版本',gradle.includes('versionName = "0.21.17"')&&gradle.includes('versionCode = 88'),true);
+eq('版本',gradle.includes('versionName = "0.21.18"')&&gradle.includes('versionCode = 89'),true);
 eq('日志',html.includes("v:'0.21.5'")&&html.includes('公告正文排版'),true);
 eq('粗体',md('**重要**提示'),'<p><strong>重要</strong>提示</p>');
 eq('星号不裸露',md('**a** 和 **b**').includes('**'),false);

@@ -31,7 +31,7 @@ eq('native bg',main.includes('0xFF0B1526')&&!main.includes('Color.BLACK'),true);
 eq('widget bg',widget.includes('0xFF0B1526')&&widget.includes('0xFF12233F'),true);
 eq('night theme',night.includes('#0B1526'),true);
 // 版本与日志
-eq('version',gradle.includes('versionCode = 88')&&gradle.includes('versionName = "0.21.17"'),true);
+eq('version',gradle.includes('versionCode = 89')&&gradle.includes('versionName = "0.21.18"'),true);
 eq('changelog',html.includes("v:'0.21.17'"),true);
 // 旧纯黑白主色不再残留（导出图/内联底色已换）
 eq('no pure black',html.includes('#000000'),false);

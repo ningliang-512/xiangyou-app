@@ -341,15 +341,15 @@ try {
 
   /* 课程卡：左节次小卡 + 右彩色大卡（card-1/2/3 轮换） */
   .timeline { margin:8px 0; }
-  .tl-row { display:flex; gap:10px; align-items:stretch; margin:10px 0; }
-  .tl-time { flex:none; width:56px; border-radius:14px; background:var(--surface);
+  .tl-row { display:flex; gap:8px; align-items:stretch; margin:7px 0; }
+  .tl-time { flex:none; width:50px; border-radius:13px; background:var(--surface);
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
-    padding:10px 4px; text-align:center; box-shadow:0 4px 14px var(--shadow); }
-  .tl-time b { font-size:16px; font-weight:800; color:var(--primary); font-variant-numeric:tabular-nums; }
+    padding:7px 3px; text-align:center; box-shadow:0 3px 10px var(--shadow); }
+  .tl-time b { font-size:15px; font-weight:800; color:var(--primary); font-variant-numeric:tabular-nums; }
   .tl-time span { font-size:12px; color:var(--muted); }
   .tl-time .tl-clock { font-variant-numeric:tabular-nums; }
-  .tl-card { flex:1; min-width:0; display:flex; align-items:center; gap:12px;
-    border-radius:22px; padding:14px 16px; text-align:left; background:var(--card-1); }
+  .tl-card { flex:1; min-width:0; display:flex; align-items:center; gap:9px;
+    border-radius:18px; padding:10px 13px; text-align:left; background:var(--card-1); }
   .tl-card.c1 { background:var(--card-1); border-left:6px solid var(--blue); }
   .tl-card.c2 { background:var(--card-2); border-left:6px solid var(--teal); }
   .tl-card.c3 { background:var(--card-3); border-left:6px solid var(--purple); }
@@ -373,17 +373,17 @@ try {
   .tl-card.now { box-shadow:inset 0 0 0 2px var(--primary); }
   .tl-card.past { opacity:.55; }
   .tl-main { flex:1; min-width:0; }
-  .tl-name { font-size:19px; font-weight:800; line-height:1.35; }
-  .tl-detail { color:var(--muted); font-size:12px; margin-top:3px; line-height:1.6; }
-  .tl-icon { flex:none; width:42px; height:42px; border-radius:50%; background:var(--surface);
+  .tl-name { font-size:17px; font-weight:800; line-height:1.3; overflow-wrap:anywhere; }
+  .tl-detail { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.45; overflow-wrap:anywhere; }
+  .tl-icon { flex:none; width:36px; height:36px; border-radius:50%; background:var(--surface);
     display:flex; align-items:center; justify-content:center; color:var(--primary); }
-  .tl-icon svg { width:20px; height:20px; }
+  .tl-icon svg { width:18px; height:18px; }
   button.tl-card { border:0; font:inherit; color:inherit; cursor:pointer; min-height:44px; }
   /* UX五项：倒计时 chip / 备忘标记 / 搜索 / 上次同步（黑白：反色填充+描边） */
   .tl-count { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px;
     font-weight:800; background:var(--orange); color:#12233F;
     vertical-align:2px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  .tl-memo { color:var(--purple); font-size:12px; font-weight:700; margin-top:3px; line-height:1.6;
+  .tl-memo { color:var(--purple); font-size:12px; font-weight:700; margin-top:2px; line-height:1.45;
     white-space:pre-wrap; overflow-wrap:anywhere; }
   .course-card { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
   .sync-line { margin:2px 2px 0; color:var(--muted); font-size:12px;
@@ -405,12 +405,12 @@ try {
     border:1px solid var(--line); border-radius:14px; background:var(--input-bg);
     color:var(--ink); outline:none; resize:vertical; font-family:inherit; }
   textarea:focus { border-color:var(--primary); background:var(--surface); }
-  .course { display:flex; gap:12px; align-items:center; background:var(--card-1); border-left:6px solid var(--blue); border-radius:22px;
-    padding:16px 18px; margin:10px 0; cursor:pointer; min-height:44px;
+  .course { display:flex; gap:9px; align-items:center; background:var(--card-1); border-left:6px solid var(--blue); border-radius:18px;
+    padding:11px 14px; margin:7px 0; cursor:pointer; min-height:44px;
     box-shadow:0 4px 14px var(--shadow); }
-  .course .name { font-size:19px; font-weight:800; line-height:1.35; }
-  .course .detail { color:var(--muted); font-size:12px; margin-top:3px; line-height:1.6; }
-  .course .side { flex:none; text-align:right; font-size:14px; font-weight:800; color:var(--blue);
+  .course .name { font-size:17px; font-weight:800; line-height:1.3; overflow-wrap:anywhere; }
+  .course .detail { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.45; overflow-wrap:anywhere; }
+  .course .side { flex:none; text-align:right; font-size:13px; font-weight:800; color:var(--blue);
     font-variant-numeric:tabular-nums; }
   .course .side .sub { font-size:12px; color:var(--muted); font-weight:400; }
 
@@ -4334,6 +4334,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.18', d:'2026-12-31', items:['课程卡片更紧凑：仪表盘、全部课表与搜索结果卡片缩小，单日/一周课表导出图同步调小，一屏能看更多'] },
     { v:'0.21.17', d:'2026-12-31', items:['全新配色：白底深海军蓝字，课程卡蓝/青/紫/橙/绿/粉/黄/红八色浅底加左色条、按课程名稳定分配，功能入口各用不同颜色一眼区分，查询/设置/弹窗/底栏统一新主题','深色模式改深海军蓝底配同系亮色，状态栏、启动页与桌面小组件同步','课表导出分单日/一周两种：单日大卡片带午休分隔，一周七列周视图，都是参考图配色'] },
     { v:'0.21.16', d:'2026-12-30', items:['查询页新增菜鸟驿站入口：点开跳淘宝菜鸟驿站校园版看待取件，未装淘宝自动用浏览器打开','查询页搜课程/教室框缩小移到页面最上面，行卡压缩一屏看完，乐校通放最下面','页面切换、弹窗抽屉与卡片展开动画丝滑过渡'] },
     { v:'0.21.12', d:'2026-12-30', items:['水电/一网通办首次登录前弹明文传输风险确认，可直接关掉该数据源（设置→同步与缓存可开关）','桌面小组件跟随深色模式','退出教务删除该账号课程备忘','安全收窄：教务页面只许本域、渲染取数精确白名单、本地写入加长度上限'] },
@@ -4628,7 +4629,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
 
   // ---------- 课表导出图片（参考图样式，存相册+分享） ----------
-  // 单日：纵向大卡（日期星期大标题/逐节课/午休橙胶囊）；一周：七列周视图网格。两模式数据不串。
+  // 单日：纵向大卡（日期星期大标题/逐节课/午休橙胶囊）；一周：横向时间轴周视图。两模式数据不串。
   const EXPORT_PAL = [['#E8F0FE','#245BFF'],['#E2F2EE','#07947F'],['#F0EAFB','#7C3AED'],
     ['#FFF3E0','#D97706'],['#E3F4E5','#12805C'],['#FDE8F1','#C2255C'],
     ['#FEF6D8','#A16207'],['#FEF3F2','#D92D20']];
@@ -4674,32 +4675,32 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const rel = diff === 0 ? '今天的课表' : diff === 1 ? '明天的课表' : diff === -1 ? '昨天的课表' : '单日课表';
     const dayNames = ['周一','周二','周三','周四','周五','周六','周日'];
     const hasLunch = cells.some(c => c.endSection <= 4) && cells.some(c => c.section >= 5);
-    const W = 1080, M = 64, cardH = 216, gap = 28, headH = 300;
-    const H = headH + Math.max(cells.length, 1) * (cardH + gap) + (hasLunch ? 110 : 0) + 110;
+    const W = 1080, M = 64, cardH = 176, gap = 20, headH = 264;
+    const H = headH + Math.max(cells.length, 1) * (cardH + gap) + (hasLunch ? 88 : 0) + 96;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
     g.textAlign = 'left';
-    g.fillStyle = '#245BFF'; exportRoundRect(g, M, 84, 12, 92, 6);
-    g.fillStyle = '#12233F'; g.font = '800 78px sans-serif';
-    g.fillText((date.getMonth() + 1) + '月' + date.getDate() + '日 ' + dayNames[day - 1], M + 40, 162);
-    g.font = '600 34px sans-serif'; g.fillStyle = '#667085';
-    g.fillText(rel + ' · 第' + week + '周 · ' + cells.length + '门课', M + 40, 228);
+    g.fillStyle = '#245BFF'; exportRoundRect(g, M, 72, 12, 80, 6);
+    g.fillStyle = '#12233F'; g.font = '800 62px sans-serif';
+    g.fillText((date.getMonth() + 1) + '月' + date.getDate() + '日 ' + dayNames[day - 1], M + 40, 128);
+    g.font = '600 30px sans-serif'; g.fillStyle = '#667085';
+    g.fillText(rel + ' · 第' + week + '周 · ' + cells.length + '门课', M + 40, 198);
     let y = headH;
     if (!cells.length) {
-      g.fillStyle = '#E8F0FE'; exportRoundRect(g, M, y, W - M * 2, cardH, 36);
-      g.fillStyle = '#245BFF'; exportRoundRect(g, M, y + 28, 10, cardH - 56, 5);
-      g.fillStyle = '#12233F'; g.font = '800 48px sans-serif';
-      g.fillText('这天没课', M + 48, y + 104);
-      g.font = '32px sans-serif'; g.fillStyle = '#667085';
-      g.fillText('好好休息，或换一天导出', M + 48, y + 162);
+      g.fillStyle = '#E8F0FE'; exportRoundRect(g, M, y, W - M * 2, cardH, 30);
+      g.fillStyle = '#245BFF'; exportRoundRect(g, M, y + 22, 10, cardH - 44, 5);
+      g.fillStyle = '#12233F'; g.font = '800 42px sans-serif';
+      g.fillText('这天没课', M + 42, y + 86);
+      g.font = '29px sans-serif'; g.fillStyle = '#667085';
+      g.fillText('好好休息，或换一天导出', M + 42, y + 134);
       y += cardH + gap;
     }
     let lunchDrawn = false;
     cells.forEach(c => {
       if (hasLunch && !lunchDrawn && c.section >= 5) {
         lunchDrawn = true;
-        const cy = y + 42;
+        const cy = y + 34;
         g.strokeStyle = '#F59E0B'; g.lineWidth = 5;
         g.beginPath(); g.moveTo(M, cy); g.lineTo(W - M, cy); g.stroke();
         const start = exportClock(times, 4, 45), end = exportClock(times, 5, 0);
@@ -4710,26 +4711,26 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
           label = start + ' 午休' + (dur > 0
             ? ' · ' + Math.floor(dur / 60) + '小时' + (dur % 60 ? (dur % 60) + '分' : '') : '');
         }
-        g.font = '800 32px sans-serif';
-        const tw = g.measureText(label).width + 64;
-        g.fillStyle = '#F59E0B'; exportRoundRect(g, (W - tw) / 2, cy - 36, tw, 72, 36);
+        g.font = '800 28px sans-serif';
+        const tw = g.measureText(label).width + 56;
+        g.fillStyle = '#F59E0B'; exportRoundRect(g, (W - tw) / 2, cy - 30, tw, 60, 30);
         g.fillStyle = '#FFFFFF'; g.textAlign = 'center';
-        g.fillText(label, W / 2, cy + 12); g.textAlign = 'left';
-        y += 110;
+        g.fillText(label, W / 2, cy + 10); g.textAlign = 'left';
+        y += 88;
       }
       const pc = exportPalOf(c.name);
-      g.fillStyle = pc[0]; exportRoundRect(g, M, y, W - M * 2, cardH, 36);
-      g.fillStyle = pc[1]; exportRoundRect(g, M, y + 28, 10, cardH - 56, 5);
-      g.fillStyle = '#12233F'; g.font = '800 52px sans-serif';
-      exportWrap(g, c.name, M + 48, y + 78, W - M * 2 - 96, 60, 1);
+      g.fillStyle = pc[0]; exportRoundRect(g, M, y, W - M * 2, cardH, 30);
+      g.fillStyle = pc[1]; exportRoundRect(g, M, y + 22, 10, cardH - 44, 5);
+      g.fillStyle = '#12233F'; g.font = '800 44px sans-serif';
+      exportWrap(g, c.name, M + 42, y + 64, W - M * 2 - 84, 52, 1);
       const range = c.section + (c.endSection > c.section ? '–' + c.endSection : '') + '节';
       const t0 = exportClock(times, c.section, 0), t1 = exportClock(times, c.endSection, 45);
-      g.fillStyle = pc[1]; g.font = '800 38px sans-serif';
-      g.fillText((t0 && t1 ? t0 + '–' + t1 + ' · ' : '') + range, M + 48, y + 142);
+      g.fillStyle = pc[1]; g.font = '800 31px sans-serif';
+      g.fillText((t0 && t1 ? t0 + '–' + t1 + ' · ' : '') + range, M + 42, y + 116);
       const room = (c.detail || []).filter(Boolean).slice(-1)[0];
       if (room) {
-        g.fillStyle = '#667085'; g.font = '34px sans-serif';
-        exportWrap(g, room, M + 48, y + 192, W - M * 2 - 96, 40, 1);
+        g.fillStyle = '#667085'; g.font = '30px sans-serif';
+        exportWrap(g, room, M + 42, y + 156, W - M * 2 - 84, 36, 1);
       }
       y += cardH + gap;
     });
@@ -4741,66 +4742,94 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const kb = jwCache('kb');
     if (!kb || !kb.data.courses.length) return null;
     const cells = exportGridModel(kb.data.courses, week, c => courseInWeek(c, week));
-    const times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    let times = (settings.sectionTimes || '').split(/[,，\s]+/).filter(Boolean);
+    if (times.length < 12) times = ['08:30','09:25','10:25','11:20','14:00','14:55',
+      '15:50','16:45','18:30','19:25','20:20','21:15'];
     const monday = weekMonday(week);
     const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
-    const W = 1680, M = 48, gutter = 104, headH = 300, rowH = 128;
-    const colW = (W - M * 2 - gutter) / 7;
-    const H = headH + rowH * 12 + 110;
+    const hasWeekend = cells.some(c => c.day >= 6);
+    const days = hasWeekend ? 7 : 5;
+    const W = 2400, M = 90, labelW = 250, headH = 340, rowH = 236;
+    const x0 = M + labelW, x1 = W - M, axis0 = 480, axis1 = 1320; // 08:00-22:00
+    const px = m => x0 + (m - axis0) / (axis1 - axis0) * (x1 - x0);
+    const H = headH + rowH * days + 170;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
     g.textAlign = 'left';
-    g.fillStyle = '#245BFF'; exportRoundRect(g, M, 72, 12, 84, 6);
-    g.fillStyle = '#12233F'; g.font = '800 68px sans-serif';
-    g.fillText('第 ' + week + ' 周课表', M + 40, 142);
-    g.font = '600 32px sans-serif'; g.fillStyle = '#667085';
+    g.fillStyle = '#245BFF'; exportRoundRect(g, M, 66, 14, 92, 7);
+    g.fillStyle = '#12233F'; g.font = '800 76px sans-serif';
+    g.fillText('第' + week + '周课表', M + 46, 140);
+    g.font = '600 34px sans-serif'; g.fillStyle = '#667085';
     g.fillText((monday.getMonth() + 1) + '月' + monday.getDate() + '日 – ' +
-      (sunday.getMonth() + 1) + '月' + sunday.getDate() + '日 · 一周课表 · 共' +
-      cells.length + '门课', M + 40, 202);
+      (sunday.getMonth() + 1) + '月' + sunday.getDate() + '日 · ' +
+      (hasWeekend ? '共' + cells.length + '门课' : '周末无课'), M + 46, 200);
+    const plotY = headH, plotB = headH + rowH * days;
+    // 午休带 12:00-14:00 + 橙竖线 + 胶囊
+    g.fillStyle = '#FFF6E5'; g.fillRect(px(720), plotY, px(840) - px(720), plotB - plotY);
+    g.strokeStyle = '#F59E0B'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(px(720), plotY - 8); g.lineTo(px(720), plotB); g.stroke();
+    g.font = '800 32px sans-serif';
+    const pill = '12:00 午休', pw = g.measureText(pill).width + 64;
+    g.fillStyle = '#F59E0B'; exportRoundRect(g, px(720) - pw / 2, plotY - 78, pw, 62, 31);
+    g.fillStyle = '#FFFFFF'; g.textAlign = 'center';
+    g.fillText(pill, px(720), plotY - 36);
+    // 网格线 + 底部刻度
+    for (let m = axis0; m <= axis1; m += 120) {
+      g.strokeStyle = '#E6EBF2'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(px(m), plotY); g.lineTo(px(m), plotB); g.stroke();
+      g.fillStyle = m === 720 ? '#D97706' : '#98A2B3';
+      g.font = (m === 720 ? '800 ' : '') + '30px sans-serif';
+      g.fillText(String(m / 60).padStart(2, '0') + ':00', px(m), plotB + 52);
+    }
     const dayNames = ['周一','周二','周三','周四','周五','周六','周日'];
-    const dayCols = ['#245BFF','#07947F','#7C3AED','#D97706','#12805C','#C2255C','#A16207'];
-    g.textAlign = 'center';
-    for (let d = 0; d < 7; d++) {
-      const date = new Date(monday); date.setDate(date.getDate() + d);
-      const x = M + gutter + colW * d;
-      g.fillStyle = dayCols[d]; exportRoundRect(g, x + colW / 2 - 26, headH - 78, 52, 8, 4);
-      g.fillStyle = '#12233F'; g.font = '800 34px sans-serif';
-      g.fillText(dayNames[d], x + colW / 2, headH - 34);
-      g.fillStyle = '#667085'; g.font = '26px sans-serif';
-      g.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + colW / 2, headH - 2);
+    const mins = t => { const p = t.split(':').map(Number); return p[0] * 60 + p[1]; };
+    for (let d = 1; d <= days; d++) {
+      const y = plotY + rowH * (d - 1);
+      const date = new Date(monday); date.setDate(date.getDate() + d - 1);
+      g.strokeStyle = '#E6EBF2'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x0, y + rowH); g.lineTo(x1, y + rowH); g.stroke();
+      g.textAlign = 'left'; g.fillStyle = '#12233F'; g.font = '800 44px sans-serif';
+      g.fillText(dayNames[d - 1], M, y + 104);
+      g.fillStyle = '#98A2B3'; g.font = '32px sans-serif';
+      g.fillText((date.getMonth() + 1) + '/' + date.getDate(), M, y + 156);
+      const dayCells = cells.filter(c => c.day === d)
+        .map(c => ({ c, s: mins(exportClock(times, c.section, 0) || '08:30'),
+                     e: mins(exportClock(times, c.endSection, 45) || '09:15') }))
+        .sort((a, b) => a.s - b.s);
+      const laneEnd = [];
+      dayCells.forEach(it => {
+        let lane = laneEnd.findIndex(end => end <= it.s);
+        if (lane < 0) { laneEnd.push(it.e); lane = laneEnd.length - 1; }
+        else laneEnd[lane] = it.e;
+        it.lane = lane;
+      });
+      const lanes = Math.max(1, laneEnd.length);
+      const bh = Math.min(176, (rowH - 36) / lanes);
+      dayCells.forEach(({ c, s, e, lane }) => {
+        const bx = px(Math.max(s, axis0)), bw = Math.max(px(Math.min(e, axis1)) - bx, 200);
+        const by = y + 18 + lane * (bh + 8);
+        const pc = exportPalOf(c.name);
+        g.fillStyle = pc[0]; exportRoundRect(g, bx, by, bw, bh, 22);
+        g.fillStyle = pc[1]; exportRoundRect(g, bx, by + 14, 9, bh - 28, 5);
+        const big = bw > 430 && bh > 120;
+        g.fillStyle = '#12233F'; g.font = '800 ' + (big ? 40 : 30) + 'px sans-serif';
+        g.textAlign = 'left';
+        exportWrap(g, c.name, bx + 30, by + (big ? 58 : 46), bw - 48, big ? 46 : 36, 1);
+        const range = c.section + (c.endSection > c.section ? '–' + c.endSection : '') + '节';
+        g.fillStyle = '#667085'; g.font = (big ? 29 : 24) + 'px sans-serif';
+        const t0 = exportClock(times, c.section, 0), t1 = exportClock(times, c.endSection, 45);
+        if (bh > 92) g.fillText((t0 && t1 ? t0 + '–' + t1 + ' · ' : '') + range,
+          bx + 30, by + (big ? 108 : 88));
+        const room = (c.detail || []).filter(Boolean).slice(-1)[0];
+        if (room && bh > 128) {
+          g.fillStyle = '#667085'; g.font = (big ? 29 : 24) + 'px sans-serif';
+          exportWrap(g, room, bx + 30, by + (big ? 150 : 122), bw - 48, 34, 1);
+        }
+      });
     }
-    for (let r = 0; r < 12; r++) {
-      const y = headH + rowH * r;
-      if (r === 4) { // 午休分隔线（第4节后）
-        g.strokeStyle = '#F59E0B'; g.lineWidth = 4;
-        g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke();
-      }
-      g.fillStyle = '#245BFF'; g.font = '800 30px sans-serif';
-      g.fillText(String(r + 1), M + gutter / 2, y + 52);
-      const t = exportClock(times, r + 1, 0);
-      if (t) { g.fillStyle = '#98A2B3'; g.font = '22px sans-serif';
-        g.fillText(t, M + gutter / 2, y + 88); }
-    }
-    cells.forEach(c => {
-      const x = M + gutter + colW * (c.day - 1) + 5;
-      const y = headH + rowH * (c.section - 1) + 5;
-      const h = rowH * (c.endSection - c.section + 1) - 10;
-      const pc = exportPalOf(c.name);
-      g.fillStyle = pc[0]; exportRoundRect(g, x, y, colW - 10, h, 20);
-      g.fillStyle = pc[1]; exportRoundRect(g, x, y + 14, 7, h - 28, 4);
-      g.fillStyle = '#12233F'; g.font = '800 27px sans-serif'; g.textAlign = 'left';
-      const used = exportWrap(g, c.name, x + 20, y + 42, colW - 36, 34,
-        Math.max(1, Math.floor((h - 52) / 34)));
-      const room = (c.detail || []).filter(Boolean).slice(-1)[0];
-      if (room && h > 110) {
-        g.fillStyle = '#667085'; g.font = '23px sans-serif';
-        exportWrap(g, room, x + 20, y + 42 + used * 34 + 6, colW - 36, 28, 1);
-      }
-      g.textAlign = 'center';
-    });
-    g.fillStyle = '#98A2B3'; g.font = '28px sans-serif';
-    g.fillText('自动生成于教务课表 · 如有变动以教务系统为准', W / 2, H - 48);
+    g.textAlign = 'center'; g.fillStyle = '#98A2B3'; g.font = '30px sans-serif';
+    g.fillText('自动生成于教务课表 · 如有变动以教务系统为准', W / 2, H - 44);
     return cv.toDataURL('image/png').split(',')[1];
   }
   async function exportTimetable(mode) {
