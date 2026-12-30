@@ -9,6 +9,16 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- 菜鸟驿站跳转：声明淘宝包与 https 浏览意图（Android 11+ 包可见性） -->
+    <queries>
+        <package android:name="com.taobao.taobao" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

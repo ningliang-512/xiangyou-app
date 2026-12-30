@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -292,6 +293,41 @@ class Bridge(
         }
         originBrowser().open(t)
         reply(cbId, JSONObject().put("ok", true))
+    }
+
+    /**
+     * 菜鸟驿站（校园版）：地址写死原生白名单，JS 不传 URL。
+     * 优先 taobao:// 指定淘宝包名打开小程序页；未装/打不开时 https 浏览器兜底。
+     * 地址为去掉个人分享追踪参数的干净链接。
+     */
+    @JavascriptInterface
+    fun openCainiao(cbId: String) {
+        activity.runOnUiThread {
+            val path = "pages-fast.m.taobao.com/wow/z/uniapp/1100333/last-mile-fe/m-end-school-tab/home" +
+                "?x_object_type=miniapp&x_miniapp_id=3000000091151181"
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("taobao://$path")).apply {
+                    setPackage("com.taobao.taobao")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                reply(cbId, JSONObject().put("ok", true).put("via", "taobao"))
+            } catch (e: ActivityNotFoundException) {
+                openCainiaoWeb(cbId, path)
+            } catch (e: Exception) {
+                openCainiaoWeb(cbId, path)
+            }
+        }
+    }
+
+    private fun openCainiaoWeb(cbId: String, path: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://$path")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            reply(cbId, JSONObject().put("ok", true).put("via", "web"))
+        } catch (e: Exception) {
+            reply(cbId, JSONObject().put("ok", false).put("error", "打不开菜鸟驿站，确认已装淘宝或浏览器"))
+        }
     }
 
     @JavascriptInterface

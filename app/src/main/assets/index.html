@@ -346,7 +346,18 @@ try {
   .course-card { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
   .sync-line { margin:2px 2px 0; color:var(--muted); font-size:12px;
     font-variant-numeric:tabular-nums; }
-  .search-card h2 { font-size:19px; }
+  /* 查询页顶部搜索：细条胶囊，不再占大卡片 */
+  .campus-search { margin:2px 0 4px; }
+  .campus-search input[type=text] { min-height:42px; padding:9px 16px; font-size:15px;
+    border-radius:999px; }
+  .campus-search #course-search-results:empty { display:none; }
+  /* 查询页一屏看完：压缩标题与行卡间距 */
+  #page-campus .masthead { padding:10px 2px 2px; }
+  #page-campus .masthead h1 { font-size:24px; }
+  #page-campus .index-list { margin:6px 0; }
+  #page-campus .index-row { padding:11px 16px; margin:6px 0; min-height:56px; border-radius:20px; }
+  #page-campus .index-name { font-size:17px; }
+  #page-campus .index-val { font-size:17px; }
   button.course { width:100%; border:0; text-align:left; font:inherit; color:inherit; }
   textarea { width:100%; min-height:88px; padding:12px 14px; font-size:16px; line-height:1.6;
     border:1px solid var(--line); border-radius:14px; background:var(--input-bg);
@@ -579,15 +590,12 @@ try {
 
   <!-- 查询（data-page 仍为 campus 不动逻辑）：大圆角列表 -->
   <section class="page" id="page-campus">
-    <div class="masthead"><div><h1>查询</h1>
-      <p class="page-sub">课表 · 水电 · 考试成绩 · 操行分 · 乐校通</p></div></div>
-    <div class="card search-card">
-      <h2>搜课程 / 教室</h2>
-      <p>按课程名、教室、老师搜全部课表，点结果看详情，长按加备忘。</p>
-      <label for="course-search">搜索</label>
-      <input type="text" id="course-search" placeholder="如：计算机网络 / 407 / 张老师" autocomplete="off">
+    <div class="campus-search">
+      <input type="text" id="course-search" placeholder="搜课程 / 教室 / 老师，如：计算机网络 / 407" autocomplete="off" aria-label="搜课程、教室或老师">
       <div id="course-search-results"></div>
     </div>
+    <div class="masthead"><div><h1>查询</h1>
+      <p class="page-sub">课表 · 水电 · 考试成绩 · 操行分 · 乐校通 · 菜鸟驿站</p></div></div>
     <div class="index-list">
       <button class="index-row" data-goto="water">
         <span class="index-main"><span class="index-name">水电</span>
@@ -608,6 +616,10 @@ try {
         <span class="index-main"><span class="index-name">全部课表</span>
         <span class="index-desc" id="campus-kb-desc">本周 / 下一周课表</span></span>
         <span class="index-val" id="campus-kb">—</span>
+        <span class="index-chev">›</span></button>
+      <button class="index-row" id="btn-cainiao" data-external="cainiao">
+        <span class="index-main"><span class="index-name">菜鸟驿站</span>
+        <span class="index-desc">待取件 / 追踪中 / 已签收 · 跳转淘宝</span></span>
         <span class="index-chev">›</span></button>
       <button class="index-row" data-goto="lxt">
         <span class="index-main"><span class="index-name">乐校通</span>
@@ -3043,6 +3055,19 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     } catch (err) { toast('打开原系统失败'); }
     finally { el.disabled = false; }
   });
+  // 菜鸟驿站：白名单桥接，JS 不传 URL；原生优先淘宝、https 兜底
+  document.addEventListener('click', async e => {
+    const t = e && e.target;
+    const el = t && t.closest ? t.closest('[data-external="cainiao"]') : null;
+    if (!el) return;
+    el.disabled = true;
+    try {
+      const res = await callNative('openCainiao');
+      if (!res || !res.ok) toast((res && res.error) || '打不开菜鸟驿站');
+      else if (res.via === 'web') toast('未检测到淘宝，已用浏览器打开');
+    } catch (err) { toast('打不开菜鸟驿站'); }
+    finally { el.disabled = false; }
+  });
   // 概览/设置卡片跳转（data-goto，可选 data-jw-tab）
   document.addEventListener('click', e => {
     const t = e && e.target;
@@ -4249,6 +4274,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.16', d:'2026-12-30', items:['查询页新增菜鸟驿站入口：点开跳淘宝菜鸟驿站校园版看待取件，未装淘宝自动用浏览器打开','查询页搜课程/教室框缩小移到页面最上面，行卡压缩一屏看完，乐校通放最下面'] },
     { v:'0.21.12', d:'2026-12-30', items:['水电/一网通办首次登录前弹明文传输风险确认，可直接关掉该数据源（设置→同步与缓存可开关）','桌面小组件跟随深色模式','退出教务删除该账号课程备忘','安全收窄：教务页面只许本域、渲染取数精确白名单、本地写入加长度上限'] },
     { v:'0.21.11', d:'2026-12-30', items:['检查更新同时比对三个源，取最新版，镜像缓存旧版不再漏报新版','课程备忘按教务账号隔离，换号不串备忘；备忘在课程卡多行完整显示','后台同步后刷新桌面小组件，小组件显示更新时间','冷启动先显示已登录账号的缓存课表，开屏等待缩短','关于页写明无广告、无统计 SDK、安装包约 0.2 MB','仓库加 CI：每次推送自动跑测试与编译检查'] },
     { v:'0.21.10', d:'2026-12-30', items:['修复公告抽屉打开时下滑误触发下拉刷新：弹窗内手势只归弹窗','网络响应加大小上限，异常大响应不再占满内存','原生调用加超时兜底，界面不再无限转圈','诊断记录生产环境降频，减少写盘与耗电'] },

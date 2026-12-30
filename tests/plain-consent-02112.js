@@ -39,7 +39,7 @@ eq('退出删备忘接线',html.includes("purgeMemosFor(store.get('course_memos'
 eq('下载页多源比版本',dl.includes('Promise.allSettled')&&dl.includes('versionCode'),true);
 eq('下载页不再取第一个',dl.includes('(function next(i)'),false);
 // docs
-eq('README同步0.21.13',readme.includes('0.21.15 / versionCode 86'),true);
+eq('README同步0.21.13',readme.includes('0.21.16 / versionCode 87'),true);
 eq('VERSIONING同步',versioning.includes('0.21.11 / versionCode 82')&&versioning.includes('0.21.9 / versionCode 80'),true);
 eq('发版流程含文档同步',versioning.includes('同步 README 当前版本号'),true);
 // tails
@@ -53,7 +53,7 @@ eq('原系统只许精确域',!origin.includes('endsWith(".chaoxing.com")'),true
 eq('secureSet长度上限',bridge.includes('value.length > 2_000_000'),true);
 eq('小组件投影长度上限',bridge.includes('json.length > 200_000'),true);
 eq('小组件深色',widget.includes('UI_MODE_NIGHT_YES')&&widget.includes('setBackgroundColor'),true);
-eq('版本0.21.13/83',gradle.includes('versionCode = 86')&&gradle.includes('0.21.15'),true);
+eq('版本0.21.13/83',gradle.includes('versionCode = 87')&&gradle.includes('0.21.16'),true);
 eq('更新日志0.21.13',html.includes('const CHANGELOG'),true);
 console.log(`plain-consent-02112 ${pass}/${pass+fail}`);
 process.exit(fail?1:0);

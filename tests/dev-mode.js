@@ -39,7 +39,7 @@ eq('手机号打码',maskDiagText('13812345678'),'***');
 eq('token打码',maskDiagText('token=abc123xyz'),'token=***');
 eq('短数字保留',maskDiagText('版本 0.21.13 第3节'),'版本 0.21.13 第3节');
 // wiring
-eq('版本',gradle.includes('versionName = "0.21.15"')&&gradle.includes('versionCode = 86'),true);
+eq('版本',gradle.includes('versionName = "0.21.16"')&&gradle.includes('versionCode = 87'),true);
 eq('更新日志条目',html.includes('const CHANGELOG'),true);
 eq('入口默认隐藏',html.includes('id="btn-dev-entry" style="display:none"'),true);
 eq('版本号连点接线',html.includes("closest('#about')")&&html.includes('onDevVersionTap'),true);
