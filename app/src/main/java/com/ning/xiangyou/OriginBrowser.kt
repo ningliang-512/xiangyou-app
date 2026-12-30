@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -35,6 +34,8 @@ class OriginBrowser(
     private var root: LinearLayout? = null
     private var webView: WebView? = null
     private var current: Target? = null
+    // 代次：open/close 递增，迟到的清理回调/超时不得误伤新浮层
+    private var generation = 0
     val isOpen: Boolean get() = webView != null
 
     enum class Target(val title: String, val url: String, val hosts: Set<String>) {
@@ -52,6 +53,12 @@ class OriginBrowser(
         fun targetOf(name: String): Target? = when (name) {
             "jw" -> Target.JW; "sd" -> Target.SD; "ywtb" -> Target.YWTB; else -> null
         }
+        // token 可能残留的三个源（http/https 一网通办是两个源 + 学工）
+        val TOKEN_ORIGINS = listOf(
+            "http://ywtb.hnxyjf.com", "https://ywtb.hnxyjf.com", "https://xg.eduzhyx.cn")
+        const val CLEAR_JS =
+            "try{localStorage.removeItem('uisAccessToken')}catch(e){};'cleared'"
+        const val CLEAR_TIMEOUT_MS = 800L
         /** 导航白名单：全部精确域名（0.21.12 教务不再放行整个 *.chaoxing.com）。 */
         fun hostAllowed(t: Target, host: String?): Boolean {
             val h = host?.lowercase() ?: return false
@@ -63,6 +70,7 @@ class OriginBrowser(
     fun open(t: Target) {
         activity.runOnUiThread {
             close()
+            val gen = ++generation
             current = t
             val dark = (activity.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -115,6 +123,23 @@ class OriginBrowser(
                 override fun onReceivedSslError(
                     view: WebView, handler: SslErrorHandler, error: SslError
                 ) { handler.cancel() }  // 绝不绕过证书校验
+                override fun onPageFinished(view: WebView, url: String) {
+                    // 打开先清：预清阶段每个源的空白页加载完就 removeItem，
+                    // 回调（或超时兜底）后才进下一个源/真实页面
+                    if (gen != generation || t != Target.YWTB) return
+                    val idx = preClearIndex
+                    if (idx < 0 || idx >= TOKEN_ORIGINS.size) return
+                    if (!url.startsWith(TOKEN_ORIGINS[idx])) return
+                    var advanced = false
+                    fun advance() {
+                        if (advanced || gen != generation) return
+                        advanced = true
+                        preClearIndex = idx + 1
+                        loadPreClearOrTarget(view, t, gen)
+                    }
+                    view.postDelayed({ advance() }, CLEAR_TIMEOUT_MS)
+                    view.evaluateJavascript(CLEAR_JS) { advance() }
+                }
             }
             val layout = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -127,6 +152,40 @@ class OriginBrowser(
             container.addView(layout, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT))
+            if (t == Target.YWTB) {
+                // 下次打开先清：上次关闭若超时没清干净（或 token 在别的源），
+                // 这次先逐源空白页 removeItem，清完才加载真实登录页，
+                // 页面 JS 读不到残留 token 自动登录
+                preClearIndex = 0
+                loadPreClearOrTarget(wv, t, gen)
+            } else {
+                preClearIndex = -1
+                wv.loadUrl(t.url)
+            }
+        }
+    }
+
+    // 预清进度：-1=不在预清；0..TOKEN_ORIGINS.size-1=正在清该源
+    private var preClearIndex = -1
+
+    private fun loadPreClearOrTarget(wv: WebView, t: Target, gen: Int) {
+        if (gen != generation) return
+        val idx = preClearIndex
+        if (idx in TOKEN_ORIGINS.indices) {
+            // 以该源为 base 的空白页：localStorage 归属该源，可 removeItem，
+            // 且不触发真实页面 JS
+            wv.loadDataWithBaseURL(
+                TOKEN_ORIGINS[idx] + "/", "<html><body></body></html>",
+                "text/html", "utf-8", null)
+            // onPageFinished 不来时超时兜底推进，避免卡在空白页
+            wv.postDelayed({
+                if (gen == generation && preClearIndex == idx) {
+                    preClearIndex = idx + 1
+                    loadPreClearOrTarget(wv, t, gen)
+                }
+            }, CLEAR_TIMEOUT_MS * 3)
+        } else {
+            preClearIndex = -1
             wv.loadUrl(t.url)
         }
     }
@@ -155,26 +214,40 @@ class OriginBrowser(
 
     fun close() {
         val t = current
-        webView?.let { wv ->
-            if (t == Target.YWTB) {
-                // 清一网通办 token 残留（0.21.14：WebStorage 按源同步删，
-                // 异步 evaluateJavascript 在 destroy 前不保证跑完）
-                try {
-                    val storage = WebStorage.getInstance()
-                    storage.deleteOrigin("http://ywtb.hnxyjf.com")
-                    storage.deleteOrigin("https://ywtb.hnxyjf.com")
-                    storage.deleteOrigin("https://xg.eduzhyx.cn")
-                } catch (_: Exception) {}
-            }
-            wv.stopLoading()
-            wv.removeAllViews()
-            wv.destroy()
-        }
+        val wv = webView
+        generation++  // 作废预清/迟到回调
+        preClearIndex = -1
         root?.let { container.removeView(it) }
-        webView = null; root = null
+        root = null; webView = null; current = null
         // 关闭清该域 Cookie 还原打开前状态；绝不回写原生会话/存储
         if (t != null) clearDomainCookies(t)
-        current = null
+        if (wv == null) return
+        if (t != Target.YWTB) {
+            destroyWebView(wv)
+            return
+        }
+        // 清 token：evaluateJavascript 是异步的，必须等 removeItem 回调
+        // 再 destroy；回调不来则超时兜底销毁。当前页源之外的残留
+        // （如 token 在学工源、当前停在一网通办）由下次打开先清覆盖。
+        var destroyed = false
+        fun destroyOnce() {
+            if (destroyed) return
+            destroyed = true
+            destroyWebView(wv)
+        }
+        wv.postDelayed({ destroyOnce() }, CLEAR_TIMEOUT_MS)
+        try {
+            wv.evaluateJavascript(CLEAR_JS) { destroyOnce() }
+        } catch (_: Exception) {
+            destroyOnce()
+        }
+    }
+
+    private fun destroyWebView(wv: WebView) {
+        wv.stopLoading()
+        (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+        wv.removeAllViews()
+        wv.destroy()
     }
 
     private fun clearDomainCookies(t: Target) {

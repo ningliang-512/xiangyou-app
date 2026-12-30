@@ -34,7 +34,7 @@ eq('冷启动查退出意图',html.includes("!store.get('jw_logout_pending', nul
 eq('开屏250ms',main.includes('elapsed < 250'),true);
 eq('关于卖点',html.includes('无广告 · 无统计 SDK · 安装包约 0.2 MB'),true);
 eq('CI存在',ci.includes('testProductionDebugUnitTest')&&ci.includes("java-version: '21'"),true);
-eq('版本0.21.13/82',gradle.includes('versionCode = 85')&&gradle.includes('0.21.14'),true);
+eq('版本0.21.13/82',gradle.includes('versionCode = 86')&&gradle.includes('0.21.15'),true);
 eq('更新日志0.21.13',html.includes('const CHANGELOG'),true);
 console.log(`update-memo-widget-02111 ${pass}/${pass+fail}`);
 process.exit(fail?1:0);

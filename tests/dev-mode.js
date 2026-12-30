@@ -39,7 +39,7 @@ eq('手机号打码',maskDiagText('13812345678'),'***');
 eq('token打码',maskDiagText('token=abc123xyz'),'token=***');
 eq('短数字保留',maskDiagText('版本 0.21.13 第3节'),'版本 0.21.13 第3节');
 // wiring
-eq('版本',gradle.includes('versionName = "0.21.14"')&&gradle.includes('versionCode = 85'),true);
+eq('版本',gradle.includes('versionName = "0.21.15"')&&gradle.includes('versionCode = 86'),true);
 eq('更新日志条目',html.includes('const CHANGELOG'),true);
 eq('入口默认隐藏',html.includes('id="btn-dev-entry" style="display:none"'),true);
 eq('版本号连点接线',html.includes("closest('#about')")&&html.includes('onDevVersionTap'),true);
@@ -76,5 +76,7 @@ eq('devConfirm记openedAt',/function devConfirm[\s\S]{0,400}mask\.dataset\.opene
 eq('取消清devDangerAction',/function closeClearConfirm\(\) \{[\s\S]{0,200}devDangerAction = null/.test(html),true);
 eq('关开发者恢复三源',html.includes("callNative('devSetUpdateSource', 0)"),true);
 eq('请求仅开时记',html.includes('if (!settings.devMode) return; // 仅开发者模式开启时记'),true);
+eq('确认不被confirmClear清掉',/function confirmClear\(\) \{\s*if \(devDangerAction\) return;/.test(html),true);
+eq('document捕获后关弹窗执行',html.includes('const a = devDangerAction; devDangerAction = null;\n      closeClearConfirm();'),true);
 console.log(`dev-mode ${pass}/${pass+fail}`);
 process.exit(fail?1:0);

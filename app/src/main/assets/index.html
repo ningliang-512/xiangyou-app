@@ -2888,8 +2888,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const t = e.target;
     if (t.id === 'confirm-ok' && devDangerAction) {
       const a = devDangerAction; devDangerAction = null;
-      $('confirm-mask').style.display = 'none';
-      $('confirm-ok').textContent = '清理'; $('confirm-cancel').textContent = '不清理'; a(); return;
+      closeClearConfirm(); // 关弹窗/恢复文案/解滚动锁；待执行已捕获，不受其清 devDangerAction 影响
+      a(); return;
     }
     if (t.id === 'confirm-cancel') devDangerAction = null;
     if (t.closest && t.closest('#about')) onDevVersionTap();
@@ -4532,6 +4532,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('btn-clear-history').textContent = '已清除'; showToast('✓ 余额历史已清除');
   }
   function confirmClear() {
+    if (devDangerAction) return; // 开发者危险确认：按钮监听先于 document 监听执行，
+    // 不能在此 closeClearConfirm 清掉待执行操作，交给 document 监听捕获后执行
     const kind = pendingClearAction;
     closeClearConfirm();
     if (kind === 'cache') doClearCache();

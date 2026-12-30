@@ -2,7 +2,6 @@ package com.ning.xiangyou
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -83,26 +82,31 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
             )
         )
         var done = false
-        var stage = 1
+        var stage = 0  // 0=打开先清残留 token，1=一网通办换 token，2/3=学工取数
+        var preClearIndex = 0
         fun finish(result: JSONObject) {
             if (done) return
             done = true
-            IN_FLIGHT.set(false)
-            // 本地凭证清理（0.21.14 审查 P2）：evaluateJavascript 异步执行，
-            // 紧接着 destroy 无法保证 removeItem 跑完。改用 WebStorage
-            // 按源同步删除两域全部本地存储（localStorage 里的
-            // uisAccessToken 等），不碰主界面 file 源的存储。
+            // 清 token：evaluateJavascript 异步，必须等 removeItem 回调
+            // 再 destroy+回结果；回调不来则超时兜底。当前页源之外的
+            // 残留由下次取数打开先清（stage 0 逐源清）覆盖。
+            var destroyed = false
+            fun destroyOnce() {
+                if (destroyed) return
+                destroyed = true
+                IN_FLIGHT.set(false)
+                wv.stopLoading()
+                (wv.parent as? FrameLayout)?.removeView(wv)
+                wv.removeAllViews()
+                wv.destroy()
+                reply(cbId, result)
+            }
+            wv.postDelayed({ destroyOnce() }, OriginBrowser.CLEAR_TIMEOUT_MS)
             try {
-                val storage = WebStorage.getInstance()
-                storage.deleteOrigin("https://xg.eduzhyx.cn")
-                storage.deleteOrigin("http://ywtb.hnxyjf.com")
-                storage.deleteOrigin("https://ywtb.hnxyjf.com")
-            } catch (_: Exception) {}
-            wv.stopLoading()
-            (wv.parent as? FrameLayout)?.removeView(wv)
-            wv.removeAllViews()
-            wv.destroy()
-            reply(cbId, result)
+                wv.evaluateJavascript(OriginBrowser.CLEAR_JS) { destroyOnce() }
+            } catch (_: Exception) {
+                destroyOnce()
+            }
         }
         fun fail(msg: String) = finish(JSONObject().put("ok", false).put("error", msg))
         fun pollResult(tries: Int = 0, onValue: (String) -> Unit) {
@@ -120,6 +124,28 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                 }
             }
         }
+        fun loadPreClearOrLogin() {
+            if (done) return
+            val idx = preClearIndex
+            if (idx in OriginBrowser.TOKEN_ORIGINS.indices) {
+                wv.loadDataWithBaseURL(
+                    OriginBrowser.TOKEN_ORIGINS[idx] + "/",
+                    "<html><body></body></html>", "text/html", "utf-8", null)
+                // onPageFinished 不来时超时兜底推进
+                wv.postDelayed({
+                    if (!done && stage == 0 && preClearIndex == idx) {
+                        preClearIndex = idx + 1
+                        loadPreClearOrLogin()
+                    }
+                }, OriginBrowser.CLEAR_TIMEOUT_MS * 3)
+            } else {
+                stage = 1
+                wv.loadUrl(
+                    "http://ywtb.hnxyjf.com/#/login?redirectUrl=" +
+                        "%2Fuis_student_h5%2Fplatform%2Fpage%2Fmobile%2Fehall%3FhideFooter%3Dfalse"
+                )
+            }
+        }
         wv.webViewClient = object : WebViewClient() {
             // 锁域（0.21.6 审计 P1-1）：导航只许一网通办/学工两域精确匹配，
             // 中间人 302 到含子串的攻击页也进不来，密码/凭证/token 不外泄
@@ -128,6 +154,23 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
             ): Boolean = !conductHostAllowed(request.url)
             override fun onPageFinished(view: WebView, url: String) {
                 if (done) return
+                if (stage == 0) {
+                    // 打开先清：逐源空白页 removeItem，回调/超时后推进，
+                    // 三源清完才加载真实登录页换 token
+                    val idx = preClearIndex
+                    if (idx !in OriginBrowser.TOKEN_ORIGINS.indices) return
+                    if (!url.startsWith(OriginBrowser.TOKEN_ORIGINS[idx])) return
+                    var advanced = false
+                    fun advance() {
+                        if (advanced || done) return
+                        advanced = true
+                        preClearIndex = idx + 1
+                        loadPreClearOrLogin()
+                    }
+                    view.postDelayed({ advance() }, OriginBrowser.CLEAR_TIMEOUT_MS)
+                    view.evaluateJavascript(OriginBrowser.CLEAR_JS) { advance() }
+                    return
+                }
                 if (stage == 1 && Uri.parse(url).host == "ywtb.hnxyjf.com") {
                     stage = 2
                     val js = """
@@ -260,10 +303,7 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
                 }
             }
         }
-        wv.loadUrl(
-            "http://ywtb.hnxyjf.com/#/login?redirectUrl=" +
-                "%2Fuis_student_h5%2Fplatform%2Fpage%2Fmobile%2Fehall%3FhideFooter%3Dfalse"
-        )
+        loadPreClearOrLogin()
         wv.postDelayed({ if (!done) fail("操行分取数超时（阶段$stage）") }, 60_000)
     }
 }

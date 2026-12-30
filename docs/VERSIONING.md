@@ -15,6 +15,7 @@
 
 ## 当前
 
+- 0.21.15 / versionCode 86（2026-12-30）：修开发者确认弹窗点「确认」不执行（confirmClear 按钮监听先于 document 监听、closeClearConfirm 清掉 devDangerAction；confirmClear 见待执行危险操作直接让行，document 监听捕获后关弹窗执行）；token 清理改 evaluateJavascript removeItem 回调后 destroy+超时兜底、打开先逐源清（原系统/操行分），origin-jump/review 测试结构真验。应用内更新日志按 ning 要求仍不加条目。
 - 0.21.14 / versionCode 85（2026-12-30）：开发者模式审查修复（确认弹窗 openedAt/取消清待执行/关闭恢复三源比版本/水电不清余额历史/请求记录仅开启时记）；并入静态审查三项：网页登录 remember 持久化 Cookie（身份仍 web-unverified、不设可信 owner、后台同步跳过）、操行分/原系统 WebStorage 按源同步清本地凭证、MainActivity 销毁释放 WebView。
 - 0.21.13 / versionCode 84（2026-12-30）：开发者模式（连点版本号解锁+PIN，日志/分源清缓存/切更新源/导出脱敏诊断）。
 - 0.21.12 / versionCode 83（2026-12-30）：明文源首次风险确认可关源、下载页比版本、文档同步、小尾巴清（安装器包名/渲染白名单/域收窄/写入上限/小组件深色/退出删备忘）。
