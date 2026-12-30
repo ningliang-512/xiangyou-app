@@ -24,8 +24,9 @@ eq('点击区保留',html.includes('button.tl-card { border:0; font:inherit; col
 eq('单日卡高',html.includes('cardH = 176, gap = 20, headH = 264'),true);
 eq('单日标题字号',html.includes("g.font = '800 44px sans-serif';"),true);
 eq('单日午休紧凑',html.includes('hasLunch ? 88 : 0'),true);
-eq('一周行高',html.includes('gutter = 96, headH = 272, rowH = 112'),true);
-eq('一周课程字号',html.includes("g.font = '800 25px sans-serif';"),true);
+eq('一周时间轴尺寸',html.includes('W = 2400, M = 90, labelW = 250, headH = 340, rowH = 236'),true);
+eq('一周时间轴刻度',html.includes('axis0 = 480, axis1 = 1320'),true);
+eq('一周午休带',html.includes("g.fillStyle = '#FFF6E5'"),true);
 // 版本与日志
 eq('版本',gradle.includes('versionName = "0.21.18"')&&gradle.includes('versionCode = 89'),true);
 eq('应用内日志',html.includes("v:'0.21.18'")&&html.includes('课程卡片更紧凑'),true);
