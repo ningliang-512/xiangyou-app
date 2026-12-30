@@ -51,11 +51,10 @@ class OriginBrowser(
         fun targetOf(name: String): Target? = when (name) {
             "jw" -> Target.JW; "sd" -> Target.SD; "ywtb" -> Target.YWTB; else -> null
         }
-        /** 导航白名单：教务允许超星子域（滑块/SSO 跳转），其余精确域名。 */
+        /** 导航白名单：全部精确域名（0.21.12 教务不再放行整个 *.chaoxing.com）。 */
         fun hostAllowed(t: Target, host: String?): Boolean {
             val h = host?.lowercase() ?: return false
-            if (h in t.hosts) return true
-            return t == Target.JW && (h == "chaoxing.com" || h.endsWith(".chaoxing.com"))
+            return h in t.hosts
         }
     }
 

@@ -29,8 +29,8 @@ android {
         applicationId = "com.ning.xiangyou"
         minSdk = 26
         targetSdk = 35
-        versionCode = 82
-        versionName = "0.21.11"
+        versionCode = 83
+        versionName = "0.21.12"
         // S3 s3-impl 副本专用：仪器化测试驱动
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 操行分 OAuth 凭证混淆拆分（2026-12-28）：明文不进 BuildConfig/dex，
@@ -193,9 +193,17 @@ fun s2IdentityText(variantName: String, flavor: String): String {
     return sb.toString()
 }
 
-// 标识按 debug 变体生成（productionDebug / isolatedDebug），放入对应 flavor 的 assets 源集。
-android.sourceSets.getByName("production").assets.srcDir(layout.buildDirectory.dir("generated/s2identity/productionDebug/assets"))
-android.sourceSets.getByName("isolated").assets.srcDir(layout.buildDirectory.dir("generated/s2identity/isolatedDebug/assets"))
+// 标识按 debug 变体生成（productionDebug / isolatedDebug）。
+// 0.21.12：标识只进 debug 变体，正式包不再带 productionDebug 构建标识
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val cap = variant.name.replaceFirstChar { it.uppercase() }
+        variant.sources.assets?.addStaticSourceDirectory(
+            layout.buildDirectory.dir("generated/s2identity/${variant.name}/assets").get().asFile.absolutePath
+        )
+        tasks.configureEach { if (name == "merge${cap}Assets") dependsOn("s2BuildIdentity$cap") }
+    }
+}
 
 fun s2RegisterIdentity(variantName: String, flavor: String) {
     val cap = variantName.replaceFirstChar { it.uppercase() }

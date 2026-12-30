@@ -299,7 +299,7 @@ eq('S4H 未阻断不抑制', displaySuppressed(false, 0, 1), false);
   // 生产回调执行：stub 依赖后 eval 原文 onWaterFresh/onWaterFail
   let writes = [], renders = 0, notifies = 0;
   global.store = { get: (k) => k === 'history_water' ? [] : null, set: (k,v) => writes.push(k), del: () => {} };
-  global.settings = { notifyAnomaly:false, notifyLow:false, notifyLogin:false, lowThreshold:10 };
+  global.settings = { notifyAnomaly:false, notifyLow:false, notifyLogin:false, lowThreshold:10, plainConsentSd:true, plainConsentYwtb:true };
   global.totalOf = rooms => rooms.reduce((a,r)=>a+(r.meterBalance||0),0);
   global.notifyOnce = () => notifies++;
   global.setWaterStatus = () => {};
@@ -673,7 +673,7 @@ global.__asyncTests.push((async () => {
       set: (k, v) => { mem[k] = v; },
       del: k => { delete mem[k]; },
     };
-    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10 };
+    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10, plainConsentSd: true, plainConsentYwtb: true };
     global.totalOf = rooms => (rooms || []).reduce((a, r) => a + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
     global.notifyOnce = () => {};
     global.setWaterStatus = (ok, msg) => { mem.status_water = { ok, msg, at: Date.now() }; };
@@ -739,7 +739,11 @@ global.__asyncTests.push((async () => {
   global.establishYwtb = establishYwtb;
   eval(extract('onWaterFresh'));
   eval(extract('onWaterFail'));
+  eval(extract('plainGate'));
+  global.PLAIN_SRC = { sd: { name: '水电', host: 'hnydsd.189jxt.com', consent: 'plainConsentSd', off: 'srcSdOff' }, ywtb: { name: '操行分', host: 'ywtb.hnxyjf.com', consent: 'plainConsentYwtb', off: 'srcYwtbOff' } };
+  eval(extract('ensurePlainConsent'));
   eval('async ' + extract('refreshWater'));
+  eval(extract('plainGate')); eval(extract('ensurePlainConsent'));
   eval('async ' + extract('loginShuidian'));
   eval('async ' + extract('logoutShuidian'));
   eval('async ' + extract('refreshConduct'));
@@ -1195,7 +1199,7 @@ global.__asyncTests.push((async () => {
      'btn-hygiene','hygiene-body','hygiene-meta','hygiene-error',
      'jw-body','jw-meta','jw-error2','jw-result','jw-login','jw-pass','jw-user','jw-sync','jw-refresh'].forEach(id => { els[id] = mkEl(''); });
     global.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; }, del: k => { delete mem[k]; } };
-    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10 };
+    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10, plainConsentSd: true, plainConsentYwtb: true };
     global.totalOf = rooms => (rooms || []).reduce((a, r) => a + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
     global.notifyOnce = () => {};
     global.setWaterStatus = (ok, msg) => { mem.status_water = { ok, msg, at: Date.now() }; };
@@ -1233,6 +1237,7 @@ global.__asyncTests.push((async () => {
   eval(extract('establishYwtb')); global.establishYwtb = establishYwtb;
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
   eval('async ' + extract('refreshWater'));
+  eval(extract('plainGate')); eval(extract('ensurePlainConsent'));
   eval('async ' + extract('loginShuidian'));
   eval('async ' + extract('refreshConduct'));
   eval(extract('applySyncResult')); eval(extract('applySyncFailure'));
@@ -1459,6 +1464,7 @@ global.__asyncTests.push((async () => {
       set: v => { bodyHtml = v; if (String(v).includes('id="btn-academic"')) els['btn-academic'] = mkEl('刷新学业进程'); else delete els['btn-academic']; },
     });
     eval(extract('renderAcademic'));
+    eval(extract('purgeMemosFor'));
     const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
     eval(extract('jwRecoverLogoutNeeded'));
     eval(extract('rememberJwNativeState'));
@@ -1537,7 +1543,7 @@ global.__asyncTests.push((async () => {
     ['sd-refresh','sd-login-btn','sd-user','sd-pass','sd-remember','sd-error','sd-error2','water-result','water-login','history-card',
      'rooms','water-meta','home-water','conduct-result','conduct-login','conduct-list','conduct-meta','hygiene-body','hygiene-meta','hygiene-error'].forEach(id => { els[id] = mkEl(''); });
     global.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; }, del: k => { delete mem[k]; } };
-    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10 };
+    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10, plainConsentSd: true, plainConsentYwtb: true };
     global.totalOf = rooms => (rooms || []).reduce((a, r) => a + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
     global.notifyOnce = () => {};
     global.setWaterStatus = (ok, msg) => { mem.status_water = { ok, msg, at: Date.now() }; };
@@ -1564,6 +1570,7 @@ global.__asyncTests.push((async () => {
   eval(extract('releaseSdRefresh')); global.releaseSdRefresh = releaseSdRefresh;
   eval(extract('establishSd')); global.establishSd = establishSd;
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
+  eval(extract('plainGate')); eval(extract('ensurePlainConsent'));
   eval('async ' + extract('loginShuidian'));
   eval(extract('applySyncResult')); eval(extract('applySyncFailure'));
   eval('async ' + extract('coordinateSync'));
@@ -1767,7 +1774,8 @@ global.__asyncTests.push((async () => {
   eval('async ' + extract('confirmJwRecoveryLogout'));
   eval('async ' + extract('rereadJwRecovery'));
   const loginJw = eval('(' + extractArrow("$('jw-login-btn').addEventListener('click'") + ')');
-  const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
+  eval(extract('purgeMemosFor'));
+    const logoutJw = eval('(' + extractArrow("$('jw-logout').addEventListener('click'") + ')');
   const recoverClick = () => recoverJwLogout();
 
   const snap = (pending, unconfirmed, identity) => ({
@@ -2030,7 +2038,7 @@ global.__asyncTests.push((async () => {
     els['water-result'].style.display = 'none';
     els['sd-login-btn'].textContent = '登录并查余额';
     global.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; }, del: k => { delete mem[k]; } };
-    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10 };
+    global.settings = { notifyAnomaly: false, notifyLow: false, notifyLogin: false, notifyGrade: false, lowThreshold: 10, plainConsentSd: true, plainConsentYwtb: true };
     global.totalOf = rooms => (rooms || []).reduce((a, r) => a + (parseFloat(r.meterBalance) || 0) + (parseFloat(r.walletBalance) || 0), 0);
     global.notifyOnce = () => {};
     global.setWaterStatus = (ok, msg) => { mem.status_water = { ok, msg, at: Date.now() }; };
@@ -2089,6 +2097,7 @@ global.__asyncTests.push((async () => {
   eval(extract('establishSd')); global.establishSd = establishSd;
   eval(extract('onWaterFresh')); eval(extract('onWaterFail'));
   eval('async ' + extract('refreshWater'));
+  eval(extract('plainGate')); eval(extract('ensurePlainConsent'));
   eval('async ' + extract('loginShuidian'));
   eval(extract('onNetworkOnline'));
   eval('async ' + extract('logoutShuidian'));

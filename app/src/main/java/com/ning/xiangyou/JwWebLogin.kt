@@ -61,8 +61,8 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                 view: WebView, request: WebResourceRequest
             ): Boolean {
                 val u = request.url; val h = u.host?.lowercase() ?: return true
-                return !(u.scheme == "https" &&
-                    (h == "hnydzyjsxy.jw.chaoxing.com" || h.endsWith(".chaoxing.com")))
+                // 0.21.12：网页登录只许教务本域主页面导航，不再放行整个 *.chaoxing.com
+                return !(u.scheme == "https" && h == "hnydzyjsxy.jw.chaoxing.com")
             }
             // 主页面加载失败：关闭页面、释放门控、回调失败；子资源失败不误判整页
             override fun onReceivedError(

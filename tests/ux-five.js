@@ -104,7 +104,7 @@ eq('设置里可改频率', html.includes('id="set-announce-popup"') &&
 eq('默认保持每次', html.includes("announcePopup: 'always'"), true);
 
 // 版本与日志
-eq('版本0.18.1', gradle.includes('versionName = "0.21.11"') && gradle.includes('versionCode = 82'), true);
+eq('版本0.18.1', gradle.includes('versionName = "0.21.12"') && gradle.includes('versionCode = 83'), true);
 eq('更新日志0.18.1', html.includes("v:'0.18.1'"), true);
 
 console.log(`ux-five: ${pass} pass, ${fail} fail`);

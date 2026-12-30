@@ -194,7 +194,12 @@ class Bridge(
                 return@runAsync JSONObject().put("ok", true).put("needInstallPerm", true)
             }
             val uri = Uri.parse("content://com.ning.xiangyou.updatefiles/" + file.name)
-            activity.grantUriPermission("com.android.packageinstaller", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // 0.21.12：安装器包名按系统解析，不写死 com.android.packageinstaller（各厂商不同）
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+            }
+            activity.packageManager.queryIntentActivities(installIntent, 0)
+                .forEach { activity.grantUriPermission(it.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             activity.runOnUiThread {
                 activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
@@ -689,7 +694,11 @@ class Bridge(
     fun secureGet(key: String): String = store.get("biz_$key") ?: ""
 
     @JavascriptInterface
-    fun secureSet(key: String, value: String): Boolean = store.put("biz_$key", value)
+    fun secureSet(key: String, value: String): Boolean {
+        // 0.21.12：写入长度上限，防异常大值撑爆加密存储（课表缓存远小于此）
+        if (key.length > 128 || value.length > 2_000_000) return false
+        return store.put("biz_$key", value)
+    }
 
     @JavascriptInterface
     fun secureDel(key: String): Boolean = store.clear("biz_$key")
@@ -697,6 +706,7 @@ class Bridge(
     /** 小组件投影数据（JS 算好今日课程后写入，加密存储）。 */
     @JavascriptInterface
     fun setWidgetData(json: String) {
+        if (json.length > 200_000) return // 0.21.12：小组件投影长度上限
         store.put(TodayWidget.KEY_DATA, json)
         TodayWidget.refreshAll(activity)
     }

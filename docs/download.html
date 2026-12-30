@@ -165,10 +165,17 @@ if(/MicroMessenger/i.test(navigator.userAgent)){
     }
     if(d.sha256)document.getElementById('sha').textContent=d.sha256;
   }
-  (function next(i){
-    if(i>=sources.length)return;
-    fetch(sources[i]).then(function(r){return r.json()}).then(apply).catch(function(){next(i+1)});
-  })(0);
+  // 0.21.12：几个源都拉，取 versionCode 最大的，代理缓存旧版不再遮住新版
+  Promise.allSettled(sources.map(function(u){
+    return fetch(u).then(function(r){return r.json()});
+  })).then(function(rs){
+    var best=null;
+    rs.forEach(function(r){
+      if(r.status==='fulfilled'&&r.value&&r.value.apkUrl&&
+         (!best||(r.value.versionCode||0)>(best.versionCode||0)))best=r.value;
+    });
+    if(best)apply(best);
+  });
 })();
 </script>
 </body>

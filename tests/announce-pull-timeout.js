@@ -57,7 +57,7 @@ eq('失败不降频', diag.includes('(event == "apply_after" && result == "RETUR
 eq('启动去重', diag.includes('startupRecorded.compareAndSet(false, true)'), true);
 eq('暂停确认保留', diag.includes('pauseConfirmation') && diag.includes('appendSynced(text, allowRotation = false)'), true);
 
-eq('版本', gradle.includes('versionName = "0.21.11"') && gradle.includes('versionCode = 82'), true);
+eq('版本', gradle.includes('versionName = "0.21.12"') && gradle.includes('versionCode = 83'), true);
 eq('日志', html.includes("v:'0.21.10'") && html.includes('公告抽屉打开时下滑误触发下拉刷新'), true);
 console.log(`announce-pull-timeout ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

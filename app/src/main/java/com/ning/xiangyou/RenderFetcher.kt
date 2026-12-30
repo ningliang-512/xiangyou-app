@@ -22,9 +22,8 @@ class RenderFetcher(
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun fetch(cbId: String, path: String) {
-    // 0.21.9：与 jwFetch 同等路径校验，禁 ../ \ # 越界（/admin/../ 曾可绕过前缀检查）
-    if ((!path.startsWith("/admin/") && !path.startsWith("/fe-")) ||
-        path.contains("..") || path.contains("\\") || path.contains("#")) {
+    // 0.21.12：渲染路径精确白名单（课表/考试/成绩/校历/学业进程），不再放行任意 /admin/ 与 /fe-
+    if (!renderPathAllowed(path)) {
         reply(cbId, JSONObject().put("ok", false).put("error", "路径不合法"))
         return
     }
@@ -109,8 +108,8 @@ fun fetch(cbId: String, path: String) {
                 view: WebView, request: WebResourceRequest
             ): Boolean {
                 val u = request.url; val h = u.host?.lowercase() ?: return true
-                return !(u.scheme == "https" &&
-                    (h == "hnydzyjsxy.jw.chaoxing.com" || h.endsWith(".chaoxing.com")))
+                // 0.21.12：只许教务本域，不再放行整个 *.chaoxing.com
+                return !(u.scheme == "https" && h == "hnydzyjsxy.jw.chaoxing.com")
             }
             override fun onPageFinished(view: WebView, url: String) {
                 poll()
@@ -123,4 +122,20 @@ fun fetch(cbId: String, path: String) {
     }
 }
 
+
+    companion object {
+        private val RENDER_PATHS = setOf(
+            "/admin//xsd/pkgl/xskb/queryKbForXsd",
+            "/admin/xsd/kcapcx",
+            "/admin//xsd/xsdcjcx/qbcjcx",
+            "/admin//xsd/jcsj/xlgl/queryXlForXsd",
+            "/fe-hnydzyjsxy/#/studentEnd/academicProgress"
+        )
+        fun renderPathAllowed(path: String): Boolean {
+            if (path.contains("..") || path.contains("\\")) return false
+            if (path in RENDER_PATHS) return true
+            // 查询串任意，但路径本体必须在白名单内（学业进程的 # 路由已含在精确项里）
+            return path.substringBefore('?') in RENDER_PATHS && !path.contains("#")
+        }
+    }
 }

@@ -45,6 +45,18 @@ class TodayWidget : AppWidgetProvider() {
 
         private fun updateOne(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
+            // 0.21.12：小组件跟随深色（程序设色，不只靠 values-night，桌面启动器未必套用）
+            val night = (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            views.setInt(R.id.widget_root, "setBackgroundColor",
+                if (night) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+            views.setTextColor(R.id.widget_title,
+                if (night) android.graphics.Color.WHITE else android.graphics.Color.BLACK)
+            views.setTextColor(R.id.widget_body,
+                if (night) 0xFFCCCCCC.toInt() else 0xFF555555.toInt())
+            views.setTextColor(R.id.widget_footer,
+                if (night) 0xFF999999.toInt() else 0xFF888888.toInt())
             val raw = CryptoStore(context).get(KEY_DATA)
             var shown = false
             if (!raw.isNullOrBlank()) {

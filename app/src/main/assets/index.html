@@ -1007,6 +1007,10 @@ try {
           <option value="12">每 12 小时</option>
           <option value="24">每 24 小时</option>
         </select></div>
+      <div class="row"><div>水电数据源<div class="hint">明文 HTTP 传输，关掉后不再登录/刷新水电</div></div>
+        <input type="checkbox" id="set-src-sd-toggle"></div>
+      <div class="row"><div>操行分数据源<div class="hint">一网通办明文 HTTP 登录，关掉后不再查询操行分/卫生</div></div>
+        <input type="checkbox" id="set-src-ywtb-toggle"></div>
       <div class="row"><span>清除数据缓存</span><button class="btn btn-secondary ghost" id="btn-clear-cache">清除</button></div>
       <div class="row"><span>清除余额历史</span><button class="btn btn-secondary ghost" id="btn-clear-history">清除</button></div>
       <p>清除缓存不影响登录状态；退出登录在各数据页。</p>
@@ -1103,6 +1107,19 @@ try {
     <div class="confirm-actions">
       <button class="btn btn-secondary" id="confirm-cancel">不清理</button>
       <button class="btn btn-danger" id="confirm-ok">清理</button>
+    </div>
+  </div>
+</div>
+
+<!-- 明文源风险确认 Modal（0.21.12）：首次登录水电/一网通办前弹出，可关掉该数据源 -->
+<div class="announce-mask" id="plain-mask" style="display:none">
+  <div class="announce-modal" role="dialog" aria-modal="true" aria-label="明文传输风险确认">
+    <h2 class="confirm-title" id="plain-title"></h2>
+    <p class="confirm-body" id="plain-body"></p>
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" id="plain-cancel">取消</button>
+      <button class="btn btn-secondary" id="plain-off">关掉这个数据源</button>
+      <button class="btn btn-primary" id="plain-ok">知道了，继续登录</button>
     </div>
   </div>
 </div>
@@ -1226,7 +1243,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     notifyGrade: true, notifyExam: true, notifyKb: true, bgSync: true, sectionTimes: '',
     notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
     classDnd: false, announcePopup: 'always', startPage: 'home',
-    fontSize: 'standard', fontFamily: 'system', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true
+    fontSize: 'standard', fontFamily: 'system', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true,
+    plainConsentSd: false, plainConsentYwtb: false, srcSdOff: false, srcYwtbOff: false
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -1259,6 +1277,43 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   function freshnessLabel(updatedAt, now) {
     const f = freshnessOf(updatedAt, now);
     return f === 'fresh' ? '最新' : f === 'cache' ? '缓存' : '已过期';
+  }
+  // 明文源门控（0.21.12）：水电/一网通办只有明文 HTTP，首次手动登录前明确确认，可关掉该数据源
+  function plainGate(s, src) {
+    if (!s) return 'consent';
+    if (src === 'sd' ? s.srcSdOff : s.srcYwtbOff) return 'disabled';
+    return (src === 'sd' ? s.plainConsentSd : s.plainConsentYwtb) ? 'ok' : 'consent';
+  }
+  const PLAIN_SRC = {
+    sd: { name: '水电', host: 'hnydsd.189jxt.com', consent: 'plainConsentSd', off: 'srcSdOff' },
+    ywtb: { name: '操行分（一网通办）', host: 'ywtb.hnxyjf.com', consent: 'plainConsentYwtb', off: 'srcYwtbOff' }
+  };
+  // 返回 true 才可继续登录/取数；关源或未同意一律拦下（已登录的自动刷新不走这里，不打扰存量用户）
+  // 已同意/已关源同步返回布尔（不引入微任务延迟，登录启动的同步语义不变）；需弹窗才返回 Promise
+  function ensurePlainConsent(src) {
+    const g = plainGate(settings, src);
+    if (g === 'ok') return true;
+    const info = PLAIN_SRC[src];
+    if (g === 'disabled') {
+      if (typeof showToast === 'function') showToast(info.name + '数据源已关闭，去设置→同步与缓存重新打开');
+      return false;
+    }
+    return new Promise(resolve => {
+      $('plain-title').textContent = info.name + '是明文传输，确认继续？';
+      $('plain-body').textContent = '学校' + info.name + '系统只有明文 HTTP（' + info.host +
+        '），账号密码传输不加密，同一网络里的人理论上能看到。这是学校系统的限制，本 App 改不了。' +
+        '请勿与重要账号共用密码，公网 WiFi 别登。不想冒这个险可以关掉这个数据源，其他功能不受影响。';
+      $('plain-mask').style.display = 'flex';
+      const done = v => { $('plain-mask').style.display = 'none'; resolve(v); };
+      $('plain-ok').onclick = () => { settings[info.consent] = true; saveSettings(); done(true); };
+      $('plain-off').onclick = () => {
+        settings[info.off] = true; saveSettings();
+        const t = $(src === 'sd' ? 'set-src-sd-toggle' : 'set-src-ywtb-toggle'); if (t) t.checked = false;
+        if (typeof showToast === 'function') showToast('已关闭' + info.name + '数据源，设置→同步与缓存可重新打开');
+        done(false);
+      };
+      $('plain-cancel').onclick = () => done(false);
+    });
   }
   // 教务 quality 随年龄衰减：存的是 fresh 但已过 30 分钟/24 小时，不再标最新
   function jwQuality(c, now) {
@@ -1362,6 +1417,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (!key) return out;
     if (t) out[key] = { text: t, at: at || 0 };
     else delete out[key];
+    return out;
+  }
+  // 退出教务删该账号备忘（0.21.12）：换号保留隔离不可见，主动退出不留数据
+  function purgeMemosFor(memos, owner) {
+    const out = Object.assign({}, memos || {});
+    if (!owner) return out;
+    Object.keys(out).forEach(k => { if (k.startsWith(String(owner) + '\n')) delete out[k]; });
     return out;
   }
   // 旧版无账号备忘迁移：仅在已知当前账号且无退出意图时认领一次，之后按账号隔离
@@ -3212,6 +3274,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     setBtnLoading('sd-refresh', false);
   }
   async function refreshWater(silent) {
+    if (settings.srcSdOff) return; // 数据源已关闭：自动/手动刷新都不再走明文
     if (sdLogoutState.pending) return;
     if (sdRefreshBlockedByLogin()) return;
     if (refreshing) return;
@@ -3250,6 +3313,13 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const switching = !!(sdSess.owner && user !== sdSess.owner);
     if (switching) { $('water-result').style.display = 'none'; clearSdBanners(); }
     releaseSdRefresh();
+    // 明文确认放在释放刷新锁之后：弹窗等待不拖住刷新锁（P0-1B 同步释放语义不变）
+    const gateSd = ensurePlainConsent('sd'); if (gateSd !== true && !(await gateSd)) {
+      btn.disabled = false; btn.classList.remove('loading'); btn.classList.remove('btn-busy'); btn.textContent = '登录并查余额';
+      const cache0 = store.get('cache_water', null);
+      if (switching && cacheVisible(cache0, sdSess.owner)) renderWater(cache0.rooms, false);
+      return;
+    }
     const opId = beginSdLoginOp(user);
     // 登录一开始就作废已发出的旧刷新；按钮生命周期只跟 opId，不跟 reqSeq.sd
     const cap = sessCapture(sdSess, user, ++reqSeq.sd); cap.blockEpoch = sdBlockEpoch; cap.kind = 'login';
@@ -3330,6 +3400,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 一键恢复：用已存账号走原生恢复登录，成功后同步状态并刷新余额
   $('sd-recover-btn').addEventListener('click', async function recoverShuidian() {
     if (sdLogoutState.pending) { showError($('sd-error'), '正在退出，请稍后再登录'); return; }
+    const gateSd = ensurePlainConsent('sd'); if (gateSd !== true && !(await gateSd)) return;
     const btn = $('sd-recover-btn');
     btn.disabled = true; btn.classList.add('loading'); btn.textContent = '恢复登录中…';
     showError($('sd-error'), '');
@@ -3838,6 +3909,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     toastTimer = setTimeout(() => el.classList.remove('show'), (typeof ms === 'number' && ms > 0) ? ms : 1800);
   }
   const CHANGELOG = [
+    { v:'0.21.12', d:'2026-12-30', items:['水电/一网通办首次登录前弹明文传输风险确认，可直接关掉该数据源（设置→同步与缓存可开关）','桌面小组件跟随深色模式','退出教务删除该账号课程备忘','安全收窄：教务页面只许本域、渲染取数精确白名单、本地写入加长度上限'] },
     { v:'0.21.11', d:'2026-12-30', items:['检查更新同时比对三个源，取最新版，镜像缓存旧版不再漏报新版','课程备忘按教务账号隔离，换号不串备忘；备忘在课程卡多行完整显示','后台同步后刷新桌面小组件，小组件显示更新时间','冷启动先显示已登录账号的缓存课表，开屏等待缩短','关于页写明无广告、无统计 SDK、安装包约 0.2 MB','仓库加 CI：每次推送自动跑测试与编译检查'] },
     { v:'0.21.10', d:'2026-12-30', items:['修复公告抽屉打开时下滑误触发下拉刷新：弹窗内手势只归弹窗','网络响应加大小上限，异常大响应不再占满内存','原生调用加超时兜底，界面不再无限转圈','诊断记录生产环境降频，减少写盘与耗电'] },
     { v:'0.21.9', d:'2026-12-30', items:['修复水电会话并发访问可能闪退：原系统跳转与后台刷新不再打架','提醒排程只写一次清单，重启恢复更完整、更省电','教务渲染取数加超时兜底与路径校验，不再卡住无响应'] },
@@ -3895,6 +3967,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('set-notify-exam').checked = settings.notifyExam;
     $('set-notify-kb').checked = settings.notifyKb !== false;
     $('set-bg-sync').checked = settings.bgSync !== false;
+    $('set-src-sd-toggle').checked = !settings.srcSdOff;
+    $('set-src-ywtb-toggle').checked = !settings.srcYwtbOff;
     $('set-section-times').value = settings.sectionTimes || '';
     $('set-dnd').checked = settings.dnd;
     $('set-class-dnd').checked = !!settings.classDnd;
@@ -3985,6 +4059,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     on('set-notify-grade', 'notifyGrade');
     on('set-notify-exam', 'notifyExam');
     on('set-notify-kb', 'notifyKb');
+    $('set-src-sd-toggle').addEventListener('change', e => { settings.srcSdOff = !e.target.checked; saveSettings(); showToast(e.target.checked ? '✓ 水电数据源已打开' : '水电数据源已关闭，不再登录/刷新'); });
+    $('set-src-ywtb-toggle').addEventListener('change', e => { settings.srcYwtbOff = !e.target.checked; saveSettings(); showToast(e.target.checked ? '✓ 操行分数据源已打开' : '操行分数据源已关闭，不再查询'); });
     $('set-bg-sync').addEventListener('change', e => { settings.bgSync = e.target.checked; saveSettings(); pushBgSync(); if (settings.bgSync) ensureNotifyPermission(); showToast('✓ 后台同步课表' + (settings.bgSync ? '已开启' : '已关闭')); });
     $('set-section-times').addEventListener('change', e => {
       settings.sectionTimes = e.target.value.trim();
@@ -5306,8 +5382,8 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     const passEl = $('ywtb-pass');
     const plan = refreshAllPlan({
       jw: !!(jwCache('kb') || jwOwner),
-      water: !!sdSess.owner,
-      conduct: !!(passEl && passEl.value),
+      water: !!sdSess.owner && !settings.srcSdOff,
+      conduct: !!(passEl && passEl.value) && !settings.srcYwtbOff,
       lxt: !!lxtLoggedInKnown });
     if (!plan.length) { showToast('还没有已登录的数据源，先去查询页登录'); return; }
     refreshAllBusy = true;
@@ -5463,6 +5539,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       ['kb','exam','grades'].forEach(k => store.del('cache_jw_' + k));
       store.del('cache_academic'); store.del('cache_calendar');  // N1 校历无 owner 随教务会话清理
       store.del('status_jw'); store.del('jw_status');
+      store.set('course_memos', purgeMemosFor(store.get('course_memos', {}), jwOwner)); // 退出删该账号备忘
       jwOwner = ''; store.del('jw_owner');  // 清归属，残留带 owner 缓存按严格门控隐藏
       if (typeof clearJwReminders === 'function') clearJwReminders();
       clearWidgetData();
@@ -5971,6 +6048,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   async function refreshConduct() {
     if (ywtbLogoutState.pending) { showError($('conduct-error'), '正在退出，请稍后再查询'); return; }
+    const gateYw = ensurePlainConsent('ywtb'); if (gateYw !== true && !(await gateYw)) return;
     const user = $('ywtb-user').value.trim();
     const pass = $('ywtb-pass').value;
     showError($('conduct-error'), '');
@@ -6042,6 +6120,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   window.renderHygieneCache = renderHygieneCache;
   $('btn-hygiene').addEventListener('click', async () => {
     if (ywtbLogoutState.pending) { showError($('hygiene-error'), '正在退出，请稍后再查询'); return; }
+    const gateYw = ensurePlainConsent('ywtb'); if (gateYw !== true && !(await gateYw)) return;
     const user = $('ywtb-user').value.trim() || ywtbSess.owner;
     const pass = $('ywtb-pass').value;
     showError($('hygiene-error'), '');
