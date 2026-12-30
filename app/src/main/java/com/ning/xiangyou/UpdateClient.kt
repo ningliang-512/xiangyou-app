@@ -77,11 +77,15 @@ object UpdateClient {
         return info
     }
 
+    /** 开发者模式更新源：0=三源比版本（默认），1/2/3=只用 SOURCES 对应单源。 */
+    @Volatile var sourceMode: Int = 0
+
     /** 三源并行拉取取 versionCode 最大者：CDN 缓存旧版不再遮住主源新版；全失败才抛错。 */
     fun fetchInfo(): Info {
+        val sources = if (sourceMode in 1..SOURCES.size) listOf(SOURCES[sourceMode - 1]) else SOURCES
         val results = java.util.Collections.synchronizedList(mutableListOf<Info>())
         val errors = java.util.Collections.synchronizedList(mutableListOf<Exception>())
-        val threads = SOURCES.map { src ->
+        val threads = sources.map { src ->
             Thread {
                 try { results.add(parse(fetchText(src))) }
                 catch (e: Exception) { errors.add(e) }

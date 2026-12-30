@@ -167,6 +167,7 @@ class Bridge(
     @JavascriptInterface
     fun checkUpdate(cbId: String) {
         runAsync(cbId) {
+            UpdateClient.sourceMode = store.get("dev_update_source")?.toIntOrNull() ?: 0
             val info = UpdateClient.fetchInfo()
             JSONObject().put("ok", true)
                 .put("hasUpdate", info.versionCode > currentVersionCode())
@@ -180,6 +181,7 @@ class Bridge(
     @JavascriptInterface
     fun downloadUpdate(cbId: String) {
         runAsync(cbId) {
+            UpdateClient.sourceMode = store.get("dev_update_source")?.toIntOrNull() ?: 0
             val info = UpdateClient.fetchInfo()
             if (info.versionCode <= currentVersionCode())
                 return@runAsync JSONObject().put("ok", true).put("hasUpdate", false)
@@ -938,5 +940,89 @@ class Bridge(
 
     private companion object {
         const val KEY_NOTIFY_ASKED = "perm_notify_asked"
+        /** 脱敏：6 位以上连续数字（学号/手机号/QQ）与 token/password/cookie 样式值打码。 */
+        fun maskDevText(t: String): String = t
+            .replace(Regex("(?i)(token|password|passwd|cookie|openid|secret)(\\s*[:=]\\s*)\\S+"), "\$1\$2***")
+            .replace(Regex("\\d{6,}"), "***")
+    }
+
+    /** 桥接查解锁：settings.devMode 为真才放行开发者接口（JS 门控之外的第二道）。 */
+    private fun devUnlocked(): Boolean = try {
+        JSONObject(store.get("biz_settings") ?: "{}").optBoolean("devMode", false)
+    } catch (_: Exception) { false }
+
+    private fun devGate(cbId: String): Boolean {
+        if (devUnlocked()) return true
+        reply(cbId, JSONObject().put("ok", false).put("error", "开发者模式未解锁"))
+        return false
+    }
+
+    // ---------- 开发者模式（0.21.13）：版本号连点解锁+PIN 后才进，JS 侧门控 ----------
+    /** 诊断日志尾部（脱敏）：只读 s2_diag 当前文件尾 48KB，长数字串/令牌样式打码。 */
+    @JavascriptInterface
+    fun devLogTail(cbId: String) {
+        if (!devGate(cbId)) return
+        runAsync(cbId) {
+            val f = java.io.File(activity.filesDir, S2Diag.CURRENT_NAME)
+            val raw = if (f.isFile) {
+                val len = f.length(); val take = minOf(len, 48L * 1024)
+                java.io.RandomAccessFile(f, "r").use { raf ->
+                    raf.seek(len - take); val buf = ByteArray(take.toInt()); raf.readFully(buf)
+                    String(buf, Charsets.UTF_8)
+                }
+            } else "（无日志文件）"
+            JSONObject().put("ok", true).put("text", maskDevText(raw))
+                .put("updateSource", store.get("dev_update_source")?.toIntOrNull() ?: 0)
+        }
+    }
+
+    /** 切更新源：0=三源比版本，1=GitHub 主源，2=jsDelivr，3=Statically。持久化。 */
+    @JavascriptInterface
+    fun devSetUpdateSource(cbId: String, mode: Int) {
+        if (!devGate(cbId)) return
+        val m = if (mode in 0..3) mode else 0
+        store.put("dev_update_source", m.toString())
+        UpdateClient.sourceMode = m
+        reply(cbId, JSONObject().put("ok", true).put("updateSource", m))
+    }
+
+    /** 复制脱敏诊断文本到剪贴板（导出用，JS 组装、原生再打码一遍）。 */
+    @JavascriptInterface
+    fun devCopyText(cbId: String, text: String) {
+        if (!devGate(cbId)) return
+        try {
+            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("湘邮助手诊断", maskDevText(text.take(200_000))))
+            reply(cbId, JSONObject().put("ok", true))
+        } catch (e: Exception) {
+            reply(cbId, JSONObject().put("ok", false).put("error", e.message ?: "复制失败"))
+        }
+    }
+
+    /** 环境/后台/小组件状态（只读元数据，无凭证值）。 */
+    @JavascriptInterface
+    fun devEnv(cbId: String) {
+        if (!devGate(cbId)) return
+        val pi = try { activity.packageManager.getPackageInfo(activity.packageName, 0) } catch (_: Exception) { null }
+        @Suppress("DEPRECATION") val vc = pi?.versionCode ?: -1
+        val widgetUpdatedAt = try {
+            JSONObject(store.get(TodayWidget.KEY_DATA) ?: "{}").optLong("updatedAt", 0L)
+        } catch (_: Exception) { 0L }
+        val pm = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        reply(cbId, JSONObject().put("ok", true)
+            .put("versionName", pi?.versionName ?: "?").put("versionCode", vc)
+            .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MODEL ?: "?")
+            .put("manufacturer", Build.MANUFACTURER ?: "?")
+            .put("dark", (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+            .put("notifyGranted", Build.VERSION.SDK_INT < 33 ||
+                activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+            .put("canInstall", activity.packageManager.canRequestPackageInstalls())
+            .put("batteryOptimized", pm?.isIgnoringBatteryOptimizations(activity.packageName) == false)
+            .put("updateSource", store.get("dev_update_source")?.toIntOrNull() ?: 0)
+            .put("bgSyncEnabled", store.get(KbSync.KEY_ENABLED) != "0")
+            .put("bgSyncSemester", store.get(KbSync.KEY_SEMESTER) ?: "")
+            .put("widgetUpdatedAt", widgetUpdatedAt)
+            .put("lastSaveFailure", CryptoStore.lastSaveFailure ?: "")
+            .put("reminderStatus", ReminderScheduler.lastStatus ?: ""))
     }
 }

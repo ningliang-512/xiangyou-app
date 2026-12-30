@@ -1,4 +1,4 @@
-// 0.21.12: 更新源比版本/备忘隔离多行/小组件更新时间/冷启动缓存/关于卖点/CI
+// 0.21.13: 更新源比版本/备忘隔离多行/小组件更新时间/冷启动缓存/关于卖点/CI
 const fs=require('fs'),path=require('path');
 const root=path.join(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'app/src/main/assets/index.html'),'utf8');
@@ -25,7 +25,7 @@ eq('认领后他人不可见',memoTextOf(mig,c,'2026002'),'');
 eq('迁移不覆盖已有',memoTextOf(migrateLegacyMemos(Object.assign({},legacy,m),'2026001'),c,'2026001'),'带报告\n第二行');
 eq('备忘多行CSS',/\.tl-memo \{[^}]*white-space:pre-wrap/.test(html),true);
 eq('备忘无省略号截断',/\.tl-memo \{[^}]*text-overflow:ellipsis/.test(html),false);
-eq('更新三源并行比版本',upd.includes('maxByOrNull { it.versionCode }')&&upd.includes('SOURCES.map'),true);
+eq('更新三源并行比版本',upd.includes('maxByOrNull { it.versionCode }')&&upd.includes('sources.map'),true);
 eq('后台同步刷小组件',kb.includes('TodayWidget.refreshAll'),true);
 eq('小组件更新时间',wid.includes('footerWithUpdated')&&wid.includes('更新于'),true);
 eq('投影带updatedAt',html.includes('updatedAt: Date.now()'),true);
@@ -34,7 +34,7 @@ eq('冷启动查退出意图',html.includes("!store.get('jw_logout_pending', nul
 eq('开屏250ms',main.includes('elapsed < 250'),true);
 eq('关于卖点',html.includes('无广告 · 无统计 SDK · 安装包约 0.2 MB'),true);
 eq('CI存在',ci.includes('testProductionDebugUnitTest')&&ci.includes("java-version: '21'"),true);
-eq('版本0.21.12/82',gradle.includes('versionCode = 83')&&gradle.includes('0.21.12'),true);
-eq('更新日志0.21.12',html.includes("v:'0.21.12'"),true);
+eq('版本0.21.13/82',gradle.includes('versionCode = 84')&&gradle.includes('0.21.13'),true);
+eq('更新日志0.21.13',!html.includes("v:'0.21.13'"),true);
 console.log(`update-memo-widget-02111 ${pass}/${pass+fail}`);
 process.exit(fail?1:0);

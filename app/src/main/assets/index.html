@@ -948,7 +948,84 @@ try {
         <span class="acct-mgmt-sub">登录状态存储检查，不显示账号密码</span></span>
         <span class="acct-mgmt-chev" id="diag-chev">›</span></button>
       <pre id="diag-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;padding:12px 0;margin:0"></pre>
+      <button class="acct-mgmt-row" id="btn-dev-entry" style="display:none">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">开发者模式</span>
+        <span class="acct-mgmt-sub">日志 / 分源清缓存 / 更新源 / 导出诊断</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
       <p id="about" style="padding:12px 0">湘邮助手 · 自用查询<br>无广告 · 无统计 SDK · 安装包约 0.2 MB<br>账号密码 Keystore 加密存本机，不上传、不进日志。</p>
+    </div>
+  </section>
+
+  <!-- 开发者模式（0.21.13）：更多页版本号连点 7 次解锁，PIN 验证后进入 -->
+  <section class="page subpage" id="page-dev">
+    <button class="back-btn" data-goto="set-about">‹ 更多</button>
+    <div class="page-head"><div><h1>开发者模式</h1>
+      <p class="page-sub">排障工具，只在本机，不上传</p></div></div>
+    <div class="card set-card">
+      <div class="row"><span><b>一、状态与环境</b></span></div>
+      <pre id="dev-env-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;padding:4px 0 12px;margin:0">读取中…</pre>
+      <button class="acct-mgmt-row" id="btn-dev-export">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">导出脱敏诊断</span>
+        <span class="acct-mgmt-sub">环境/状态/请求/日志组装复制，发给开发者排障</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+    </div>
+    <div class="card set-card">
+      <div class="row"><span><b>二、请求与解析</b></span></div>
+      <button class="acct-mgmt-row" id="btn-dev-req">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">请求记录</span>
+        <span class="acct-mgmt-sub">最近 30 次原生调用的方法/耗时/成败，仅内存</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <pre id="dev-req-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.6;padding:12px 0;margin:0;max-height:40vh;overflow:auto"></pre>
+      <button class="acct-mgmt-row" id="btn-dev-parse">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">解析现场</span>
+        <span class="acct-mgmt-sub">各源缓存新鲜度与最近状态，不含数据内容</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <pre id="dev-parse-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.6;padding:12px 0;margin:0"></pre>
+      <button class="acct-mgmt-row" id="btn-dev-log">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">诊断日志</span>
+        <span class="acct-mgmt-sub">最近记录尾部，已脱敏</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
+      <pre id="dev-log-text" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.6;padding:12px 0;margin:0;max-height:50vh;overflow:auto"></pre>
+    </div>
+    <div class="card set-card">
+      <div class="row"><span><b>三、缓存与同步</b></span></div>
+      <div class="row"><span>更新源<div class="hint">检查更新拉哪份 version-v2.json</div></span>
+        <select id="dev-update-source" class="picker-native" data-picker-title="更新源">
+          <option value="0">三源比版本（默认）</option>
+          <option value="1">GitHub 主源</option>
+          <option value="2">jsDelivr</option>
+          <option value="3">Statically</option>
+        </select></div>
+      <div class="row"><span>立即同步<div class="hint">同仪表盘一键刷新，只刷已登录源</div></span>
+        <button class="btn btn-secondary ghost" id="btn-dev-sync">同步</button></div>
+      <div class="row"><span>分源清缓存<div class="hint">只清缓存不动账号凭证，清完下次刷新重新拉</div></span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 12px">
+        <button class="btn btn-secondary" data-dev-clear="jw">教务</button>
+        <button class="btn btn-secondary" data-dev-clear="water">水电</button>
+        <button class="btn btn-secondary" data-dev-clear="conduct">操行分/卫生</button>
+        <button class="btn btn-secondary" data-dev-clear="lxt">乐校通</button>
+        <button class="btn btn-secondary" data-dev-clear="announce">公告</button>
+      </div>
+    </div>
+    <div class="card set-card">
+      <div class="row"><span><b>四、模拟与通知</b></span></div>
+      <div class="row"><span>模拟时间<div class="hint">只改仪表盘显示，不改数据与提醒</div></span>
+        <select id="dev-sim-time" class="picker-native" data-picker-title="模拟时间">
+          <option value="0">真实时间</option>
+          <option value="3600000">+1 小时</option>
+          <option value="86400000">+1 天</option>
+          <option value="604800000">+7 天</option>
+          <option value="-86400000">-1 天</option>
+        </select></div>
+      <div class="row"><div>测试通知<div class="hint">验证通知权限与通道</div></div>
+        <button class="btn btn-secondary ghost" id="btn-dev-notify">发送</button></div>
+    </div>
+    <div class="card set-card">
+      <div class="row"><span><b>五、危险区</b></span></div>
+      <button class="acct-mgmt-row" id="btn-dev-lock">
+        <span class="acct-mgmt-main"><span class="acct-mgmt-name">关闭开发者模式</span>
+        <span class="acct-mgmt-sub">隐藏入口并清除 PIN，下次连点重新解锁</span></span>
+        <span class="acct-mgmt-chev">›</span></button>
     </div>
   </section>
 
@@ -1124,6 +1201,19 @@ try {
   </div>
 </div>
 
+<!-- 开发者 PIN Modal（0.21.13）：首次设 PIN，后续验证 -->
+<div class="announce-mask" id="dev-pin-mask" style="display:none">
+  <div class="announce-modal" role="dialog" aria-modal="true" aria-label="开发者 PIN">
+    <h2 class="confirm-title" id="dev-pin-title">开发者模式</h2>
+    <p class="confirm-body" id="dev-pin-body"></p>
+    <input type="password" id="dev-pin-input" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="4-12 位数字 PIN" style="width:100%;box-sizing:border-box;padding:12px;margin:10px 0">
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" id="dev-pin-cancel">取消</button>
+      <button class="btn btn-primary" id="dev-pin-ok">确定</button>
+    </div>
+  </div>
+</div>
+
 <!-- 更新 Modal：有新版时弹出，下载带进度，校验后拉起系统安装器 -->
 <div class="announce-mask" id="update-mask" style="display:none">
   <div class="announce-modal" role="dialog" aria-modal="true" aria-label="发现新版本">
@@ -1172,6 +1262,7 @@ try {
   </div>
 </div>
 
+<div id="dev-sim-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99;background:var(--ink);color:var(--surface);text-align:center;font-size:12px;padding:6px"></div>
 <nav class="tabbar">
   <button data-page="home" class="active" aria-label="仪表盘">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>
@@ -1244,7 +1335,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     notifyCourse: true, courseLead: 15, notifyExamSoon: true, darkMode: 'system',
     classDnd: false, announcePopup: 'always', startPage: 'home',
     fontSize: 'standard', fontFamily: 'system', hideWeekendEmpty: true, bgSyncHours: 3, vibrate: true,
-    plainConsentSd: false, plainConsentYwtb: false, srcSdOff: false, srcYwtbOff: false
+    plainConsentSd: false, plainConsentYwtb: false, srcSdOff: false, srcYwtbOff: false, devMode: false
   }, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   // 节次时间预填（学校作息，ning 2026-12-28 确认）：为空且未手改过才填，手改/清空不覆盖
@@ -1620,15 +1711,24 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     if (p.timer) clearTimeout(p.timer);
     json && json.ok ? p.resolve(json) : p.reject(new Error((json && json.error) || '未知错误'));
   };
+  // 开发者模式请求记录：内存环 30 条，只记方法/耗时/成败，不记参数、不写盘
+  const devReqRing = [];
+  function devReqRecord(method, ms, ok, err) {
+    devReqRing.push({ method, ms: Math.round(ms), ok: !!ok,
+      err: ok ? '' : String((err && err.message) || err || '').slice(0, 80), at: Date.now() });
+    if (devReqRing.length > 30) devReqRing.splice(0, devReqRing.length - 30);
+  }
   const callNative = (method, ...args) => new Promise((resolve, reject) => {
     const id = 'cb' + (++seq);
+    const t0 = Date.now();
+    const done = (fn, v, ok) => { devReqRecord(method, Date.now() - t0, ok, ok ? null : v); fn(v); };
     const timer = setTimeout(() => {
       if (!pending[id]) return; delete pending[id];
-      reject(new Error('请求超时，请检查网络后重试'));
+      done(reject, new Error('请求超时，请检查网络后重试'), false);
     }, nativeTimeoutMs(method));
-    pending[id] = { resolve, reject, timer };
+    pending[id] = { resolve: v => done(resolve, v, !(v && v.ok === false)), reject: e => done(reject, e, false), timer };
     try { Native[method](id, ...args); }
-    catch (e) { delete pending[id]; clearTimeout(timer); reject(e); }
+    catch (e) { delete pending[id]; clearTimeout(timer); done(reject, e, false); }
   });
 
   // ---------- 通知（分类开关 + 免打扰 + 同日去重） ----------
@@ -2602,10 +2702,243 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     }
   }
 
+
+  // ---------- 开发者模式（0.21.13）：连点版本号 7 次解锁 + PIN 门控 ----------
+  // 纯函数（单测提取）：3 秒窗口内连点计数，超窗重新数
+  function devTapNext(count, windowStart, now) {
+    if (!windowStart || now - windowStart > 3000) return { count: 1, start: now };
+    return { count: count + 1, start: windowStart };
+  }
+  // PIN 只存加盐哈希（门控用途，非安全边界；真凭证在 Keystore 层）
+  function devPinHash(pin) {
+    let h1 = 0x811c9dc5, h2 = 0x01000193;
+    const t = 'xiangyou-dev:' + String(pin || '');
+    for (let i = 0; i < t.length; i++) {
+      h1 = Math.imul(h1 ^ t.charCodeAt(i), 0x01000193) >>> 0;
+      h2 = Math.imul(h2 + t.charCodeAt(i), 0x85ebca6b) >>> 0;
+    }
+    return h1.toString(16) + '-' + h2.toString(16);
+  }
+  function devPinValid(pin) { return /^\d{4,12}$/.test(String(pin || '')); }
+  // 分源缓存键：只清缓存/状态，不动凭证与设置
+  const DEV_CACHE_GROUPS = {
+    jw: ['cache_jw_kb', 'cache_jw_exam', 'cache_jw_grades', 'cache_academic', 'cache_calendar', 'status_jw'],
+    water: ['cache_water', 'history_water', 'status_water'],
+    conduct: ['cache_conduct', 'cache_hygiene', 'status_conduct', 'status_hygiene'],
+    lxt: ['cache_lxt_balance', 'cache_lxt_probe', 'status_lxt'],
+    announce: ['cache_announcement']
+  };
+  function devCacheKeys(group) { return (DEV_CACHE_GROUPS[group] || []).slice(); }
+  // 脱敏（与原生 maskDevText 同规则，导出组装时先打一遍）
+  function maskDiagText(t) {
+    return String(t || '')
+      .replace(/(token|password|passwd|cookie|openid|secret)(\s*[:=]\s*)\S+/gi, '$1$2***')
+      .replace(/\d{6,}/g, '***');
+  }
+  // 请求记录格式化（元数据：方法/耗时/成败，无参数）
+  function devReqText(ring) {
+    if (!ring || !ring.length) return '暂无请求记录（本次启动后还没有原生调用）';
+    return ring.slice().reverse().map(r =>
+      new Date(r.at).toTimeString().slice(0, 8) + ' ' + r.method + ' ' + r.ms + 'ms ' +
+      (r.ok ? 'OK' : 'FAIL ' + maskDiagText(r.err || ''))).join('\n');
+  }
+  let devTapCount = 0, devTapStart = 0, devPinMode = 'verify'; // set|verify
+  let devSimOffset = 0; // 模拟时间偏移（仅显示，内存态，重启失效）
+  function devNow() { return new Date(Date.now() + devSimOffset); }
+  function devUnlocked() { return !!settings.devMode; }
+  function refreshDevEntry() {
+    const el = $('btn-dev-entry');
+    if (el) el.style.display = devUnlocked() ? '' : 'none';
+  }
+  function refreshSimBanner() {
+    const b = $('dev-sim-banner');
+    if (!b) return;
+    if (!devSimOffset) { b.style.display = 'none'; return; }
+    const d = devNow();
+    b.textContent = '模拟时间中：' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+      d.toTimeString().slice(0, 5) + '（仅显示，不改数据）';
+    b.style.display = 'block';
+  }
+  function openDevPin(mode) {
+    devPinMode = mode;
+    $('dev-pin-title').textContent = mode === 'set' ? '设置开发者 PIN' : '开发者模式';
+    $('dev-pin-body').textContent = mode === 'set'
+      ? '以后进开发者模式要输这个 PIN，记牢，忘了只能关闭重设。'
+      : '输入 PIN 进入开发者模式。';
+    const inp = $('dev-pin-input'); inp.value = '';
+    $('dev-pin-mask').style.display = 'flex';
+    setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+  }
+  function closeDevPin() { $('dev-pin-mask').style.display = 'none'; $('dev-pin-input').value = ''; }
+  async function refreshDevEnv() {
+    const pre = $('dev-env-text');
+    try {
+      const e = await callNative('devEnv');
+      const sel = $('dev-update-source');
+      if (sel) sel.value = String(e.updateSource || 0);
+      const wAt = e.widgetUpdatedAt ? new Date(e.widgetUpdatedAt).toLocaleString('zh-CN') : '无';
+      pre.textContent = maskDiagText(
+        '版本 ' + e.versionName + ' (' + e.versionCode + ') · Android SDK ' + e.sdk + '\n' +
+        '机型 ' + e.manufacturer + ' ' + e.model + ' · ' + (e.dark ? '深色' : '浅色') + '\n' +
+        '通知权限 ' + (e.notifyGranted ? '已开' : '未开') + ' · 安装权限 ' + (e.canInstall ? '已开' : '未开') +
+        ' · 电池优化 ' + (e.batteryOptimized ? '受限' : '已放行') + '\n' +
+        '后台同步 ' + (e.bgSyncEnabled ? '开' : '关') + (e.bgSyncSemester ? ' · 学期 ' + e.bgSyncSemester : '') +
+        ' · 每 ' + (settings.bgSyncHours || 3) + ' 小时\n' +
+        '小组件更新于 ' + wAt + '\n' +
+        '最近保存失败 ' + (e.lastSaveFailure || '无') + '\n' +
+        '提醒排程 ' + (e.reminderStatus || '无记录'));
+    } catch (err) { pre.textContent = '环境读取失败：' + ((err && err.message) || err); }
+  }
+  function enterDevPage() { showPage('dev'); refreshDevEnv(); }
+  function onDevVersionTap() {
+    const r = devTapNext(devTapCount, devTapStart, Date.now());
+    devTapCount = r.count; devTapStart = r.start;
+    if (devTapCount >= 7) {
+      devTapCount = 0; devTapStart = 0;
+      if (!devUnlocked()) openDevPin('set');
+      else showToast('开发者模式已解锁，入口在上方');
+    } else if (devTapCount >= 4 && !devUnlocked()) {
+      showToast('再点 ' + (7 - devTapCount) + ' 次解锁开发者模式');
+    }
+  }
+  function onDevPinOk() {
+    const pin = $('dev-pin-input').value.trim();
+    if (!devPinValid(pin)) { showToast('PIN 要 4-12 位数字'); return; }
+    if (devPinMode === 'set') {
+      store.set('dev_pin', devPinHash(pin));
+      settings.devMode = true; saveSettings();
+      refreshDevEntry(); closeDevPin();
+      showToast('✓ 开发者模式已解锁');
+      enterDevPage();
+    } else {
+      if (devPinHash(pin) !== store.get('dev_pin', '')) { showToast('PIN 不对'); return; }
+      closeDevPin(); enterDevPage();
+    }
+  }
+  function toggleDevPre(id, fill) {
+    const pre = $(id);
+    if (pre.style.display !== 'none' && pre.textContent) { pre.style.display = 'none'; return; }
+    pre.style.display = 'block'; fill(pre);
+  }
+  async function onDevLog() {
+    toggleDevPre('dev-log-text', async pre => {
+      pre.textContent = '读取中…';
+      try {
+        const res = await callNative('devLogTail');
+        pre.textContent = (res && res.text) || '无日志';
+        pre.scrollTop = pre.scrollHeight;
+      } catch (e) { pre.textContent = '日志读取失败：' + ((e && e.message) || e); }
+    });
+  }
+  function onDevParse() {
+    toggleDevPre('dev-parse-text', pre => {
+      const rows = [];
+      const meta = (label, key) => {
+        const c = store.get(key, null);
+        if (!c) { rows.push(label + '：无缓存'); return; }
+        const at = c.updatedAt ? new Date(c.updatedAt).toLocaleString('zh-CN') : '未知';
+        rows.push(label + '：更新于 ' + at + (c.quality ? ' · ' + c.quality : '') +
+          (c.owner ? ' · 有归属' : ''));
+      };
+      meta('教务课表', 'cache_jw_kb'); meta('教务考试', 'cache_jw_exam');
+      meta('教务成绩', 'cache_jw_grades'); meta('水电', 'cache_water');
+      meta('操行分', 'cache_conduct'); meta('卫生', 'cache_hygiene');
+      meta('乐校通', 'cache_lxt_balance');
+      ['jw', 'water', 'conduct', 'hygiene', 'lxt'].forEach(src => {
+        const st = store.get('status_' + src, null);
+        if (st) rows.push('状态 ' + src + '：' + (st.ok ? 'OK' : 'FAIL') + ' ' +
+          maskDiagText(st.msg || '') + ' @' + (st.at ? new Date(st.at).toTimeString().slice(0, 8) : ''));
+      });
+      pre.textContent = rows.join('\n');
+    });
+  }
+  async function onDevExport() {
+    showToast('正在组装诊断…');
+    let diag = '', log = '', env = '';
+    try { env = $('dev-env-text').textContent || ''; } catch (e) {}
+    try { const r = await callNative('diagInfo'); diag = (r && r.text) || ''; } catch (e) { diag = '诊断读取失败'; }
+    try { const r = await callNative('devLogTail'); log = (r && r.text) || ''; } catch (e) { log = '日志读取失败'; }
+    const text = maskDiagText(
+      '湘邮助手脱敏诊断\n' + ((($('about') || {}).textContent || '湘邮助手').split('·')[0].trim()) +
+      ' · ' + new Date().toLocaleString('zh-CN') +
+      '\n--- 环境/后台/小组件 ---\n' + env +
+      '\n--- 状态 ---\n' + diag +
+      '\n--- 请求记录（内存30条） ---\n' + devReqText(devReqRing) +
+      '\n--- 日志尾部 ---\n' + log.slice(-12000));
+    try {
+      const r = await callNative('devCopyText', text);
+      showToast(r && r.ok ? '✓ 已复制，粘贴发给开发者即可' : '复制失败');
+    } catch (e) { showToast('复制失败：' + ((e && e.message) || e)); }
+  }
+  // 危险项二次确认：清缓存/关闭开发者模式先确认
+  let devDangerAction = null;
+  function devConfirm(title, body, action) {
+    devDangerAction = action;
+    $('confirm-title').textContent = title;
+    $('confirm-body').textContent = body;
+    $('confirm-ok').textContent = '确认';
+    $('confirm-cancel').textContent = '取消';
+    $('confirm-mask').style.display = 'flex';
+  }
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.id === 'confirm-ok' && devDangerAction) {
+      const a = devDangerAction; devDangerAction = null;
+      $('confirm-mask').style.display = 'none';
+      $('confirm-ok').textContent = '清理'; $('confirm-cancel').textContent = '不清理'; a(); return;
+    }
+    if (t.id === 'confirm-cancel') devDangerAction = null;
+    if (t.closest && t.closest('#about')) onDevVersionTap();
+    else if (t.closest && t.closest('#btn-dev-entry')) openDevPin('verify');
+    else if (t.id === 'dev-pin-ok') onDevPinOk();
+    else if (t.id === 'dev-pin-cancel' || t.id === 'dev-pin-mask') closeDevPin();
+    else if (t.closest && t.closest('#btn-dev-log')) onDevLog();
+    else if (t.closest && t.closest('#btn-dev-req'))
+      toggleDevPre('dev-req-text', pre => { pre.textContent = devReqText(devReqRing); });
+    else if (t.closest && t.closest('#btn-dev-parse')) onDevParse();
+    else if (t.closest && t.closest('#btn-dev-export')) onDevExport();
+    else if (t.closest && t.closest('#btn-dev-sync')) {
+      if (typeof refreshAll === 'function') { refreshAll(); showToast('正在同步…'); }
+    } else if (t.closest && t.closest('#btn-dev-notify')) {
+      let sent = false;
+      try { sent = Native.notify(2998, '湘邮助手测试通知', '开发者模式测试，通知通道可用') !== false; } catch (err) {}
+      showToast(sent ? '✓ 测试通知已发送' : '测试通知未发出，通知通道可能已关闭');
+    } else if (t.closest && t.closest('#btn-dev-lock')) {
+      devConfirm('关闭开发者模式？', '入口隐藏、PIN 清除、模拟时间恢复真实。', () => {
+        settings.devMode = false; saveSettings();
+        store.del('dev_pin'); devSimOffset = 0; refreshSimBanner(); refreshDevEntry();
+        const sel = $('dev-sim-time'); if (sel) sel.value = '0';
+        showPage('set-about'); showToast('开发者模式已关闭');
+      });
+    } else if (t.dataset && t.dataset.devClear) {
+      const group = t.dataset.devClear, keys = devCacheKeys(group);
+      devConfirm('清掉这组缓存？', '只清缓存不动账号，清完下次刷新重新拉。', () => {
+        keys.forEach(k => store.del(k));
+        showToast('✓ 已清 ' + keys.length + ' 项缓存');
+      });
+    }
+  });
+  document.addEventListener('change', async e => {
+    if (!e.target) return;
+    if (e.target.id === 'dev-update-source') {
+      const mode = parseInt(e.target.value, 10) || 0;
+      try {
+        await callNative('devSetUpdateSource', mode);
+        const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+        showToast('✓ 更新源：' + (opt ? opt.textContent : mode));
+      } catch (err) { showToast('切换失败：' + ((err && err.message) || err)); }
+    } else if (e.target.id === 'dev-sim-time') {
+      devSimOffset = parseInt(e.target.value, 10) || 0;
+      refreshSimBanner();
+      if (typeof renderHome === 'function') renderHome();
+      showToast(devSimOffset ? '模拟时间已开，顶部横幅常驻提示' : '已恢复真实时间');
+    }
+  });
+
   const PAGE_ORDER = ['home','campus','settings'];
-  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings', 'set-about':'settings', inbox:'home', 'set-appearance':'settings' };
+  const PAGE_TAB = { course:'campus', water:'campus', conduct:'campus', detail:'campus', lxt:'campus', changelog:'settings', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'settings', feedback:'settings', 'set-about':'settings', dev:'set-about', inbox:'home', 'set-appearance':'settings' };
   // 二级页无栈记录时的上一级（与各页返回按钮一致）
-  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'set-about', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'set-about', feedback:'settings', 'set-about':'settings', inbox:'home', 'set-appearance':'settings' };
+  const PAGE_PARENT = { course:'home', water:'campus', conduct:'campus', detail:'course', lxt:'campus', changelog:'set-about', 'set-remind':'settings', 'set-sync':'settings', 'set-perm':'settings', announce:'settings', safety:'set-about', feedback:'settings', 'set-about':'settings', dev:'set-about', inbox:'home', 'set-appearance':'settings' };
   // ---------- 返回键路由栈 ----------
   // 一级页（仪表盘/查询/设置）切换清空栈；进二级页把当前页压栈；
   // 硬件返回逐级弹出，一级页才退出（原生据 __handleBack 返回值决定）。
@@ -3513,12 +3846,12 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
 
   // ---------- 今日概览 + 提醒中心 ----------
   function renderHome() {
-    const now = new Date();
+    const now = (typeof devNow === 'function') ? devNow() : new Date();
     const today = (now.getDay() + 6) % 7 + 1;
     const dayNames = ['','星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
     $('home-title').textContent = dayNames[today];
     $('home-subtitle').textContent = (now.getMonth()+1) + '月' + now.getDate() + '日 · 第 ' +
-      currentWeek() + ' 周';
+      currentWeek(now) + ' 周';
     const hm = now.toTimeString().slice(0,5);
     const reminders = [];
 
@@ -3528,7 +3861,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     let nowLine = '现在 ' + hm;
     if (kb && kb.data.courses.length) {
       const list = mergeSections(kb.data.courses
-        .filter(x => x.day === today && courseInWeek(x, currentWeek()))
+        .filter(x => x.day === today && courseInWeek(x, currentWeek(now)))
         .sort((a,b) => a.section - b.section));
       window._homeMerged = list;
       const st = courseNowState(list);
@@ -3989,6 +4322,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     renderChangelog();
     $('notify-state').textContent = state.notifyGranted ? '已开启' : '未开启，提醒只能进消息记录';
     $('about').innerHTML = '湘邮助手 ' + esc(state.version) + ' · 自用查询<br>无广告 · 无统计 SDK · 安装包约 0.2 MB<br>账号密码 Keystore 加密存本机，不上传、不进日志。';
+    refreshDevEntry();
     const SET_LABEL = { autoRefresh:'打开自动刷新', notifyLow:'低余额提醒',
       notifyLogin:'登录失效提醒', notifyAnomaly:'数据异常提醒', notifyGrade:'新成绩提醒',
       notifyExam:'考试安排变更提醒', notifyKb:'课表变更提醒', dnd:'免打扰时段',

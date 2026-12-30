@@ -35,9 +35,9 @@ eq('默认超时45s', nativeTimeoutMs('getState'), 45000);
 eq('网页登录10min', nativeTimeoutMs('jwWebLogin'), 600000);
 eq('下载更新5min', nativeTimeoutMs('downloadUpdate'), 300000);
 eq('操行分90s', nativeTimeoutMs('conductFetch'), 90000);
-eq('超时删pending', html.includes("delete pending[id];\n      reject(new Error('请求超时"), true);
+eq('超时删pending', html.includes("delete pending[id];\n      done(reject, new Error('请求超时"), true);
 eq('回调清timer', html.includes('if (p.timer) clearTimeout(p.timer)'), true);
-eq('同步抛错清理', html.includes('catch (e) { delete pending[id]; clearTimeout(timer); reject(e); }'), true);
+eq('同步抛错清理', html.includes('catch (e) { delete pending[id]; clearTimeout(timer); done(reject, e, false); }'), true);
 
 const limits = kt('HttpLimits.kt');
 eq('上限工具', limits.includes('readTextCapped') && limits.includes('total > maxBytes'), true);
@@ -57,7 +57,7 @@ eq('失败不降频', diag.includes('(event == "apply_after" && result == "RETUR
 eq('启动去重', diag.includes('startupRecorded.compareAndSet(false, true)'), true);
 eq('暂停确认保留', diag.includes('pauseConfirmation') && diag.includes('appendSynced(text, allowRotation = false)'), true);
 
-eq('版本', gradle.includes('versionName = "0.21.12"') && gradle.includes('versionCode = 83'), true);
+eq('版本', gradle.includes('versionName = "0.21.13"') && gradle.includes('versionCode = 84'), true);
 eq('日志', html.includes("v:'0.21.10'") && html.includes('公告抽屉打开时下滑误触发下拉刷新'), true);
 console.log(`announce-pull-timeout ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
