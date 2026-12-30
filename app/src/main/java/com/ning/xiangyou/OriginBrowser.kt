@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -156,14 +157,17 @@ class OriginBrowser(
         val t = current
         webView?.let { wv ->
             if (t == Target.YWTB) {
-                // 清一网通办 token 残留，不污染操行分隐藏取数的 localStorage
+                // 清一网通办 token 残留（0.21.14：WebStorage 按源同步删，
+                // 异步 evaluateJavascript 在 destroy 前不保证跑完）
                 try {
-                    wv.evaluateJavascript(
-                        "try{localStorage.removeItem('uisAccessToken');" +
-                            "localStorage.removeItem('uisRefreshToken')}catch(e){}", null)
+                    val storage = WebStorage.getInstance()
+                    storage.deleteOrigin("http://ywtb.hnxyjf.com")
+                    storage.deleteOrigin("https://ywtb.hnxyjf.com")
+                    storage.deleteOrigin("https://xg.eduzhyx.cn")
                 } catch (_: Exception) {}
             }
             wv.stopLoading()
+            wv.removeAllViews()
             wv.destroy()
         }
         root?.let { container.removeView(it) }

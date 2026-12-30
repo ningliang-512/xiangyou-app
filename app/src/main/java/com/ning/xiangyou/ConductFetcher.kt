@@ -2,6 +2,7 @@ package com.ning.xiangyou
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -87,11 +88,19 @@ fun fetch(cbId: String, user: String, pass: String, remember: Boolean,
             if (done) return
             done = true
             IN_FLIGHT.set(false)
-            wv.evaluateJavascript(
-                "try{localStorage.removeItem('uisAccessToken');" +
-                    "localStorage.removeItem('uisRefreshToken')}catch(e){}", null
-            )
+            // 本地凭证清理（0.21.14 审查 P2）：evaluateJavascript 异步执行，
+            // 紧接着 destroy 无法保证 removeItem 跑完。改用 WebStorage
+            // 按源同步删除两域全部本地存储（localStorage 里的
+            // uisAccessToken 等），不碰主界面 file 源的存储。
+            try {
+                val storage = WebStorage.getInstance()
+                storage.deleteOrigin("https://xg.eduzhyx.cn")
+                storage.deleteOrigin("http://ywtb.hnxyjf.com")
+                storage.deleteOrigin("https://ywtb.hnxyjf.com")
+            } catch (_: Exception) {}
+            wv.stopLoading()
             (wv.parent as? FrameLayout)?.removeView(wv)
+            wv.removeAllViews()
             wv.destroy()
             reply(cbId, result)
         }

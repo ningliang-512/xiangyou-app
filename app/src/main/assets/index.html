@@ -1714,6 +1714,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 开发者模式请求记录：内存环 30 条，只记方法/耗时/成败，不记参数、不写盘
   const devReqRing = [];
   function devReqRecord(method, ms, ok, err) {
+    if (!settings.devMode) return; // 仅开发者模式开启时记
     devReqRing.push({ method, ms: Math.round(ms), ok: !!ok,
       err: ok ? '' : String((err && err.message) || err || '').slice(0, 80), at: Date.now() });
     if (devReqRing.length > 30) devReqRing.splice(0, devReqRing.length - 30);
@@ -2723,7 +2724,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   // 分源缓存键：只清缓存/状态，不动凭证与设置
   const DEV_CACHE_GROUPS = {
     jw: ['cache_jw_kb', 'cache_jw_exam', 'cache_jw_grades', 'cache_academic', 'cache_calendar', 'status_jw'],
-    water: ['cache_water', 'history_water', 'status_water'],
+    water: ['cache_water', 'status_water'], // 不清 history_water（余额历史不可恢复）
     conduct: ['cache_conduct', 'cache_hygiene', 'status_conduct', 'status_hygiene'],
     lxt: ['cache_lxt_balance', 'cache_lxt_probe', 'status_lxt'],
     announce: ['cache_announcement']
@@ -2878,7 +2879,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
     $('confirm-body').textContent = body;
     $('confirm-ok').textContent = '确认';
     $('confirm-cancel').textContent = '取消';
-    $('confirm-mask').style.display = 'flex';
+    const mask = $('confirm-mask');
+    mask.style.display = 'flex';
+    if (mask.dataset) mask.dataset.openedAt = String(Date.now()); // 防同次点击被当点外面误关
+    if (document.body && document.body.classList) document.body.classList.add('announce-locked');
   }
   document.addEventListener('click', e => {
     const t = e.target;
@@ -2904,7 +2908,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
       try { sent = Native.notify(2998, '湘邮助手测试通知', '开发者模式测试，通知通道可用') !== false; } catch (err) {}
       showToast(sent ? '✓ 测试通知已发送' : '测试通知未发出，通知通道可能已关闭');
     } else if (t.closest && t.closest('#btn-dev-lock')) {
-      devConfirm('关闭开发者模式？', '入口隐藏、PIN 清除、模拟时间恢复真实。', () => {
+      devConfirm('关闭开发者模式？', '入口隐藏、PIN 清除、模拟时间恢复真实、更新源恢复三源比版本。', async () => {
+        try { await callNative('devSetUpdateSource', 0); } catch (e) {}
+        const srcSel = $('dev-update-source'); if (srcSel) srcSel.value = '0';
+        devReqRing.length = 0;
         settings.devMode = false; saveSettings();
         store.del('dev_pin'); devSimOffset = 0; refreshSimBanner(); refreshDevEntry();
         const sel = $('dev-sim-time'); if (sel) sel.value = '0';
@@ -4487,6 +4494,7 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   function openClearConfirm(kind) {
     pendingClearAction = kind;
+    devDangerAction = null;
     const t = clearConfirmText(kind);
     const title = $('confirm-title'), body = $('confirm-body'), mask = $('confirm-mask');
     if (title) title.textContent = t.title;
@@ -4499,6 +4507,10 @@ window.__lastAuthVersion=0;window.__onAuthState=function(gen,owner,version){if(!
   }
   function closeClearConfirm() {
     pendingClearAction = null;
+    devDangerAction = null; // 点外面/返回取消时清掉待执行危险操作，防串到普通清理确认
+    const okBtn = $('confirm-ok'), cancelBtn = $('confirm-cancel');
+    if (okBtn) okBtn.textContent = '清理';
+    if (cancelBtn) cancelBtn.textContent = '不清理';
     const mask = $('confirm-mask');
     if (mask) mask.style.display = 'none';
     const announce = $('announce-mask');

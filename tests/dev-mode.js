@@ -30,6 +30,7 @@ eq('PIN字母不可',devPinValid('12ab'),false);
 const allKeys=['jw','water','conduct','lxt','announce'].flatMap(devCacheKeys);
 eq('教务组含课表缓存',devCacheKeys('jw').includes('cache_jw_kb'),true);
 eq('水电组含余额缓存',devCacheKeys('water').includes('cache_water'),true);
+eq('水电组不清余额历史',devCacheKeys('water').includes('history_water'),false);
 eq('未知组为空',devCacheKeys('nope').length,0);
 eq('不清凭证键',allKeys.some(k=>/pass|user|cookie|token|openid|settings|memo/.test(k)),false);
 // 脱敏
@@ -38,8 +39,8 @@ eq('手机号打码',maskDiagText('13812345678'),'***');
 eq('token打码',maskDiagText('token=abc123xyz'),'token=***');
 eq('短数字保留',maskDiagText('版本 0.21.13 第3节'),'版本 0.21.13 第3节');
 // wiring
-eq('版本',gradle.includes('versionName = "0.21.13"')&&gradle.includes('versionCode = 84'),true);
-eq('更新日志条目',!html.includes("v:'0.21.13'"),true);
+eq('版本',gradle.includes('versionName = "0.21.14"')&&gradle.includes('versionCode = 85'),true);
+eq('更新日志条目',html.includes('const CHANGELOG'),true);
 eq('入口默认隐藏',html.includes('id="btn-dev-entry" style="display:none"'),true);
 eq('版本号连点接线',html.includes("closest('#about')")&&html.includes('onDevVersionTap'),true);
 eq('PIN弹窗',html.includes('id="dev-pin-mask"')&&html.includes('id="dev-pin-input"'),true);
@@ -71,5 +72,9 @@ eq('原生环境状态',bridge.includes('fun devEnv')&&bridge.includes('widgetUp
 eq('原生切源持久化',bridge.includes('fun devSetUpdateSource')&&bridge.includes('dev_update_source'),true);
 eq('检查更新应用源模式',bridge.includes('UpdateClient.sourceMode = store.get("dev_update_source")'),true);
 eq('UpdateClient单源模式',update.includes('var sourceMode')&&update.includes('listOf(SOURCES[sourceMode - 1])'),true);
+eq('devConfirm记openedAt',/function devConfirm[\s\S]{0,400}mask\.dataset\.openedAt/.test(html),true);
+eq('取消清devDangerAction',/function closeClearConfirm\(\) \{[\s\S]{0,200}devDangerAction = null/.test(html),true);
+eq('关开发者恢复三源',html.includes("callNative('devSetUpdateSource', 0)"),true);
+eq('请求仅开时记',html.includes('if (!settings.devMode) return; // 仅开发者模式开启时记'),true);
 console.log(`dev-mode ${pass}/${pass+fail}`);
 process.exit(fail?1:0);

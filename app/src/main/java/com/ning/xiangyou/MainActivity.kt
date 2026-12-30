@@ -112,6 +112,14 @@ class MainActivity : Activity() {
             if (!restoreOk || !stillConfirmed) {
                 CryptoStore.jwRollbackOwner()
                 chaoxing.restore(null, null)
+            } else if (userRead.value == "web-unverified") {
+                // 网页登录记住会话（0.21.14）：恢复 Cookie 会话供刷新，
+                // 但身份未经核验，不设可信 owner——普通写回/自动重登/
+                // KbSync 仍无授权，与登录当次的降级口径一致。
+                CryptoStore.jwRollbackOwner()
+                if (!chaoxing.restore(userRead.value, cookieRead.value)) {
+                    chaoxing.restore(null, null)
+                }
             } else {
                 CryptoStore.jwInitFromDisk(userRead.value)
                 if (!chaoxing.restore(userRead.value, cookieRead.value)) {
@@ -368,12 +376,27 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         networkCallback?.let {
             (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
                 .unregisterNetworkCallback(it)
         }
-        destroyed = true
+        networkCallback = null
         authObserver?.let { CryptoStore.removeObserver(it) }
+        authObserver = null
+        splashView?.animate()?.cancel()
+        splashView = null
+        // WebView 释放（0.21.14 审查 P2）：浮层页先关，主 WebView 停载、
+        // 摘桥、移出父容器后 destroy，防跨生命周期泄漏与销毁后回调。
+        if (::jwWebLogin.isInitialized) jwWebLogin.close()
+        if (::originBrowser.isInitialized) originBrowser.close()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("Native")
+            (webView.parent as? FrameLayout)?.removeView(webView)
+            webView.removeAllViews()
+            webView.destroy()
+        }
         super.onDestroy()
     }
 

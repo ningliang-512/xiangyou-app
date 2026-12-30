@@ -43,6 +43,6 @@ eq('通道importance检测',nh.includes('IMPORTANCE_NONE')&&nh.includes('areNoti
 const br=rd('app/src/main/java/com/ning/xiangyou/Bridge.kt');
 eq('权限状态回传通道',br.includes('notifyChannelEnabled'),true);
 const g=rd('app/build.gradle.kts');
-eq('版本',g.includes('versionName = "0.21.13"')&&g.includes('versionCode = 84'),true);
+eq('版本',g.includes('versionName = "0.21.14"')&&g.includes('versionCode = 85'),true);
 eq('日志',html.includes("v:'0.21.8'"),true);
 console.log(`notify-reliability ${pass}/${pass+fail}`);process.exit(fail?1:0);

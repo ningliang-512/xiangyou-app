@@ -128,13 +128,22 @@ fun open(cbId: String, user: String, pass: String, remember: Boolean) {
                           try {
                             // 先条件落盘、后发布内存会话；被取代/失败不碰共享客户端，
                             // 不靠无条件 restore 补救（A5 阶段3 §三）
-                            when (store.persistJwLogin(tx, "web-unverified", null, null, false)) {
+                            // remember（0.21.14 审查 P1）：勾选记住时持久化 Cookie +
+                            // jw_remember，冷启动可恢复会话；身份仍为 web-unverified
+                            // （网页里实际登录的账号未经核验，不得冒充预填学号设可信
+                            // owner），密码不落盘（网页输入不经原生层）。
+                            // 不记住：只保留内存会话，Cookie/密码/记住标志一律清。
+                            when (store.persistJwLogin(
+                                tx, "web-unverified", null,
+                                if (remember) cookieJson else null, remember
+                            )) {
                                 TxCommitResult.COMMITTED -> {
                                     // 未核验会话不设可信 owner：普通写回/自动重登/KbSync 均无授权
                                     val published = CryptoStore.jwSession.runIfCurrent(tx.gen) {
                                         chaoxing.restore(user, cookieJson)
                                     }
-                                    if (published) replyOnce(JSONObject().put("ok", true).put("unverified", true))
+                                    if (published) replyOnce(JSONObject().put("ok", true)
+                                        .put("unverified", true).put("remembered", remember))
                                     else replyOnce(JSONObject().put("ok", false).put("error", "登录已被新事务取代"))
                                 }
                                 TxCommitResult.SUPERSEDED ->
@@ -188,7 +197,9 @@ private fun failCurrent(view: WebView, message: String) {
 
 fun close() {
     loginWebView?.let {
+        it.stopLoading()
         (it.parent as? FrameLayout)?.removeView(it)
+        it.removeAllViews()
         it.destroy()
     }
     loginWebView = null

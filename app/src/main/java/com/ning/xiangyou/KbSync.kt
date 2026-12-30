@@ -141,7 +141,8 @@ object KbSync {
         if (store.get(KEY_ENABLED) == "0") return
         if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return
         val user = store.get("jiaowu_user")
-        if (user.isNullOrBlank()) return
+        // 网页登录未核验身份不进后台同步（无可信 owner/无密码可重登，0.21.14）
+        if (user.isNullOrBlank() || user == "web-unverified") return
         CryptoStore.jwInitFromDisk(user)
         val st0 = CryptoStore.jwState()
         if (st0.owner != user) return
@@ -283,7 +284,8 @@ object KbSync {
         if (store.get(KEY_ENABLED) == "0") return
         if (store.hasPending() || CryptoStore.persistenceUnconfirmed || !store.jwRemember()) return
         val user = store.get("jiaowu_user")
-        if (user.isNullOrBlank()) return
+        // 网页登录未核验身份不进后台同步（无可信 owner/无密码可重登，0.21.14）
+        if (user.isNullOrBlank() || user == "web-unverified") return
         CryptoStore.jwInitFromDisk(user)
         val st0 = CryptoStore.jwState()
         if (st0.owner != user) return

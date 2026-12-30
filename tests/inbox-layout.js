@@ -2,7 +2,7 @@
 const fs=require('fs');const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
 const gradle=fs.readFileSync('app/build.gradle.kts','utf8');
 let pass=0,fail=0;const eq=(n,a,b)=>{a===b?pass++:(fail++,console.log('FAIL',n,a,b))};
-eq('版本',gradle.includes('versionName = "0.21.13"')&&gradle.includes('versionCode = 84'),true);
+eq('版本',gradle.includes('versionName = "0.21.14"')&&gradle.includes('versionCode = 85'),true);
 eq('日志',html.includes("v:'0.21.0'")&&html.includes('提醒中心'),true);
 eq('仪表盘入口',html.includes('data-goto="inbox"')&&html.includes('id="inbox-badge"'),true);
 eq('收件箱页',html.includes('id="page-inbox"')&&html.includes('id="inbox-list"')&&html.includes('id="inbox-read-all"'),true);
