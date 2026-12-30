@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>湘邮助手下载</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#111;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:48px 20px 40px}
+  .logo{width:76px;height:76px;border:3px solid #111;border-radius:18px;display:flex;align-items:center;
+        justify-content:center;font-size:34px;font-weight:800;margin-bottom:18px}
+  h1{font-size:28px;font-weight:800;letter-spacing:2px}
+  .sub{color:#666;font-size:14px;margin:8px 0 4px;text-align:center;line-height:1.6}
+  .ver{font-size:13px;color:#999;margin-bottom:28px}
+  .btn{display:block;width:min(340px,100%);text-align:center;background:#111;color:#fff;text-decoration:none;
+       font-size:18px;font-weight:700;padding:16px;border-radius:14px}
+  .btn:active{opacity:.75}
+  .alt{margin-top:14px;font-size:13px;color:#666;text-align:center;line-height:2}
+  .alt a{color:#111}
+  .steps{width:min(340px,100%);margin-top:40px;border-top:1px solid #eee;padding-top:24px}
+  .steps h2{font-size:16px;margin-bottom:18px}
+  .step{display:flex;gap:14px;margin-bottom:20px;align-items:flex-start}
+  .num{flex:none;width:28px;height:28px;border:2px solid #111;border-radius:50%;display:flex;
+       align-items:center;justify-content:center;font-weight:800;font-size:14px}
+  .step b{display:block;font-size:15px;margin-bottom:3px}
+  .step p{font-size:13px;color:#666;line-height:1.6}
+  .warn{width:min(340px,100%);border:1.5px solid #111;border-radius:12px;padding:14px 16px;
+        font-size:13px;line-height:1.7;margin-top:6px}
+  footer{margin-top:36px;font-size:12px;color:#aaa;text-align:center;line-height:1.8}
+</style>
+</head>
+<body>
+  <div class="logo">湘</div>
+  <h1>湘邮助手</h1>
+  <p class="sub">课表 · 考试 · 水电费 · 操行分<br>无广告 · 无统计 SDK · 安装包约 0.2 MB</p>
+  <p class="ver" id="ver">最新版 0.21.11</p>
+
+  <a class="btn" id="dl" href="https://gh-proxy.com/https://github.com/ningliang-512/xiangyou-app/releases/download/v0.21.11/xiangyou-0.21.11.apk">⬇ 下载安装包</a>
+  <p class="alt">下不动？换一条线路：<br>
+    <a id="alt1" href="https://ghfile.geekertao.top/https://github.com/ningliang-512/xiangyou-app/releases/download/v0.21.11/xiangyou-0.21.11.apk">备用线路</a>
+    ·
+    <a id="alt2" href="https://github.com/ningliang-512/xiangyou-app/releases/download/v0.21.11/xiangyou-0.21.11.apk">GitHub 直连</a>
+  </p>
+
+  <div class="steps">
+    <h2>安装步骤（1 分钟）</h2>
+    <div class="step"><div class="num">1</div><div><b>用浏览器打开本页</b>
+      <p>微信里打开的：点右上角「···」→「在浏览器打开」。微信里直接点下载会被拦。</p></div></div>
+    <div class="step"><div class="num">2</div><div><b>点上面的下载按钮</b>
+      <p>等进度条走完，文件只有约 0.2 MB，很快。</p></div></div>
+    <div class="step"><div class="num">3</div><div><b>点下载好的文件安装</b>
+      <p>弹出「允许安装未知应用」时点允许，这是安卓对非应用商店安装的例行提醒。</p></div></div>
+    <div class="step"><div class="num">4</div><div><b>打开登录</b>
+      <p>用教务账号登录即可，课表、考试、水电费都在里面。</p></div></div>
+  </div>
+
+  <div class="warn">⚠️ 提示「开发者身份未验证」是正常现象，点「继续安装」即可。本应用为学生自制，与学校官方无关，账号密码只存在你自己手机里。</div>
+
+  <footer>湘邮助手 · 学生自制<br>更新在 App 内「设置 → 检查更新」</footer>
+
+<script>
+// 拉最新版信息，按钮自动指向最新镜像；拉不到就用页面里写死的版本
+(function(){
+  var sources=[
+    'https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/version-v2.json',
+    'https://gh-proxy.com/https://raw.githubusercontent.com/ningliang-512/xiangyou-app/main/version-v2.json'
+  ];
+  function apply(d){
+    if(!d||!d.apkUrl)return;
+    var mirrors=d.apkMirrors||[];
+    document.getElementById('dl').href=mirrors[0]||d.apkUrl;
+    if(mirrors[1])document.getElementById('alt1').href=mirrors[1];
+    document.getElementById('alt2').href=d.apkUrl;
+    if(d.versionName)document.getElementById('ver').textContent='最新版 '+d.versionName;
+  }
+  (function next(i){
+    if(i>=sources.length)return;
+    fetch(sources[i]).then(function(r){return r.json()}).then(apply).catch(function(){next(i+1)});
+  })(0);
+})();
+</script>
+</body>
+</html>
