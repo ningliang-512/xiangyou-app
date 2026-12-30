@@ -15,6 +15,8 @@
 
 ## 当前
 
+- 0.21.17 / versionCode 88（2026-12-31）：主题配色改参考图同款——浅色白底深海军蓝字、蓝 #245BFF/青 #07947F/紫 #7C3AED/橙 #F59E0B/绿 #12805C/粉 #C2255C/黄 #A16207/红 #D92D20 八色浅底卡+左粗色条（课程按名稳定分配八色、查询入口水电青/考试紫/操行分粉/课表蓝/菜鸟橙/乐校通绿、导出课表图同步）；深色深海军蓝底+同系亮强调；原生状态栏/导航栏/启动页/原系统顶栏/桌面小组件同步；布局动画功能逻辑不变，图标未改。
+
 - 0.21.16 / versionCode 87（2026-12-30）：查询页新增菜鸟驿站入口，taobao:// 干净地址（去个人分享追踪参数）指定淘宝包名打开，未装/打不开 https 浏览器兜底；Manifest queries 声明淘宝包与 https VIEW，白名单桥接 openCainiao（JS 不传 URL）；查询页搜课程/教室大卡片改为页面最上面的细条胶囊搜索框。
 - 0.21.15 / versionCode 86（2026-12-30）：修开发者确认弹窗点「确认」不执行（confirmClear 按钮监听先于 document 监听、closeClearConfirm 清掉 devDangerAction；confirmClear 见待执行危险操作直接让行，document 监听捕获后关弹窗执行）；token 清理改 evaluateJavascript removeItem 回调后 destroy+超时兜底、打开先逐源清（原系统/操行分），origin-jump/review 测试结构真验。应用内更新日志按 ning 要求仍不加条目。
 - 0.21.14 / versionCode 85（2026-12-30）：开发者模式审查修复（确认弹窗 openedAt/取消清待执行/关闭恢复三源比版本/水电不清余额历史/请求记录仅开启时记）；并入静态审查三项：网页登录 remember 持久化 Cookie（身份仍 web-unverified、不设可信 owner、后台同步跳过）、操行分/原系统 WebStorage 按源同步清本地凭证、MainActivity 销毁释放 WebView。

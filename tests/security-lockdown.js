@@ -19,6 +19,6 @@ const ob=rd('app/src/main/java/com/ning/xiangyou/OriginBrowser.kt');
 eq('防降级',ob.includes('else -> u.scheme == "https"'),true);
 eq('JW cookie Secure',ob.includes('Path=/; Secure'),true);
 const g=rd('app/build.gradle.kts');
-eq('版本',g.includes('versionName = "0.21.16"')&&g.includes('versionCode = 87'),true);
+eq('版本',g.includes('versionName = "0.21.17"')&&g.includes('versionCode = 88'),true);
 eq('日志',html.includes("v:'0.21.6'"),true);
 console.log(`security-lockdown ${pass}/${pass+fail}`);process.exit(fail?1:0);

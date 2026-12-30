@@ -56,7 +56,7 @@ eq('网页登录中拦截', bridge.includes('jwWebLogin().isOpen'), true);
 eq('返回键先浮层', main.indexOf('originBrowser.handleBack()') < main.indexOf('jwWebLogin.isOpen'), true);
 eq('关文件访问', origin.includes('allowFileAccess = false'), true);
 
-eq('版本0.18.1', gradle.includes('"0.21.16"') && gradle.includes('versionCode = 87'), true);
+eq('版本0.18.1', gradle.includes('"0.21.17"') && gradle.includes('versionCode = 88'), true);
 eq('更新日志0.16.1', html.includes("v:'0.16.1'"), true);
 console.log(`origin-jump: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

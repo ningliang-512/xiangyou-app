@@ -9,7 +9,7 @@ eq('JS同步主题',html.includes('Native.setThemeDark(dark)')&&bridge.includes(
 eq('根布局随主题',main.includes('rootLayout.setBackgroundColor(bg)')&&main.includes('rootLayout = root'),true);
 eq('窗口decor随主题',main.includes('window.setBackgroundDrawable(ColorDrawable(bg))')&&main.includes('window.decorView.setBackgroundColor(bg)'),true);
 eq('WebView随主题',main.includes('webView.setBackgroundColor(bg)'),true);
-eq('html内联底色随主题',html.includes("document.documentElement.style.background = dark ? '#000000' : '#FFFFFF'"),true);
+eq('html内联底色随主题',html.includes("document.documentElement.style.background = dark ? '#0B1526' : '#FFFFFF'"),true);
 eq('改名消息记录',html.includes('>消息记录 <span')&&html.includes('<h1>消息记录</h1>'),true);
 eq('改名提醒设置',html.includes('>提醒设置</span>')&&html.includes('<h1>提醒设置</h1>'),true);
 eq('公告副标题省略',/\.acct-mgmt-sub \{[^}]*text-overflow:ellipsis/.test(html),true);

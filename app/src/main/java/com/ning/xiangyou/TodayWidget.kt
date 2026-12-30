@@ -50,13 +50,13 @@ class TodayWidget : AppWidgetProvider() {
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
             views.setInt(R.id.widget_root, "setBackgroundColor",
-                if (night) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                if (night) 0xFF0B1526.toInt() else android.graphics.Color.WHITE)
             views.setTextColor(R.id.widget_title,
-                if (night) android.graphics.Color.WHITE else android.graphics.Color.BLACK)
+                if (night) 0xFFEDF2FB.toInt() else 0xFF12233F.toInt())
             views.setTextColor(R.id.widget_body,
-                if (night) 0xFFCCCCCC.toInt() else 0xFF555555.toInt())
+                if (night) 0xFFA8B4C8.toInt() else 0xFF667085.toInt())
             views.setTextColor(R.id.widget_footer,
-                if (night) 0xFF999999.toInt() else 0xFF888888.toInt())
+                if (night) 0xFF7AA2FF.toInt() else 0xFF245BFF.toInt())
             val raw = CryptoStore(context).get(KEY_DATA)
             var shown = false
             if (!raw.isNullOrBlank()) {

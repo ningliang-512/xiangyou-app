@@ -33,6 +33,6 @@ const kb=rd('app/src/main/java/com/ning/xiangyou/KbSync.kt');
 eq('后台写回前复核jw',kb.includes('nowSt.gen != st0.gen'),true);
 eq('后台写回前复核sd',kb.includes('store.get("shuidian_user") != user'),true);
 const g=rd('app/build.gradle.kts');
-eq('版本',g.includes('versionName = "0.21.16"')&&g.includes('versionCode = 87'),true);
+eq('版本',g.includes('versionName = "0.21.17"')&&g.includes('versionCode = 88'),true);
 eq('日志',html.includes("v:'0.21.7'"),true);
 console.log(`credibility ${pass}/${pass+fail}`);process.exit(fail?1:0);

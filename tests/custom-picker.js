@@ -38,12 +38,12 @@ eq('select 总数', (html.match(/<select /g) || []).length, 8);
 eq('无内联 select 样式', html.includes('min-height:44px">\n          <option'), false);
 eq('原生 select 隐藏', html.includes('select.picker-native { display:none !important; }'), true);
 
-// 按钮小巧黑白描边 + Modal 自绘黑白单选
+// 按钮小巧描边 + Modal 自绘黑白单选
 eq('按钮描边胶囊', html.includes('.picker-btn { flex:none; min-width:104px; max-width:48%; min-height:40px;'), true);
-eq('按钮黑白描边', html.includes('border:1px solid var(--ink); border-radius:999px;'), true);
-eq('Modal 黑白', html.includes('.picker-modal { background:var(--surface); color:var(--ink);'), true);
-eq('Modal 描边', html.includes('border:1px solid var(--ink); border-radius:28px; padding:18px;'), true);
-eq('单选圆点', html.includes('.picker-option.selected .picker-radio { background:var(--ink); }'), true);
+eq('按钮描边', html.includes('border:1px solid var(--line); border-radius:999px;'), true);
+eq('Modal 主题色', html.includes('.picker-modal { background:var(--surface); color:var(--ink);'), true);
+eq('Modal 描边', html.includes('border:1px solid var(--line); border-radius:28px; padding:18px;'), true);
+eq('单选圆点', html.includes('.picker-option.selected .picker-radio { background:var(--blue); }'), true);
 eq('Modal 标记', html.includes('id="picker-mask"') && html.includes('id="picker-options"')
   && html.includes('id="picker-cancel"'), true);
 
@@ -56,8 +56,8 @@ eq('返回键关闭', html.includes('closePicker(); return true;'), true);
 eq('打开护栏', html.includes('mask.dataset.openedAt = String(Date.now());'), true);
 
 // 版本与日志
-eq('版本0.18.3', gradle.includes('versionName = "0.21.16"')
-  && gradle.includes('versionCode = 87'), true);
+eq('版本0.18.3', gradle.includes('versionName = "0.21.17"')
+  && gradle.includes('versionCode = 88'), true);
 eq('更新日志0.18.3', html.includes("v:'0.18.3'"), true);
 
 console.log(`custom-picker: ${pass} pass, ${fail} fail`);

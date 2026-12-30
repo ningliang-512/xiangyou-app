@@ -134,14 +134,14 @@ class MainActivity : Activity() {
         NotifyHelper.createChannel(this)
 
         // 首帧底色按已存深色设置定（ning 2026-12-28 修冷启动深色闪烁）：
-        // 窗口/WebView/根布局在页面绘制前即正确黑白，不先深后浅（或反之）。
+        // 窗口/WebView/根布局在页面绘制前即正确深浅，不先深后浅（或反之）。
         val startDark = try {
             val mode = JSONObject(store.get("settings") ?: "{}").optString("darkMode", "system")
             val sysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             mode == "dark" || (mode != "light" && sysDark)
         } catch (_: Exception) { false }
-        val startBg = if (startDark) Color.BLACK else Color.WHITE
+        val startBg = if (startDark) 0xFF0B1526.toInt() else Color.WHITE
         window.setBackgroundDrawable(ColorDrawable(startBg))
         webView = WebView(this)
         webView.setBackgroundColor(startBg)
@@ -216,12 +216,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 开屏丝滑入场（ning 2026-12-28）：黑白底与首帧同色，图标+应用名淡入微缩放，
+     * 开屏丝滑入场（ning 2026-12-28）：新主题底色与首帧同色，图标+应用名淡入微缩放，
      * 页面加载完后整层淡出露出主页，消除系统闪屏→主页的割裂跳变。
      * 最短展示 250ms 防一闪而过，2.5s 超时兜底防卡屏；系统关动画时直接移除。
      */
     private fun showSplash(root: FrameLayout, dark: Boolean, bg: Int) {
-        val fg = if (dark) Color.WHITE else Color.BLACK
+        val fg = if (dark) 0xFFEDF2FB.toInt() else 0xFF12233F.toInt()
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val icon = ImageView(this).apply {
@@ -315,12 +315,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 状态栏/导航栏底色与图标随主题：浅色白底深图标，深色黑底浅图标。JS 切主题经 Bridge 调用。
+     * 状态栏/导航栏底色与图标随主题：浅色白底深图标，深色深海军蓝底浅图标。JS 切主题经 Bridge 调用。
      * 根布局按系统栏留白，留白区露出的就是根布局/窗口底色——必须与状态栏同色同步更新，
      * 否则应用内切深色后顶部留白仍是启动时的白底、配浅色图标成白带白字（审计 P0）。
      */
     fun applySystemBars(dark: Boolean) {
-        val bg = if (dark) Color.BLACK else Color.WHITE
+        val bg = if (dark) 0xFF0B1526.toInt() else Color.WHITE
         window.setBackgroundDrawable(ColorDrawable(bg))
         window.decorView.setBackgroundColor(bg)
         if (::rootLayout.isInitialized) rootLayout.setBackgroundColor(bg)

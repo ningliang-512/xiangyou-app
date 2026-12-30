@@ -8,8 +8,8 @@ const manifest=read('app/src/main/AndroidManifest.xml');
 const gradle=read('app/build.gradle.kts');
 let pass=0,fail=0;const eq=(n,a,b)=>{if(a===b){pass++}else{fail++;console.log('FAIL',n,a,b)}};
 // 版本
-eq('versionName',gradle.includes('versionName = "0.21.16"'),true);
-eq('versionCode',gradle.includes('versionCode = 87'),true);
+eq('versionName',gradle.includes('versionName = "0.21.17"'),true);
+eq('versionCode',gradle.includes('versionCode = 88'),true);
 // 菜鸟入口在查询页
 const campus=html.slice(html.indexOf('id="page-campus"'),html.indexOf('id="page-course"'));
 eq('菜鸟行',campus.includes('id="btn-cainiao"'),true);

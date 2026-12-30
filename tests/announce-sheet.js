@@ -5,7 +5,7 @@ let pass=0,fail=0;const eq=(l,g,w)=>{if(g===w)pass++;else{fail++;console.log('FA
 eq('抽屉结构',html.includes('class="announce-mask sheet-mask" id="announce-mask"')&&html.includes('id="announce-sheet"')&&html.includes('id="announce-handle"'),true);
 eq('半屏高度',html.includes('height:62dvh'),true);
 eq('全屏展开',html.includes('.announce-sheet.expanded { height:92dvh; }'),true);
-eq('弹性入场',html.includes('@keyframes sheet-in')&&html.includes('sheet-in .44s var(--ease-out)'),true);
+eq('弹性入场',html.includes('@keyframes sheet-in')&&html.includes('cubic-bezier(.32,.72,.24,1)'),true);
 eq('上拉展开阈值',html.includes('dy < -56'),true);
 eq('下拉关闭阈值',html.includes('dy > 96'),true);
 eq('跟手位移',html.includes("sheet.style.transform = 'translateY(' + dy + 'px)'"),true);

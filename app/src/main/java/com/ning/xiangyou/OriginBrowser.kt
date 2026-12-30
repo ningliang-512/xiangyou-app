@@ -75,8 +75,8 @@ class OriginBrowser(
             val dark = (activity.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
-            val bg = if (dark) Color.BLACK else Color.WHITE
-            val fg = if (dark) Color.WHITE else Color.BLACK
+            val bg = if (dark) 0xFF0B1526.toInt() else Color.WHITE
+            val fg = if (dark) 0xFFEDF2FB.toInt() else 0xFF12233F.toInt()
 
             val bar = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
