@@ -1,0 +1,23 @@
+// 0.21.16 动画丝滑过渡（不推版本号，日志写上一版）
+const fs=require('fs'),path=require('path');
+const root=path.join(__dirname,'..');
+const html=fs.readFileSync(path.join(root,'app/src/main/assets/index.html'),'utf8');
+const gradle=fs.readFileSync(path.join(root,'app/build.gradle.kts'),'utf8');
+let pass=0,fail=0;const eq=(n,a,b)=>{if(a===b){pass++}else{fail++;console.log('FAIL',n,a,b)}};
+eq('versionName不变',gradle.includes('versionName = "0.21.16"'),true);
+eq('versionCode不变',gradle.includes('versionCode = 87'),true);
+eq('统一缓动',html.includes('--ease-out:cubic-bezier(.22,1,.36,1)'),true);
+eq('弹性缓动',html.includes('--ease-spring:cubic-bezier(.34,1.25,.64,1)'),true);
+eq('页面切换',html.includes('animation:page-in 280ms var(--ease-out)'),true);
+eq('子页切换',html.includes('animation:subpage-in 320ms var(--ease-out)'),true);
+eq('遮罩淡入',html.includes('@keyframes mask-in'),true);
+eq('弹窗弹出',html.includes('@keyframes modal-in'),true);
+eq('弹窗不用横滑',html.includes('subpage-in .22s'),false);
+eq('抽屉缓动',html.includes('animation:sheet-in .44s var(--ease-out)'),true);
+eq('展开上浮',html.includes('.announce-body, .perm-tip.open { animation:rise-in 260ms var(--ease-out); }'),true);
+eq('底栏滑块',html.includes('transition:transform 300ms var(--ease-out)'),true);
+eq('减少动态保留',html.includes('prefers-reduced-motion'),true);
+const log=html.slice(html.indexOf("v:'0.21.16'"),html.indexOf("v:'0.21.15'")>0?html.indexOf("v:'0.21.15'"):html.indexOf("v:'0.21.16'")+400);
+eq('日志写上一版',log.includes('动画丝滑过渡'),true);
+console.log(`anim-02116 ${pass}/${pass+fail}`);
+process.exit(fail?1:0);
