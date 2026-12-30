@@ -27,4 +27,6 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests + debug build (no secrets, compile check only)
-        run: ./gradlew testProductionDebugUnitTest assembleProductionDebug -PallowEmptyXgSecret=true
+        run: |
+          chmod +x gradlew
+          ./gradlew testProductionDebugUnitTest assembleProductionDebug -PallowEmptyXgSecret=true
